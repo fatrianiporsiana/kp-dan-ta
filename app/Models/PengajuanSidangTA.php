@@ -4,6 +4,7 @@ namespace App\Models;
 
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Database\Eloquent\Relations\BelongsTo;
+use Illuminate\Database\Eloquent\Relations\HasMany;
 use Illuminate\Database\Eloquent\Relations\HasOne;
 use Illuminate\Database\Eloquent\Relations\MorphMany;
 
@@ -51,6 +52,17 @@ class PengajuanSidangTA extends Model
     public function jadwal(): HasOne
     {
         return $this->hasOne(JadwalSidangTA::class, 'pengajuan_sidang_ta_id');
+    }
+
+    public function revisi(): HasOne
+    {
+        return $this->hasOne(RevisiSidangTA::class, 'pengajuan_sidang_ta_id');
+    }
+
+    public function catatanRevisi(): HasMany
+    {
+        return $this->hasMany(CatatanRevisiTA::class, 'pengajuan_sidang_ta_id')
+            ->orderBy('id');
     }
 
     public function dokumen(): MorphMany

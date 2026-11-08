@@ -28,7 +28,7 @@ class JadwalSidangTAController extends Controller
     public const MAKS_PENGUJI = 3;
 
     /** Lampiran yang boleh dibaca dosen penguji untuk menilai. */
-    public const LAMPIRAN_UNTUK_PENGUJI = ['draf_laporan', 'jurnal'];
+    public const LAMPIRAN_UNTUK_PENGUJI = ['draf_laporan', 'jurnal', 'naskah_revisi'];
 
     private const RELASI = [
         'pendaftaranTA.mahasiswa.user',

@@ -12,6 +12,7 @@ use App\Http\Controllers\Api\PendaftaranTAController;
 use App\Http\Controllers\Api\PerpanjanganTAController;
 use App\Http\Controllers\Api\PengajuanSidangTAController;
 use App\Http\Controllers\Api\JadwalSidangTAController;
+use App\Http\Controllers\Api\RevisiSidangTAController;
 use App\Http\Controllers\Api\TemplateDokumenController;
 use App\Http\Controllers\Api\Staff\UserRoleController;
 use Illuminate\Http\Request;
@@ -229,6 +230,9 @@ Route::prefix('ta')
         Route::delete('/sidang/{sidang}', [PengajuanSidangTAController::class, 'destroy']);
         Route::post('/sidang/{sidang}/dokumen', [PengajuanSidangTAController::class, 'uploadDokumen']);
         Route::post('/sidang/{sidang}/submit', [PengajuanSidangTAController::class, 'submit']);
+
+        Route::get('/sidang/revisi', [RevisiSidangTAController::class, 'show']);
+        Route::post('/sidang/revisi/naskah', [RevisiSidangTAController::class, 'uploadNaskah']);
     });
 
 Route::prefix('ta')
@@ -245,6 +249,12 @@ Route::prefix('ta')
 
         Route::get('/penguji/jadwal', [JadwalSidangTAController::class, 'jadwalPenguji']);
         Route::get('/penguji/jadwal/{jadwal}', [JadwalSidangTAController::class, 'detailPenguji']);
+
+        Route::get('/dosen/revisi', [RevisiSidangTAController::class, 'indexForDosen']);
+        Route::get('/dosen/revisi/{sidang}', [RevisiSidangTAController::class, 'showForDosen']);
+        Route::put('/dosen/revisi/{sidang}/catatan', [RevisiSidangTAController::class, 'simpanCatatan']);
+        Route::patch('/dosen/revisi/{sidang}/approve', [RevisiSidangTAController::class, 'approve']);
+        Route::patch('/dosen/revisi/{sidang}/reject', [RevisiSidangTAController::class, 'reject']);
     });
 
 Route::prefix('ta')
@@ -269,6 +279,9 @@ Route::prefix('ta')
         Route::post('/staff/sidang/{sidang}/jadwal/cek', [JadwalSidangTAController::class, 'cekBentrok']);
         Route::put('/staff/sidang/{sidang}/jadwal', [JadwalSidangTAController::class, 'simpan']);
         Route::delete('/staff/sidang/{sidang}/jadwal', [JadwalSidangTAController::class, 'hapus']);
+
+        Route::get('/staff/revisi', [RevisiSidangTAController::class, 'indexForStaff']);
+        Route::get('/staff/revisi/{sidang}', [RevisiSidangTAController::class, 'showForStaff']);
     });
 
 
