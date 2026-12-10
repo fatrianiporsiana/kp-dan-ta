@@ -41,6 +41,14 @@ class LogbookKPController extends Controller
             ]);
         }
 
+        if (!$pendaftaran->wajibLogbook()) {
+            return response()->json([
+                'success' => true,
+                'message' => 'KP non-rekognisi tidak memerlukan logbook.',
+                'data' => [],
+            ]);
+        }
+
         return $this->listResponse($request, $pendaftaran);
     }
 
@@ -61,6 +69,13 @@ class LogbookKPController extends Controller
             return response()->json([
                 'success' => false,
                 'message' => 'Logbook baru bisa diisi setelah pendaftaran KP disetujui dan dosen pembimbing ditetapkan.',
+            ], 409);
+        }
+
+        if (!$pendaftaran->wajibLogbook()) {
+            return response()->json([
+                'success' => false,
+                'message' => 'KP non-rekognisi tidak memerlukan logbook.',
             ], 409);
         }
 

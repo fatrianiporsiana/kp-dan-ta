@@ -77,6 +77,8 @@ class PendaftaranKPController extends Controller
 
                 'data_kp' => [
                     'judul_kp' => $pendaftaran->judul_kp,
+                    'jenis_kp' => $pendaftaran->jenis_kp,
+                    'angkatan' => $pendaftaran->angkatan,
                 ],
 
                 'perusahaan' => [
@@ -160,6 +162,8 @@ class PendaftaranKPController extends Controller
             'nomor_telepon' => ['required', 'string', 'max:20'],
             'ipk' => ['required', 'numeric', 'min:0', 'max:4'],
             'judul_kp' => ['required', 'string'],
+            'jenis_kp' => ['required', \Illuminate\Validation\Rule::in(PendaftaranKP::JENIS_KP)],
+            'angkatan' => ['required', 'integer', 'min:2000', 'max:' . (now()->year + 1)],
 
             'dosen_usulan_1_id' => [
                 'required',
@@ -239,6 +243,8 @@ class PendaftaranKPController extends Controller
             'nomor_telepon' => $validated['nomor_telepon'],
             'ipk' => $validated['ipk'],
             'judul_kp' => $validated['judul_kp'],
+            'jenis_kp' => $validated['jenis_kp'],
+            'angkatan' => $validated['angkatan'],
 
             'nama_perusahaan' => $validated['nama_perusahaan'],
             'bidang_usaha' => $validated['bidang_usaha'],
@@ -296,6 +302,8 @@ class PendaftaranKPController extends Controller
 
                 'data_kp' => [
                     'judul_kp' => $pendaftaran->judul_kp,
+                    'jenis_kp' => $pendaftaran->jenis_kp,
+                    'angkatan' => $pendaftaran->angkatan,
                     'status' => $pendaftaran->status,
                     'catatan' => $pendaftaran->catatan,
                     'submitted_at' => $pendaftaran->submitted_at,
@@ -391,6 +399,8 @@ class PendaftaranKPController extends Controller
 
                 'data_kp' => [
                     'judul_kp' => $item->judul_kp,
+                    'jenis_kp' => $item->jenis_kp,
+                    'angkatan' => $item->angkatan,
                 ],
 
                 'perusahaan' => [
@@ -528,6 +538,8 @@ class PendaftaranKPController extends Controller
 
             'data_kp' => [
                 'judul_kp' => $pendaftaran->judul_kp,
+                'jenis_kp' => $pendaftaran->jenis_kp,
+                'angkatan' => $pendaftaran->angkatan,
             ],
 
             'perusahaan' => [
@@ -625,6 +637,19 @@ class PendaftaranKPController extends Controller
             ], 409);
         }
 
+        $dokumenKurang = array_values(array_diff(
+            \App\Http\Controllers\DokumenKPController::JENIS_WAJIB,
+            $pendaftaran->dokumen()->pluck('jenis')->all()
+        ));
+
+        if ($dokumenKurang !== []) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Dokumen wajib belum lengkap, pendaftaran belum dapat disetujui.',
+                'data' => ['dokumen_kurang' => $dokumenKurang],
+            ], 409);
+        }
+
         $pendaftaran->update([
             'status' => 'APPROVED',
             'catatan' => null,
@@ -679,6 +704,8 @@ class PendaftaranKPController extends Controller
 
                 'data_kp' => [
                     'judul_kp' => $pendaftaran->judul_kp,
+                    'jenis_kp' => $pendaftaran->jenis_kp,
+                    'angkatan' => $pendaftaran->angkatan,
                 ],
 
                 'perusahaan' => [
@@ -773,6 +800,8 @@ class PendaftaranKPController extends Controller
 
                 'data_kp' => [
                     'judul_kp' => $pendaftaran->judul_kp,
+                    'jenis_kp' => $pendaftaran->jenis_kp,
+                    'angkatan' => $pendaftaran->angkatan,
                 ],
 
                 'perusahaan' => [
@@ -881,6 +910,8 @@ class PendaftaranKPController extends Controller
 
                 'data_kp' => [
                     'judul_kp' => $pendaftaran->judul_kp,
+                    'jenis_kp' => $pendaftaran->jenis_kp,
+                    'angkatan' => $pendaftaran->angkatan,
                 ],
 
                 'perusahaan' => [
@@ -947,6 +978,8 @@ class PendaftaranKPController extends Controller
 
                 'data_kp' => [
                     'judul_kp' => $pendaftaran->judul_kp,
+                    'jenis_kp' => $pendaftaran->jenis_kp,
+                    'angkatan' => $pendaftaran->angkatan,
                     'status' => $pendaftaran->status,
                 ],
 
@@ -1048,6 +1081,8 @@ class PendaftaranKPController extends Controller
 
                 'data_kp' => [
                     'judul_kp' => $pendaftaran->judul_kp,
+                    'jenis_kp' => $pendaftaran->jenis_kp,
+                    'angkatan' => $pendaftaran->angkatan,
                     'status' => $pendaftaran->status,
                     'catatan' => $pendaftaran->catatan,
                     'submitted_at' => $pendaftaran->submitted_at,

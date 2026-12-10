@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Support\AturanBerkas;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\PerpanjanganTAResource;
 use App\Models\PendaftaranTA;
@@ -172,7 +173,7 @@ class PerpanjanganTAController extends Controller
         }
 
         $request->validate([
-            'file' => ['required', 'file', 'mimes:pdf', 'max:5120'],
+            'file' => AturanBerkas::pdf(5120),
         ]);
 
         $file = $request->file('file');

@@ -149,8 +149,8 @@ final class LampiranSidangTA
     public static function aturanFile(string $jenis): array
     {
         return $jenis === 'pas_foto'
-            ? ['required', 'file', 'mimes:jpg,jpeg,png', 'max:2048']
-            : ['required', 'file', 'mimes:pdf', 'max:5120'];
+            ? AturanBerkas::gambar(2048)
+            : AturanBerkas::pdf(5120);
     }
 
     private static function label(string $jenis, string $jalur): string

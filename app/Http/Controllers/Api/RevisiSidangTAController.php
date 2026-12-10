@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Support\AturanBerkas;
 use App\Http\Controllers\Controller;
 use App\Models\CatatanRevisiTA;
 use App\Models\PengajuanSidangTA;
@@ -96,7 +97,7 @@ class RevisiSidangTAController extends Controller
         }
 
         $request->validate([
-            'file' => ['required', 'file', 'mimes:pdf', 'max:10240'],
+            'file' => AturanBerkas::pdf(10240),
         ]);
 
         $file = $request->file('file');

@@ -3,30 +3,46 @@
 use App\Http\Controllers\DokumenKPController;
 use App\Http\Controllers\Api\PendaftaranKPController;
 use App\Http\Controllers\Api\AuthController;
+use App\Http\Controllers\Api\GoogleAuthController;
+use App\Http\Controllers\Api\PasswordResetController;
+use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\DosenController;
 use App\Http\Controllers\Api\LogbookKPController;
+use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\PerpanjanganKPController;
 use App\Http\Controllers\Api\PenyelesaianKPController;
 use App\Http\Controllers\Api\DokumenKPDownloadController;
 use App\Http\Controllers\Api\PendaftaranTAController;
+use App\Http\Controllers\Api\PenilaianKPController;
 use App\Http\Controllers\Api\PerpanjanganTAController;
 use App\Http\Controllers\Api\PengajuanSidangTAController;
 use App\Http\Controllers\Api\JadwalSidangTAController;
 use App\Http\Controllers\Api\RevisiSidangTAController;
 use App\Http\Controllers\Api\TemplateDokumenController;
-use App\Http\Controllers\Api\Staff\UserRoleController;
-use Illuminate\Http\Request;
+use App\Http\Controllers\Api\Admin\UserAdminController;
+use App\Http\Controllers\Api\KotaController;
 use Illuminate\Support\Facades\Route;
 
 
 Route::prefix('auth')->group(function () {
 
     Route::post('/register', [AuthController::class, 'register']);
-    Route::post('/login', [AuthController::class, 'login']);
+    Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
+
+    // Login dengan Google (ID token dari Google Identity Services).
+    Route::post('/google', [GoogleAuthController::class, 'login'])->middleware('throttle:10,1');
+
+    // Lupa password lewat email.
+    Route::post('/forgot-password', [PasswordResetController::class, 'forgot'])->middleware('throttle:5,1');
+    Route::post('/reset-password', [PasswordResetController::class, 'reset'])->middleware('throttle:5,1');
 
     Route::middleware('auth:sanctum')->group(function () {
         Route::get('/me', [AuthController::class, 'me']);
         Route::post('/logout', [AuthController::class, 'logout']);
+
+        // Profil dan password milik sendiri.
+        Route::put('/profile', [ProfileController::class, 'update']);
+        Route::put('/password', [ProfileController::class, 'changePassword']);
     });
 
 });
@@ -60,6 +76,9 @@ Route::prefix('kp')
         Route::get('/penyelesaian', [PenyelesaianKPController::class, 'index']);
         Route::post('/penyelesaian/tahap-1', [PenyelesaianKPController::class, 'submitTahap1']);
         Route::post('/penyelesaian/tahap-2', [PenyelesaianKPController::class, 'submitTahap2']);
+
+        // Nilai KP (tampil setelah final)
+        Route::get('/penilaian', [PenilaianKPController::class, 'showForMahasiswa']);
     });
 
 
@@ -110,6 +129,12 @@ Route::prefix('kp')
             '/dosen/penyelesaian/{penyelesaian}/reject',
             [PenyelesaianKPController::class, 'dosenReject']
         );
+
+        // Penilaian KP oleh dosen pembimbing
+        Route::get('/dosen/penilaian', [PenilaianKPController::class, 'indexForDosen']);
+        Route::get('/dosen/penilaian/{pendaftaran}', [PenilaianKPController::class, 'showForDosen']);
+        Route::put('/dosen/penilaian/{pendaftaran}', [PenilaianKPController::class, 'simpan']);
+        Route::post('/dosen/penilaian/{pendaftaran}/final', [PenilaianKPController::class, 'finalkan']);
     });
 
 
@@ -126,11 +151,6 @@ Route::prefix('kp')
         Route::patch(
             '/staff/pendaftaran/{pendaftaran}/reject',
             [PendaftaranKPController::class, 'reject']
-        );
-
-        Route::post(
-            '/staff/pendaftaran/{pendaftaran}/pembimbing',
-            [PendaftaranKPController::class, 'assignPembimbing']
         );
 
         Route::get(
@@ -172,26 +192,64 @@ Route::prefix('kp')
             '/staff/penyelesaian/{penyelesaian}/reject',
             [PenyelesaianKPController::class, 'staffReject']
         );
+
+        // Penilaian KP (lihat)
+        Route::get('/staff/penilaian', [PenilaianKPController::class, 'indexForStaff']);
+        Route::get('/staff/penilaian/{pendaftaran}', [PenilaianKPController::class, 'showForStaff']);
     });
 
 
-Route::middleware(['auth:sanctum', 'full-access'])
-->prefix('staff')
-->group(function () {
-    Route::post(
-        '/users/{user}/roles',
-        [UserRoleController::class, 'assign']
-    );
-});
+/*
+|--------------------------------------------------------------------------
+| PENETAPAN PEMBIMBING DAN PENGUJI (hanya kaprodi dan sekprodi)
+|--------------------------------------------------------------------------
+*/
 
+Route::prefix('kp')
+    ->middleware(['auth:sanctum', 'role:kaprodi,sekprodi'])
+    ->group(function () {
+        Route::post(
+            '/staff/pendaftaran/{pendaftaran}/pembimbing',
+            [PendaftaranKPController::class, 'assignPembimbing']
+        );
 
+        // Membuka kunci nilai KP yang sudah final untuk koreksi
+        Route::patch('/staff/penilaian/{pendaftaran}/buka', [PenilaianKPController::class, 'bukaKunci']);
+    });
 
+Route::prefix('ta')
+    ->middleware(['auth:sanctum', 'role:kaprodi,sekprodi'])
+    ->group(function () {
+        Route::post('/staff/pendaftaran/{pendaftaran}/pembimbing', [PendaftaranTAController::class, 'assignPembimbing']);
 
+        // Penguji ditetapkan bersama jadwal sidang.
+        Route::put('/staff/sidang/{sidang}/jadwal', [JadwalSidangTAController::class, 'simpan']);
+        Route::delete('/staff/sidang/{sidang}/jadwal', [JadwalSidangTAController::class, 'hapus']);
+    });
 
+/*
+|--------------------------------------------------------------------------
+| SUPER ADMIN (kelola role akun)
+|--------------------------------------------------------------------------
+*/
 
+Route::prefix('admin')
+    ->middleware(['auth:sanctum', 'role:super_admin'])
+    ->group(function () {
+        Route::get('/users', [UserAdminController::class, 'index']);
+        Route::put('/users/{user}/roles', [UserAdminController::class, 'updateRoles']);
+    });
 
+/*
+|--------------------------------------------------------------------------
+| SARAN KOTA (autocomplete)
+|--------------------------------------------------------------------------
+*/
 
+Route::middleware('auth:sanctum')->get('/kota', [KotaController::class, 'index']);
 
+// Skema penilaian (komponen dan bobot) untuk membangun formulir nilai
+Route::middleware('auth:sanctum')->get('/penilaian/skema', [PenilaianKPController::class, 'skema']);
 
 
 // Unduh dokumen KP (akses dicek di controller: pemilik, pembimbing, atau full-access).
@@ -209,6 +267,7 @@ Route::prefix('ta')
     ->middleware(['auth:sanctum', 'role:mahasiswa'])
     ->group(function () {
         Route::get('/lampiran', [PendaftaranTAController::class, 'lampiran']);
+        Route::get('/pendaftaran/isian-awal', [PendaftaranTAController::class, 'isianAwal']);
 
         Route::get('/pendaftaran', [PendaftaranTAController::class, 'show']);
         Route::post('/pendaftaran', [PendaftaranTAController::class, 'store']);
@@ -264,7 +323,6 @@ Route::prefix('ta')
         Route::get('/staff/pendaftaran/{pendaftaran}', [PendaftaranTAController::class, 'showForStaff']);
         Route::patch('/staff/pendaftaran/{pendaftaran}/approve', [PendaftaranTAController::class, 'approve']);
         Route::patch('/staff/pendaftaran/{pendaftaran}/reject', [PendaftaranTAController::class, 'reject']);
-        Route::post('/staff/pendaftaran/{pendaftaran}/pembimbing', [PendaftaranTAController::class, 'assignPembimbing']);
 
         Route::get('/staff/perpanjangan', [PerpanjanganTAController::class, 'indexForStaff']);
         Route::patch('/staff/perpanjangan/{perpanjangan}/approve', [PerpanjanganTAController::class, 'approve']);
@@ -276,14 +334,29 @@ Route::prefix('ta')
         Route::patch('/staff/sidang/{sidang}/reject', [PengajuanSidangTAController::class, 'staffReject']);
 
         Route::get('/staff/siap-diuji', [JadwalSidangTAController::class, 'siapDiuji']);
+        Route::get('/staff/jadwal', [JadwalSidangTAController::class, 'daftarJadwal']);
         Route::post('/staff/sidang/{sidang}/jadwal/cek', [JadwalSidangTAController::class, 'cekBentrok']);
-        Route::put('/staff/sidang/{sidang}/jadwal', [JadwalSidangTAController::class, 'simpan']);
-        Route::delete('/staff/sidang/{sidang}/jadwal', [JadwalSidangTAController::class, 'hapus']);
 
         Route::get('/staff/revisi', [RevisiSidangTAController::class, 'indexForStaff']);
         Route::get('/staff/revisi/{sidang}', [RevisiSidangTAController::class, 'showForStaff']);
     });
 
+
+/*
+|--------------------------------------------------------------------------
+| NOTIFIKASI DALAM APLIKASI (semua pengguna login; hanya milik sendiri)
+|--------------------------------------------------------------------------
+*/
+
+Route::middleware('auth:sanctum')
+    ->prefix('notifications')
+    ->group(function () {
+        Route::get('/', [NotificationController::class, 'index']);
+        Route::get('/unread-count', [NotificationController::class, 'unreadCount']);
+        Route::post('/read-all', [NotificationController::class, 'markAllRead']);
+        Route::patch('/{id}/read', [NotificationController::class, 'markRead'])->whereUuid('id');
+        Route::delete('/{id}', [NotificationController::class, 'destroy'])->whereUuid('id');
+    });
 
 /*
 |--------------------------------------------------------------------------
@@ -304,45 +377,3 @@ Route::prefix('staff')
         Route::post('/templates/{template}/file', [TemplateDokumenController::class, 'replaceFile']);
         Route::delete('/templates/{template}', [TemplateDokumenController::class, 'destroy']);
     });
-
-
-Route::get('/user', function (Request $request) {
-    return $request->user();
-})->middleware('auth:sanctum');
-
-Route::get('/test', function () {
-    return response()->json([
-        'success' => true,
-        'message' => 'Laravel API connected successfully',
-        'application' => 'Pendaftaran KP dan TA',
-    ]);
-});
-
-
-Route::middleware('auth:sanctum')->group(function () {
-
-    Route::get('/test/staff', function (Request $request) {
-        return response()->json([
-            'success' => true,
-            'message' => 'Kamu berhasil masuk ke area staff.',
-            'user' => $request->user()->name,
-        ]);
-    })->middleware('role:staff');
-
-});
-
-Route::middleware(['auth:sanctum', 'full-access'])->group(function () {
-
-    Route::get('/test/full-access', function (Request $request) {
-        return response()->json([
-            'success' => true,
-            'message' => 'Kamu berhasil masuk ke area full access.',
-            'user' => $request->user()->name,
-            'roles' => $request->user()
-                ->roles
-                ->pluck('name')
-                ->values(),
-        ]);
-    });
-
-});

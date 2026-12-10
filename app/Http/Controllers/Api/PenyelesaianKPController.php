@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Support\AturanBerkas;
 use App\Http\Controllers\Concerns\ChecksKpAccess;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\PenyelesaianKPResource;
@@ -314,12 +315,7 @@ class PenyelesaianKPController extends Controller
         $rules = [];
 
         foreach (array_keys($berkas) as $field) {
-            $rules[$field] = [
-                'required',
-                'file',
-                'mimes:pdf',
-                'max:' . self::MAKS_UKURAN_KB,
-            ];
+            $rules[$field] = AturanBerkas::pdf(self::MAKS_UKURAN_KB);
         }
 
         $request->validate($rules);

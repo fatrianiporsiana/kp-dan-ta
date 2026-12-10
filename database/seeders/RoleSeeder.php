@@ -13,6 +13,7 @@ class RoleSeeder extends Seeder
         'staff',
         'sekprodi',
         'kaprodi',
+        'super_admin',
     ];
 
     /**

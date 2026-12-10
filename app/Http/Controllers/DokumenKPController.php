@@ -3,6 +3,7 @@
 namespace App\Http\Controllers;
 
 
+use App\Support\AturanBerkas;
 use App\Models\PendaftaranKP;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -10,6 +11,12 @@ use Illuminate\Support\Facades\Storage;
 
 class DokumenKPController extends Controller
 {
+    /**
+     * Jenis dokumen wajib pendaftaran KP. Pendaftaran baru bisa disetujui staff
+     * setelah ketiganya diunggah.
+     */
+    public const JENIS_WAJIB = ['transkrip', 'krs', 'bayar'];
+
     public function store(
         Request $request,
         PendaftaranKP $pendaftaran
@@ -32,18 +39,20 @@ class DokumenKPController extends Controller
             ], 403);
         }
 
+        if ($pendaftaran->status === 'APPROVED') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pendaftaran KP yang sudah disetujui tidak dapat diubah dokumennya.',
+            ], 409);
+        }
+
         $validated = $request->validate([
             'jenis' => [
                 'required',
-                'in:transkrip,krs,bayar',
+                'in:' . implode(',', self::JENIS_WAJIB),
             ],
 
-            'file' => [
-                'required',
-                'file',
-                'mimes:pdf',
-                'max:5120',
-            ],
+            'file' => AturanBerkas::pdf(5120),
         ]);
 
         $file = $request->file('file');

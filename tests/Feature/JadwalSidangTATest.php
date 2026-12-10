@@ -136,7 +136,7 @@ class JadwalSidangTATest extends TestCase
         $this->siapUji('PENDING');
         $this->pasangJadwal($denganJadwal, [$this->makeUser('dosen')]);
 
-        Sanctum::actingAs($this->makeUser('staff'));
+        Sanctum::actingAs($this->makeUser('kaprodi'));
 
         $this->getJson('/api/ta/staff/siap-diuji')->assertOk()->assertJsonCount(2, 'data');
 
@@ -162,7 +162,7 @@ class JadwalSidangTATest extends TestCase
         $penguji1 = $this->makeUser('dosen');
         $penguji2 = $this->makeUser('dosen');
 
-        Sanctum::actingAs($this->makeUser('staff'));
+        Sanctum::actingAs($this->makeUser('kaprodi'));
 
         $this->putJson($this->urlJadwal($sidang), $this->payload([$penguji1, $penguji2]))
             ->assertCreated()
@@ -186,7 +186,7 @@ class JadwalSidangTATest extends TestCase
         $penguji1 = $this->makeUser('dosen');
         $penguji2 = $this->makeUser('dosen');
 
-        Sanctum::actingAs($this->makeUser('staff'));
+        Sanctum::actingAs($this->makeUser('kaprodi'));
 
         // simpan dua kali dengan data yang sama: tidak bentrok dengan dirinya sendiri
         $this->putJson($this->urlJadwal($sidang), $this->payload([$penguji1]))->assertCreated();
@@ -206,7 +206,7 @@ class JadwalSidangTATest extends TestCase
     {
         [, , , , $pending] = $this->siapUji('PENDING');
 
-        Sanctum::actingAs($this->makeUser('staff'));
+        Sanctum::actingAs($this->makeUser('kaprodi'));
 
         $this->putJson($this->urlJadwal($pending), $this->payload([$this->makeUser('dosen')]))
             ->assertStatus(409);
@@ -225,7 +225,7 @@ class JadwalSidangTATest extends TestCase
             $this->makeUser('dosen'),
         ];
 
-        Sanctum::actingAs($this->makeUser('staff'));
+        Sanctum::actingAs($this->makeUser('kaprodi'));
 
         $url = $this->urlJadwal($sidang);
 
@@ -265,7 +265,7 @@ class JadwalSidangTATest extends TestCase
         [, $utama, $co, , $sidang] = $this->siapUji();
         $lain = $this->makeUser('dosen');
 
-        Sanctum::actingAs($this->makeUser('staff'));
+        Sanctum::actingAs($this->makeUser('kaprodi'));
 
         foreach ([$utama, $co] as $pembimbing) {
             $this->putJson($this->urlJadwal($sidang), $this->payload([$lain, $pembimbing]))
@@ -287,7 +287,7 @@ class JadwalSidangTATest extends TestCase
 
         $this->pasangJadwal($sidangLain, [$penguji], null, '09:00', '10:30', 'R.101');
 
-        Sanctum::actingAs($this->makeUser('staff'));
+        Sanctum::actingAs($this->makeUser('kaprodi'));
 
         $this->putJson($this->urlJadwal($sidang), $this->payload(
             [$penguji, $pengujiBebas],
@@ -310,7 +310,7 @@ class JadwalSidangTATest extends TestCase
 
         $this->pasangJadwal($sidangLain, [$penguji], null, '09:00', '10:30', 'R.301');
 
-        Sanctum::actingAs($this->makeUser('staff'));
+        Sanctum::actingAs($this->makeUser('kaprodi'));
 
         // mulai tepat saat sidang lain selesai
         $this->putJson($this->urlJadwal($sidang), $this->payload(
@@ -332,7 +332,7 @@ class JadwalSidangTATest extends TestCase
 
         $this->pasangJadwal($sidangLain, [$this->makeUser('dosen')], null, '09:00', '10:30', 'R.301');
 
-        Sanctum::actingAs($this->makeUser('staff'));
+        Sanctum::actingAs($this->makeUser('kaprodi'));
 
         $this->putJson($this->urlJadwal($sidang), $this->payload(
             [$this->makeUser('dosen')],
@@ -357,7 +357,7 @@ class JadwalSidangTATest extends TestCase
 
         $this->pasangJadwal($sidangLain, [$penguji], null, '09:00', '10:30', 'R.301');
 
-        Sanctum::actingAs($this->makeUser('staff'));
+        Sanctum::actingAs($this->makeUser('kaprodi'));
 
         $response = $this->putJson($this->urlJadwal($sidang), $this->payload([$penguji]))
             ->assertStatus(409)
@@ -375,7 +375,7 @@ class JadwalSidangTATest extends TestCase
 
         $this->pasangJadwal($sidangLain, [$penguji], null, '09:00', '10:30', 'R.301');
 
-        Sanctum::actingAs($this->makeUser('staff'));
+        Sanctum::actingAs($this->makeUser('kaprodi'));
 
         $this->postJson($this->urlJadwal($sidang) . '/cek', $this->payload([$penguji]))
             ->assertOk()
@@ -400,7 +400,7 @@ class JadwalSidangTATest extends TestCase
         [, , , , $sidang] = $this->siapUji();
         $this->pasangJadwal($sidang, [$this->makeUser('dosen'), $this->makeUser('dosen')]);
 
-        Sanctum::actingAs($this->makeUser('staff'));
+        Sanctum::actingAs($this->makeUser('kaprodi'));
 
         $this->deleteJson($this->urlJadwal($sidang))->assertOk();
 

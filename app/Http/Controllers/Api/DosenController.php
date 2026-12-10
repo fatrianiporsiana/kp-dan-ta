@@ -4,19 +4,18 @@ namespace App\Http\Controllers\Api;
 
 use App\Http\Controllers\Controller;
 use App\Models\Dosen;
+use App\Models\PembimbingTA;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 
 class DosenController extends Controller
 {
     /**
-     * Daftar dosen aktif.
+     * Daftar dosen aktif beserta jumlah mahasiswa yang sudah dibimbing (KP dan TA),
+     * untuk membantu mahasiswa memilih dosen usulan dan kaprodi/sekprodi/staff
+     * menetapkan pembimbing.
      *
-     * - Mahasiswa: untuk memilih dosen usulan saat pendaftaran KP.
-     * - Staff/Sekprodi/Kaprodi: untuk menetapkan dosen pembimbing,
-     *   dilengkapi jumlah mahasiswa bimbingan KP sebagai gambaran beban dosen.
-     *
-     * Query opsional: ?q=<nama atau nomor induk>
+     * Query opsional: ?q=<nama atau nomor induk> (dipakai untuk autocomplete nama dosen)
      */
     public function index(Request $request): JsonResponse
     {
@@ -24,45 +23,42 @@ class DosenController extends Controller
             'q' => ['nullable', 'string', 'max:100'],
         ]);
 
-        $showBeban = $request->user()->hasFullAccess();
         $term = $validated['q'] ?? null;
 
-        $query = Dosen::query()
+        $dosens = Dosen::query()
             ->with('user:id,name,nomor_induk,email')
+            ->withCount('pembimbingKps')
             ->whereHas('user', function ($user) use ($term) {
                 $user->where('is_active', true);
 
                 if ($term !== null && $term !== '') {
-                    $like = '%' . $term . '%';
+                    $like = '%' . addcslashes($term, '%_\\') . '%';
 
                     $user->where(function ($search) use ($like) {
                         $search->where('name', 'like', $like)
                             ->orWhere('nomor_induk', 'like', $like);
                     });
                 }
-            });
+            })
+            ->get();
 
-        if ($showBeban) {
-            $query->withCount('pembimbingKps');
-        }
+        $jumlahTa = PembimbingTA::query()
+            ->whereIn('dosen_id', $dosens->pluck('id'))
+            ->selectRaw('dosen_id, COUNT(*) as total')
+            ->groupBy('dosen_id')
+            ->pluck('total', 'dosen_id');
 
-        $data = $query->get()
+        $data = $dosens
             ->sortBy(fn (Dosen $dosen) => mb_strtolower($dosen->user->name))
             ->values()
-            ->map(function (Dosen $dosen) use ($showBeban) {
-                $row = [
-                    'id' => $dosen->id,
-                    'nomor_induk' => $dosen->user->nomor_induk,
-                    'name' => $dosen->user->name,
-                    'email' => $dosen->user->email,
-                ];
-
-                if ($showBeban) {
-                    $row['jumlah_bimbingan_kp'] = $dosen->pembimbing_kps_count;
-                }
-
-                return $row;
-            });
+            ->map(fn (Dosen $dosen) => [
+                'id' => $dosen->id,
+                'nomor_induk' => $dosen->user->nomor_induk,
+                'name' => $dosen->user->name,
+                'email' => $dosen->user->email,
+                'jumlah_bimbingan_kp' => $dosen->pembimbing_kps_count,
+                'jumlah_bimbingan_ta' => (int) ($jumlahTa[$dosen->id] ?? 0),
+            ]);
 
         return response()->json([
             'success' => true,

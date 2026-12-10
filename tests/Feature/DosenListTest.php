@@ -50,7 +50,7 @@ class DosenListTest extends TestCase
         $this->getJson('/api/dosen')->assertForbidden();
     }
 
-    public function test_mahasiswa_melihat_dosen_aktif_urut_nama_tanpa_data_beban(): void
+    public function test_mahasiswa_melihat_dosen_aktif_urut_nama_beserta_jumlah_bimbingan(): void
     {
         $this->makeUser('dosen', ['name' => 'Budi Dosen']);
         $this->makeUser('dosen', ['name' => 'Andi Dosen']);
@@ -63,7 +63,8 @@ class DosenListTest extends TestCase
         $response->assertJsonCount(2, 'data')
             ->assertJsonPath('data.0.name', 'Andi Dosen')
             ->assertJsonPath('data.1.name', 'Budi Dosen')
-            ->assertJsonMissingPath('data.0.jumlah_bimbingan_kp');
+            ->assertJsonPath('data.0.jumlah_bimbingan_kp', 0)
+            ->assertJsonPath('data.0.jumlah_bimbingan_ta', 0);
     }
 
     public function test_staff_melihat_jumlah_bimbingan_kp(): void

@@ -115,13 +115,13 @@ class PendaftaranTATest extends TestCase
         Sanctum::actingAs($this->makeUser('mahasiswa'));
 
         $regA = collect($this->getJson('/api/ta/lampiran?konsentrasi=reg_a')
-            ->assertOk()->assertJsonCount(8, 'data')->json('data'))->pluck('jenis')->all();
+            ->assertOk()->assertJsonCount(7, 'data')->json('data'))->pluck('jenis')->all();
 
         $this->assertContains('sertifikat_pkm', $regA);
         $this->assertNotContains('sertifikat_kegiatan_ilmiah', $regA);
 
         $regB = collect($this->getJson('/api/ta/lampiran?konsentrasi=reg_b')
-            ->assertOk()->assertJsonCount(8, 'data')->json('data'))->pluck('jenis')->all();
+            ->assertOk()->assertJsonCount(7, 'data')->json('data'))->pluck('jenis')->all();
 
         $this->assertContains('sertifikat_kegiatan_ilmiah', $regB);
         $this->assertNotContains('sertifikat_pkm', $regB);
@@ -143,7 +143,7 @@ class PendaftaranTATest extends TestCase
             ->assertJsonPath('data.data_ta.jalur', 'skripsi')
             ->assertJsonPath('data.data_ta.konsentrasi', 'reg_a')
             ->assertJsonPath('data.dosen_usulan.dosen_1.id', $dosen1->dosen->id)
-            ->assertJsonCount(8, 'data.lampiran')
+            ->assertJsonCount(7, 'data.lampiran')
             ->assertJsonPath('data.lampiran.0.terunggah', false);
     }
 
@@ -193,7 +193,7 @@ class PendaftaranTATest extends TestCase
         $this->getJson('/api/ta/pendaftaran')
             ->assertOk()
             ->assertJsonPath('data.id', $ta->id)
-            ->assertJsonCount(8, 'data.lampiran');
+            ->assertJsonCount(7, 'data.lampiran');
     }
 
     public function test_data_bisa_diubah_saat_draft_tetapi_tidak_saat_pending(): void
@@ -352,7 +352,7 @@ class PendaftaranTATest extends TestCase
 
         $this->postJson("/api/ta/pendaftaran/{$ta->id}/submit")
             ->assertStatus(422)
-            ->assertJsonCount(6, 'data.lampiran_kurang');
+            ->assertJsonCount(5, 'data.lampiran_kurang');
 
         $this->assertSame('DRAFT', $ta->fresh()->status);
     }
@@ -464,7 +464,7 @@ class PendaftaranTATest extends TestCase
     public function test_staff_menetapkan_pembimbing_utama_dan_co(): void
     {
         [$mahasiswa, $dosen1, $dosen2] = $this->trio();
-        $staff = $this->makeUser('staff');
+        $staff = $this->makeUser('kaprodi');
         $ta = $this->makeTa($mahasiswa, $dosen1, $dosen2, 'APPROVED');
 
         Sanctum::actingAs($staff);
@@ -489,7 +489,7 @@ class PendaftaranTATest extends TestCase
     public function test_penetapan_pembimbing_ditolak_jika_belum_disetujui_atau_dosen_sama(): void
     {
         [$mahasiswa, $dosen1, $dosen2] = $this->trio();
-        $staff = $this->makeUser('staff');
+        $staff = $this->makeUser('kaprodi');
         $ta = $this->makeTa($mahasiswa, $dosen1, $dosen2, 'PENDING');
 
         Sanctum::actingAs($staff);

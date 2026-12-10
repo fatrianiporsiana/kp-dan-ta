@@ -2,6 +2,7 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Support\AturanBerkas;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\TemplateDokumenResource;
 use App\Models\TemplateDokumen;
@@ -216,11 +217,6 @@ class TemplateDokumenController extends Controller
 
     private function aturanFile(): array
     {
-        return [
-            'required',
-            'file',
-            'mimes:' . self::FORMAT_FILE,
-            'max:' . self::MAKS_UKURAN_KB,
-        ];
+        return AturanBerkas::dokumenTemplate(self::MAKS_UKURAN_KB);
     }
 }

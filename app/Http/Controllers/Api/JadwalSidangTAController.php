@@ -74,6 +74,87 @@ class JadwalSidangTAController extends Controller
     }
 
     /**
+     * Daftar seluruh jadwal sidang dengan filter (untuk kaprodi, sekprodi, dan staff).
+     *
+     * Query opsional: ?dari=Y-m-d, ?sampai=Y-m-d, ?ruang=, ?dosen_id= (penguji),
+     * ?q= (nama atau nomor induk mahasiswa), ?jalur=skripsi|jurnal,
+     * ?per_page= (1-100, default 20), ?page=
+     */
+    public function daftarJadwal(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'dari' => ['nullable', 'date_format:Y-m-d'],
+            'sampai' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:dari'],
+            'ruang' => ['nullable', 'string', 'max:100'],
+            'dosen_id' => ['nullable', 'integer', 'exists:dosens,id'],
+            'q' => ['nullable', 'string', 'max:100'],
+            'jalur' => ['nullable', 'in:skripsi,jurnal'],
+            'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
+        ]);
+
+        $query = JadwalSidangTA::with($this->relasiJadwal())
+            ->orderBy('tanggal')
+            ->orderBy('waktu_mulai')
+            ->orderBy('id');
+
+        if (!empty($validated['dari'])) {
+            $query->whereDate('tanggal', '>=', $validated['dari']);
+        }
+
+        if (!empty($validated['sampai'])) {
+            $query->whereDate('tanggal', '<=', $validated['sampai']);
+        }
+
+        if (!empty($validated['ruang'])) {
+            $query->where('ruang', 'like', '%' . addcslashes($validated['ruang'], '%_\\') . '%');
+        }
+
+        if (!empty($validated['dosen_id'])) {
+            $query->whereHas('penguji', fn ($penguji) => $penguji->where('dosen_id', $validated['dosen_id']));
+        }
+
+        if (!empty($validated['q'])) {
+            $like = '%' . addcslashes($validated['q'], '%_\\') . '%';
+
+            $query->whereHas('pengajuanSidang.pendaftaranTA.mahasiswa.user', function ($user) use ($like) {
+                $user->where(function ($cari) use ($like) {
+                    $cari->where('name', 'like', $like)
+                        ->orWhere('nomor_induk', 'like', $like);
+                });
+            });
+        }
+
+        if (!empty($validated['jalur'])) {
+            $query->whereHas('pengajuanSidang.pendaftaranTA', fn ($ta) => $ta->where('jalur', $validated['jalur']));
+        }
+
+        $halaman = $query->paginate($validated['per_page'] ?? 20);
+
+        $data = $halaman->getCollection()
+            ->map(function (JadwalSidangTA $jadwal) {
+                $row = $this->formatJadwal($jadwal, 0);
+                unset($row['urutan_saya']);
+                $row['konsentrasi'] = $jadwal->pengajuanSidang->pendaftaranTA->konsentrasi;
+
+                return $row;
+            })
+            ->values()
+            ->all();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Daftar jadwal sidang berhasil diambil.',
+            'data' => $data,
+            'meta' => [
+                'current_page' => $halaman->currentPage(),
+                'per_page' => $halaman->perPage(),
+                'total' => $halaman->total(),
+                'last_page' => $halaman->lastPage(),
+            ],
+        ]);
+    }
+
+    /**
      * Cek bentrok tanpa menyimpan apa pun (untuk dipakai UI sebelum menyimpan).
      */
     public function cekBentrok(Request $request, PengajuanSidangTA $sidang): JsonResponse

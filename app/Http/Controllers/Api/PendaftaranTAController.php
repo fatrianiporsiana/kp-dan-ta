@@ -2,9 +2,11 @@
 
 namespace App\Http\Controllers\Api;
 
+use App\Support\AturanBerkas;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\PendaftaranTAResource;
 use App\Models\PembimbingTA;
+use App\Models\PendaftaranKP;
 use App\Models\PendaftaranTA;
 use App\Support\LampiranTA;
 use Illuminate\Http\JsonResponse;
@@ -53,6 +55,45 @@ class PendaftaranTAController extends Controller
             'success' => true,
             'message' => 'Daftar lampiran berhasil diambil.',
             'data' => LampiranTA::daftar($validated['konsentrasi']),
+        ]);
+    }
+
+    /**
+     * Isian awal formulir TA, diambil dari pendaftaran KP terbaru milik mahasiswa
+     * (data pribadi yang sama tidak perlu diketik ulang). Mahasiswa tetap bisa mengubahnya.
+     */
+    public function isianAwal(Request $request): JsonResponse
+    {
+        $mahasiswa = $request->user()->mahasiswa;
+
+        if (!$mahasiswa) {
+            return $this->mahasiswaNotFound();
+        }
+
+        $kp = PendaftaranKP::where('mahasiswa_id', $mahasiswa->id)
+            ->latest('id')
+            ->first();
+
+        if (!$kp) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Belum ada data pendaftaran KP untuk mengisi formulir secara otomatis.',
+                'data' => null,
+            ]);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Isian awal dari pendaftaran KP berhasil diambil.',
+            'data' => [
+                'sumber' => ['pendaftaran_kp_id' => $kp->id],
+                'alamat' => $kp->alamat,
+                'tempat_lahir' => $kp->tempat_lahir,
+                'tanggal_lahir' => $kp->tanggal_lahir?->format('Y-m-d'),
+                'email_widyatama' => $kp->email_widyatama,
+                'nomor_telepon' => $kp->nomor_telepon,
+                'ipk' => $kp->ipk,
+            ],
         ]);
     }
 
@@ -190,7 +231,7 @@ class PendaftaranTAController extends Controller
                 'required',
                 Rule::in(LampiranTA::jenisUntuk($pendaftaran->konsentrasi)),
             ],
-            'file' => ['required', 'file', 'mimes:pdf', 'max:5120'],
+            'file' => AturanBerkas::pdf(5120),
         ]);
 
         $jenis = $request->input('jenis');

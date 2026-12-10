@@ -18,6 +18,8 @@ use Illuminate\Database\Eloquent\Relations\MorphMany;
 
 class PendaftaranKP extends Model
 {
+    public const JENIS_KP = ['rekognisi', 'non_rekognisi'];
+
     protected $table = 'pendaftaran_kps';
 
     protected $fillable = [
@@ -32,6 +34,8 @@ class PendaftaranKP extends Model
         'nomor_telepon',
         'ipk',
         'judul_kp',
+        'jenis_kp',
+        'angkatan',
 
         'nama_perusahaan',
         'bidang_usaha',
@@ -50,6 +54,7 @@ class PendaftaranKP extends Model
         return [
             'tanggal_lahir' => 'date',
             'ipk' => 'decimal:2',
+            'angkatan' => 'integer',
             'submitted_at' => 'datetime',
         ];
     }
@@ -91,6 +96,19 @@ class PendaftaranKP extends Model
             PerpanjanganKP::class,
             'pendaftaran_kp_id'
         );
+    }
+
+    /**
+     * KP rekognisi wajib mengisi logbook; KP non-rekognisi tidak.
+     */
+    public function wajibLogbook(): bool
+    {
+        return $this->jenis_kp !== 'non_rekognisi';
+    }
+
+    public function penilaian(): HasOne
+    {
+        return $this->hasOne(PenilaianKP::class, 'pendaftaran_kp_id');
     }
 
     public function logbook(): HasMany

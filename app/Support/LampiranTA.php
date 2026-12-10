@@ -5,6 +5,8 @@ namespace App\Support;
 /**
  * Daftar lampiran wajib pendaftaran TA.
  *
+ * Form TA Skripsi/Jurnal tidak termasuk: pendaftaran diisi langsung di website.
+ *
  * Sertifikat PKM hanya untuk konsentrasi Reg A, sedangkan sertifikat
  * kegiatan ilmiah/seminar hanya untuk Reg B (saling eksklusif).
  */
@@ -16,7 +18,6 @@ final class LampiranTA
         'histori_pembayaran' => 'Histori Pembayaran',
         'frs' => 'FRS semester berjalan (Registrasi TA)',
         'sertifikat_toefl' => 'Sertifikat TOEFL min. 450 (atau bukti bayar pendaftaran test)',
-        'form_ta' => 'Form TA Skripsi/Jurnal',
         'sertifikat_lsp' => 'Sertifikat LSP (atau surat keterangan pendaftaran)',
         'sertifikat_pkm' => 'Sertifikat PKM',
         'sertifikat_kegiatan_ilmiah' => 'Sertifikat Kegiatan Ilmiah/Seminar',
@@ -28,7 +29,6 @@ final class LampiranTA
         'histori_pembayaran',
         'frs',
         'sertifikat_toefl',
-        'form_ta',
         'sertifikat_lsp',
     ];
 
