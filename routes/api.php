@@ -7,6 +7,7 @@ use App\Http\Controllers\Api\GoogleAuthController;
 use App\Http\Controllers\Api\PasswordResetController;
 use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\DosenController;
+use App\Http\Controllers\Api\DokumenPdfKPController;
 use App\Http\Controllers\Api\LogbookKPController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\PerpanjanganKPController;
@@ -79,6 +80,10 @@ Route::prefix('kp')
 
         // Nilai KP (tampil setelah final)
         Route::get('/penilaian', [PenilaianKPController::class, 'showForMahasiswa']);
+
+        // Dokumen PDF
+        Route::get('/penilaian/pdf', [DokumenPdfKPController::class, 'formulirNilaiMahasiswa']);
+        Route::get('/logbook/pdf', [DokumenPdfKPController::class, 'logbookMahasiswa']);
     });
 
 
@@ -135,6 +140,10 @@ Route::prefix('kp')
         Route::get('/dosen/penilaian/{pendaftaran}', [PenilaianKPController::class, 'showForDosen']);
         Route::put('/dosen/penilaian/{pendaftaran}', [PenilaianKPController::class, 'simpan']);
         Route::post('/dosen/penilaian/{pendaftaran}/final', [PenilaianKPController::class, 'finalkan']);
+
+        // Dokumen PDF
+        Route::get('/dosen/penilaian/{pendaftaran}/pdf', [DokumenPdfKPController::class, 'formulirNilaiDosen']);
+        Route::get('/dosen/mahasiswa/{pendaftaran}/logbook/pdf', [DokumenPdfKPController::class, 'logbookDosen']);
     });
 
 
@@ -196,6 +205,10 @@ Route::prefix('kp')
         // Penilaian KP (lihat)
         Route::get('/staff/penilaian', [PenilaianKPController::class, 'indexForStaff']);
         Route::get('/staff/penilaian/{pendaftaran}', [PenilaianKPController::class, 'showForStaff']);
+
+        // Dokumen PDF
+        Route::get('/staff/penilaian/{pendaftaran}/pdf', [DokumenPdfKPController::class, 'formulirNilaiStaff']);
+        Route::get('/staff/pendaftaran/{pendaftaran}/logbook/pdf', [DokumenPdfKPController::class, 'logbookStaff']);
     });
 
 

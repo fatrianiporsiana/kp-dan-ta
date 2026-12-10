@@ -2,7 +2,7 @@
 
 Dokumen ini merangkum posisi project, cara menjalankannya, keputusan desain yang sudah disepakati, dan pekerjaan yang tersisa. Referensi endpoint ada di [`API.md`](API.md). Panduan terkait: [`GOOGLE_LOGIN.md`](GOOGLE_LOGIN.md), [`EMAIL_DEV.md`](EMAIL_DEV.md), dan [`NOTIFIKASI.md`](NOTIFIKASI.md).
 
-Terakhir diperbarui setelah step **4g** (penilaian KP format 2019 dan 2024).
+Terakhir diperbarui setelah step **4f** (PDF formulir nilai KP dan logbook KP).
 
 ## 1. Ringkasan
 
@@ -74,7 +74,8 @@ docker compose exec app php artisan test
 | Penyelesaian TA + verifikasinya | Belum (menunggu keputusan prodi) |
 | Profil (nama, email), ganti password, lupa password (email), login Google | Selesai |
 | Notifikasi dalam aplikasi (daftar, badge, tandai dibaca) | Selesai |
-| Generate PDF (Surat Permohonan, Kartu Bimbingan, logbook KP) | Belum |
+| PDF formulir nilai KP dan logbook KP | Selesai (layout logbook sementara) |
+| PDF kartu kuning | Belum (menunggu template) |
 
 ## 4. Alur status per modul
 
@@ -112,6 +113,14 @@ docker compose exec app php artisan test
 - Status khusus **T** (KP belum selesai dan batas waktu bimbingan terlampaui) dan **E** (tidak ada bimbingan selama batas waktu) bisa dipilih sebagai pengganti nilai.
 - Mahasiswa melihat nilai setelah FINAL (notifikasi `penilaian_kp.final`). Staff melihat dan memfilter. Kaprodi/sekprodi bisa membuka kunci nilai final untuk koreksi.
 - Skema dan komponen disimpan sebagai data (`skema_penilaians`, `komponen_penilaians`), sehingga skema TA nanti cukup ditambahkan barisnya. Formulir nilai dalam PDF menyusul bersama mesin PDF (4f).
+
+## 4f. Dokumen PDF
+
+- Memakai paket `dompdf/dompdf` lewat `App\Support\PdfRenderer` (akses berkas dibatasi ke folder project, sumber dari internet dimatikan). Layout ada di `resources/views/pdf/`.
+- **Formulir nilai KP** mengikuti formulir "Nilai Laporan Kerja Praktek" (format 2019 dan 2024). Dosen pembimbing dan staff bisa mengunduh kapan saja setelah nilai diisi (draft diberi tanda DRAFT); mahasiswa setelah final.
+- **Logbook KP** berisi entri yang sudah disetujui pembimbing, hanya untuk KP rekognisi. Layout masih sementara sampai format resmi prodi tersedia.
+- Identitas prodi di PDF diatur lewat `PRODI_NAMA`, `PRODI_KOTA`, dan `PRODI_NAMA_KAPRODI` (kosong = nama akun ber-role kaprodi).
+- Kartu kuning menyusul setelah template dari prodi tersedia.
 
 ## 5. Konvensi API
 

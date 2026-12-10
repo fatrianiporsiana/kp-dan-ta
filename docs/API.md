@@ -4,7 +4,7 @@ Dihasilkan dari `routes/api.php` (dikelompokkan per modul). Semua path berawalan
 
 Format response: `{ "success": true|false, "message": "...", "data": ... }`. Kode umum: 200/201 sukses, 401 belum login, 403 tidak berhak, 404 tidak ditemukan, 409 status/aturan tidak mengizinkan, 422 validasi gagal.
 
-Jumlah endpoint: **125**.
+Jumlah endpoint: **131**.
 
 ## 1. Autentikasi
 
@@ -84,6 +84,12 @@ Jumlah endpoint: **125**.
 | GET | `/api/kp/staff/penilaian` | Staff, Sekprodi, Kaprodi | Daftar penilaian KP (?status=BELUM\|DRAFT\|FINAL, ?skema=kp-2019\|kp-2024). |
 | GET | `/api/kp/staff/penilaian/{pendaftaran}` | Staff, Sekprodi, Kaprodi | Detail penilaian KP. |
 | PATCH | `/api/kp/staff/penilaian/{pendaftaran}/buka` | Sekprodi, Kaprodi | Buka kunci nilai final untuk koreksi. |
+| GET | `/api/kp/penilaian/pdf` | Mahasiswa | Unduh formulir nilai KP (PDF), hanya setelah nilai final. |
+| GET | `/api/kp/logbook/pdf` | Mahasiswa | Unduh logbook KP (PDF) berisi entri yang sudah disetujui. Hanya KP rekognisi. |
+| GET | `/api/kp/dosen/penilaian/{pendaftaran}/pdf` | Dosen | Unduh formulir nilai KP (PDF) mahasiswa bimbingan (draft ditandai DRAFT). |
+| GET | `/api/kp/dosen/mahasiswa/{pendaftaran}/logbook/pdf` | Dosen | Unduh logbook KP (PDF) mahasiswa bimbingan. |
+| GET | `/api/kp/staff/penilaian/{pendaftaran}/pdf` | Staff, Sekprodi, Kaprodi | Unduh formulir nilai KP (PDF). |
+| GET | `/api/kp/staff/pendaftaran/{pendaftaran}/logbook/pdf` | Staff, Sekprodi, Kaprodi | Unduh logbook KP (PDF). |
 
 ## 4. TA (Tugas Akhir)
 

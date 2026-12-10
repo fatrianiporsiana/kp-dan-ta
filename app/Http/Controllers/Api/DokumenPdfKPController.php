@@ -1,0 +1,223 @@
+<?php
+
+namespace App\Http\Controllers\Api;
+
+use App\Http\Controllers\Controller;
+use App\Models\PembimbingKP;
+use App\Models\PendaftaranKP;
+use App\Models\User;
+use App\Support\KonversiNilai;
+use App\Support\PdfRenderer;
+use Illuminate\Http\JsonResponse;
+use Illuminate\Http\Request;
+use Illuminate\Support\Carbon;
+use Symfony\Component\HttpFoundation\Response;
+
+/**
+ * Dokumen PDF modul KP:
+ *  - Formulir nilai KP (mengikuti formulir "Nilai Laporan Kerja Praktek").
+ *  - Logbook KP berisi entri yang sudah disetujui pembimbing (format sementara,
+ *    akan disesuaikan dengan format resmi prodi).
+ *
+ * Unduhan memerlukan header Authorization; frontend mengambilnya sebagai blob.
+ */
+class DokumenPdfKPController extends Controller
+{
+    private const RELASI = [
+        'mahasiswa.user',
+        'pembimbing.dosen.user',
+        'penilaian.skema.komponen',
+    ];
+
+    /* =========================================================
+     * FORMULIR NILAI KP
+     * ========================================================= */
+
+    /** Mahasiswa: hanya setelah nilai final. */
+    public function formulirNilaiMahasiswa(Request $request): Response|JsonResponse
+    {
+        $pendaftaran = $this->kpMahasiswa($request);
+
+        if ($pendaftaran instanceof JsonResponse) {
+            return $pendaftaran;
+        }
+
+        if ($pendaftaran->penilaian?->status !== 'FINAL') {
+            return $this->gagal('Nilai KP belum final.', 409);
+        }
+
+        return $this->formulirNilai($pendaftaran);
+    }
+
+    /** Dosen pembimbing: draft maupun final. */
+    public function formulirNilaiDosen(Request $request, PendaftaranKP $pendaftaran): Response|JsonResponse
+    {
+        if ($gagal = $this->bukanPembimbing($request, $pendaftaran)) {
+            return $gagal;
+        }
+
+        return $this->formulirNilai($pendaftaran->load(self::RELASI));
+    }
+
+    /** Staff, sekprodi, kaprodi. */
+    public function formulirNilaiStaff(PendaftaranKP $pendaftaran): Response|JsonResponse
+    {
+        return $this->formulirNilai($pendaftaran->load(self::RELASI));
+    }
+
+    private function formulirNilai(PendaftaranKP $pendaftaran): Response|JsonResponse
+    {
+        $penilaian = $pendaftaran->penilaian;
+
+        if (!$penilaian) {
+            return $this->gagal('Nilai KP belum diisi.', 409);
+        }
+
+        $skema = $penilaian->skema;
+        $nilaiPerKode = collect($penilaian->nilai_komponen ?? [])->pluck('nilai', 'kode');
+        $mahasiswa = $pendaftaran->mahasiswa?->user;
+
+        $data = [
+            'prodi' => config('prodi.nama'),
+            'kota' => config('prodi.kota'),
+            'namaKaprodi' => $this->namaKaprodi(),
+            'mahasiswa' => $mahasiswa,
+            'pendaftaran' => $pendaftaran,
+            'pembimbingKampus' => $pendaftaran->pembimbing?->dosen?->user?->name,
+            'skema' => $skema,
+            'komponen' => $skema->komponen->map(fn ($k) => [
+                'nama' => $k->nama,
+                'bobot' => $k->bobot,
+                'nilai' => $nilaiPerKode[$k->kode] ?? null,
+            ])->all(),
+            'formatKurikulum2019' => $skema->kode === 'kp-2019',
+            'penilaian' => $penilaian,
+            'skala' => KonversiNilai::SKALA,
+            'draft' => $penilaian->status !== 'FINAL',
+            'tanggalCetak' => $this->tanggalIndonesia($penilaian->finalized_at ?? now()),
+            'tanggal' => fn ($tanggal) => $tanggal ? $this->tanggalIndonesia($tanggal) : '',
+        ];
+
+        return PdfRenderer::unduh(
+            'pdf.formulir-nilai-kp',
+            $data,
+            'Formulir_Nilai_KP_' . ($mahasiswa?->nomor_induk ?? $pendaftaran->id) . '.pdf'
+        );
+    }
+
+    /* =========================================================
+     * LOGBOOK KP
+     * ========================================================= */
+
+    public function logbookMahasiswa(Request $request): Response|JsonResponse
+    {
+        $pendaftaran = $this->kpMahasiswa($request);
+
+        if ($pendaftaran instanceof JsonResponse) {
+            return $pendaftaran;
+        }
+
+        return $this->logbook($pendaftaran);
+    }
+
+    public function logbookDosen(Request $request, PendaftaranKP $pendaftaran): Response|JsonResponse
+    {
+        if ($gagal = $this->bukanPembimbing($request, $pendaftaran)) {
+            return $gagal;
+        }
+
+        return $this->logbook($pendaftaran->load(self::RELASI));
+    }
+
+    public function logbookStaff(PendaftaranKP $pendaftaran): Response|JsonResponse
+    {
+        return $this->logbook($pendaftaran->load(self::RELASI));
+    }
+
+    private function logbook(PendaftaranKP $pendaftaran): Response|JsonResponse
+    {
+        if (!$pendaftaran->wajibLogbook()) {
+            return $this->gagal('KP non-rekognisi tidak memerlukan logbook.', 409);
+        }
+
+        $entri = $pendaftaran->logbook()
+            ->where('status', 'APPROVED')
+            ->orderBy('tanggal')
+            ->orderBy('id')
+            ->get();
+
+        if ($entri->isEmpty()) {
+            return $this->gagal('Belum ada logbook yang disetujui dosen pembimbing.', 409);
+        }
+
+        $mahasiswa = $pendaftaran->mahasiswa?->user;
+
+        return PdfRenderer::unduh(
+            'pdf.logbook-kp',
+            [
+                'prodi' => config('prodi.nama'),
+                'kota' => config('prodi.kota'),
+                'mahasiswa' => $mahasiswa,
+                'pendaftaran' => $pendaftaran,
+                'pembimbingKampus' => $pendaftaran->pembimbing?->dosen?->user?->name,
+                'entri' => $entri,
+                'tanggalCetak' => $this->tanggalIndonesia(now()),
+                'tanggal' => fn ($tanggal) => $tanggal ? $this->tanggalIndonesia($tanggal) : '',
+            ],
+            'Logbook_KP_' . ($mahasiswa?->nomor_induk ?? $pendaftaran->id) . '.pdf',
+            'landscape'
+        );
+    }
+
+    /* =========================================================
+     * HELPER
+     * ========================================================= */
+
+    /** KP terbaru milik mahasiswa yang sudah disetujui. */
+    private function kpMahasiswa(Request $request): PendaftaranKP|JsonResponse
+    {
+        $mahasiswa = $request->user()->mahasiswa;
+
+        if (!$mahasiswa) {
+            return $this->gagal('Data mahasiswa tidak ditemukan.', 404);
+        }
+
+        $pendaftaran = PendaftaranKP::with(self::RELASI)
+            ->where('mahasiswa_id', $mahasiswa->id)
+            ->where('status', 'APPROVED')
+            ->latest('id')
+            ->first();
+
+        return $pendaftaran ?? $this->gagal('Belum ada KP yang disetujui.', 409);
+    }
+
+    private function bukanPembimbing(Request $request, PendaftaranKP $pendaftaran): ?JsonResponse
+    {
+        $dosen = $request->user()->dosen;
+
+        $pembimbing = $dosen && PembimbingKP::where('pendaftaran_kp_id', $pendaftaran->id)
+            ->where('dosen_id', $dosen->id)
+            ->exists();
+
+        return $pembimbing ? null : $this->gagal('Kamu bukan dosen pembimbing KP mahasiswa ini.', 403);
+    }
+
+    private function namaKaprodi(): string
+    {
+        return (string) (config('prodi.nama_kaprodi') ?: User::query()
+            ->where('is_active', true)
+            ->whereHas('roles', fn ($q) => $q->where('name', 'kaprodi'))
+            ->orderBy('id')
+            ->value('name'));
+    }
+
+    private function tanggalIndonesia(mixed $tanggal): string
+    {
+        return Carbon::parse($tanggal)->locale('id')->translatedFormat('j F Y');
+    }
+
+    private function gagal(string $pesan, int $status): JsonResponse
+    {
+        return response()->json(['success' => false, 'message' => $pesan], $status);
+    }
+}
