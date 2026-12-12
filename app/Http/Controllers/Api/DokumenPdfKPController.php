@@ -18,6 +18,7 @@ use Symfony\Component\HttpFoundation\Response;
  *  - Formulir nilai KP (mengikuti formulir "Nilai Laporan Kerja Praktek").
  *  - Logbook KP berisi entri yang sudah disetujui pembimbing (format sementara,
  *    akan disesuaikan dengan format resmi prodi).
+ *  - Kartu bimbingan KP ("kartu kuning"), diunduh staff setelah pendaftaran disetujui.
  *
  * Unduhan memerlukan header Authorization; frontend mengambilnya sebagai blob.
  */
@@ -166,6 +167,47 @@ class DokumenPdfKPController extends Controller
             ],
             'Logbook_KP_' . ($mahasiswa?->nomor_induk ?? $pendaftaran->id) . '.pdf',
             'landscape'
+        );
+    }
+
+    /* =========================================================
+     * KARTU BIMBINGAN KP (KARTU KUNING)
+     * ========================================================= */
+
+    /**
+     * Staff, sekprodi, kaprodi. Hanya untuk pendaftaran yang sudah disetujui.
+     * Query opsional: ?batas_waktu=Y-m-d (batas waktu bimbingan yang dicetak).
+     */
+    public function kartuBimbingan(Request $request, PendaftaranKP $pendaftaran): Response|JsonResponse
+    {
+        $validated = $request->validate([
+            'batas_waktu' => ['nullable', 'date_format:Y-m-d'],
+        ]);
+
+        if ($pendaftaran->status !== 'APPROVED') {
+            return $this->gagal('Kartu bimbingan hanya untuk pendaftaran KP yang sudah disetujui.', 409);
+        }
+
+        $pendaftaran->load(self::RELASI);
+
+        $mahasiswa = $pendaftaran->mahasiswa?->user;
+        $pembimbing = $pendaftaran->pembimbing?->dosen?->user;
+        $batas = $validated['batas_waktu'] ?? $pendaftaran->penilaian?->batas_waktu_bimbingan;
+
+        return PdfRenderer::unduh(
+            'pdf.kartu-bimbingan-kp',
+            [
+                'universitas' => config('prodi.universitas'),
+                'prodiLengkap' => trim(config('prodi.nama_lengkap') . ' ' . config('prodi.jenjang')),
+                'prodi' => config('prodi.nama_lengkap'),
+                'kota' => config('prodi.kota'),
+                'mahasiswa' => $mahasiswa,
+                'pendaftaran' => $pendaftaran,
+                'pembimbing' => $pembimbing,
+                'batasWaktu' => $batas ? $this->tanggalIndonesia($batas) : '',
+                'jumlahBaris' => 15,
+            ],
+            'Kartu_Bimbingan_KP_' . ($mahasiswa?->nomor_induk ?? $pendaftaran->id) . '.pdf'
         );
     }
 

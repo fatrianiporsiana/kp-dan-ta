@@ -2,7 +2,7 @@
 
 Dokumen ini merangkum posisi project, cara menjalankannya, keputusan desain yang sudah disepakati, dan pekerjaan yang tersisa. Referensi endpoint ada di [`API.md`](API.md). Panduan terkait: [`GOOGLE_LOGIN.md`](GOOGLE_LOGIN.md), [`EMAIL_DEV.md`](EMAIL_DEV.md), dan [`NOTIFIKASI.md`](NOTIFIKASI.md).
 
-Terakhir diperbarui setelah step **4f** (PDF formulir nilai KP dan logbook KP).
+Terakhir diperbarui setelah step **4f** (PDF formulir nilai KP, logbook KP, dan kartu kuning).
 
 ## 1. Ringkasan
 
@@ -75,7 +75,7 @@ docker compose exec app php artisan test
 | Profil (nama, email), ganti password, lupa password (email), login Google | Selesai |
 | Notifikasi dalam aplikasi (daftar, badge, tandai dibaca) | Selesai |
 | PDF formulir nilai KP dan logbook KP | Selesai (layout logbook sementara) |
-| PDF kartu kuning | Belum (menunggu template) |
+| PDF kartu kuning (kartu bimbingan KP) | Selesai |
 
 ## 4. Alur status per modul
 
@@ -120,7 +120,7 @@ docker compose exec app php artisan test
 - **Formulir nilai KP** mengikuti formulir "Nilai Laporan Kerja Praktek" (format 2019 dan 2024). Dosen pembimbing dan staff bisa mengunduh kapan saja setelah nilai diisi (draft diberi tanda DRAFT); mahasiswa setelah final.
 - **Logbook KP** berisi entri yang sudah disetujui pembimbing, hanya untuk KP rekognisi. Layout masih sementara sampai format resmi prodi tersedia.
 - Identitas prodi di PDF diatur lewat `PRODI_NAMA`, `PRODI_KOTA`, dan `PRODI_NAMA_KAPRODI` (kosong = nama akun ber-role kaprodi).
-- Kartu kuning menyusul setelah template dari prodi tersedia.
+- **Kartu kuning** (kartu bimbingan KP, 2 halaman: data mahasiswa dan pembimbing, batas waktu, kotak pengesahan dan perpanjangan, lalu tabel catatan bimbingan 15 baris dan persetujuan penyelesaian) diunduh staff/sekprodi/kaprodi untuk KP yang sudah disetujui, untuk dicetak di kertas kuning. Batas waktu bimbingan bisa dikirim lewat `?batas_waktu=Y-m-d`. Logo kampus belum dicetak (perlu berkas logo).
 
 ## 5. Konvensi API
 

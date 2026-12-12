@@ -209,6 +209,7 @@ Route::prefix('kp')
         // Dokumen PDF
         Route::get('/staff/penilaian/{pendaftaran}/pdf', [DokumenPdfKPController::class, 'formulirNilaiStaff']);
         Route::get('/staff/pendaftaran/{pendaftaran}/logbook/pdf', [DokumenPdfKPController::class, 'logbookStaff']);
+        Route::get('/staff/pendaftaran/{pendaftaran}/kartu-bimbingan/pdf', [DokumenPdfKPController::class, 'kartuBimbingan']);
     });
 
 

@@ -4,7 +4,7 @@ Dihasilkan dari `routes/api.php` (dikelompokkan per modul). Semua path berawalan
 
 Format response: `{ "success": true|false, "message": "...", "data": ... }`. Kode umum: 200/201 sukses, 401 belum login, 403 tidak berhak, 404 tidak ditemukan, 409 status/aturan tidak mengizinkan, 422 validasi gagal.
 
-Jumlah endpoint: **131**.
+Jumlah endpoint: **132**.
 
 ## 1. Autentikasi
 
@@ -90,6 +90,7 @@ Jumlah endpoint: **131**.
 | GET | `/api/kp/dosen/mahasiswa/{pendaftaran}/logbook/pdf` | Dosen | Unduh logbook KP (PDF) mahasiswa bimbingan. |
 | GET | `/api/kp/staff/penilaian/{pendaftaran}/pdf` | Staff, Sekprodi, Kaprodi | Unduh formulir nilai KP (PDF). |
 | GET | `/api/kp/staff/pendaftaran/{pendaftaran}/logbook/pdf` | Staff, Sekprodi, Kaprodi | Unduh logbook KP (PDF). |
+| GET | `/api/kp/staff/pendaftaran/{pendaftaran}/kartu-bimbingan/pdf` | Staff, Sekprodi, Kaprodi | Unduh kartu bimbingan KP (kartu kuning, 2 halaman) untuk KP yang sudah disetujui. Opsional ?batas_waktu=Y-m-d. |
 
 ## 4. TA (Tugas Akhir)
 
