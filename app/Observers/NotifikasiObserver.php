@@ -3,6 +3,7 @@
 namespace App\Observers;
 
 use App\Models\CatatanRevisiTA;
+use App\Models\HasilSidangTA;
 use App\Models\JadwalSidangTA;
 use App\Models\LogbookKP;
 use App\Models\PembimbingKP;
@@ -12,11 +13,13 @@ use App\Models\PendaftaranTA;
 use App\Models\PengajuanSidangTA;
 use App\Models\PengujiTA;
 use App\Models\PenilaianKP;
+use App\Models\PenilaianSidangTA;
 use App\Models\PenyelesaianKP;
 use App\Models\PerpanjanganKP;
 use App\Models\PerpanjanganTA;
 use App\Models\RevisiSidangTA;
 use App\Support\Notifier;
+use App\Support\PenilaianSidang;
 use Illuminate\Database\Eloquent\Model;
 use Illuminate\Support\Carbon;
 use Throwable;
@@ -42,6 +45,7 @@ class NotifikasiObserver
                 $model instanceof PengujiTA => $this->pengujiDitugaskan($model),
                 $model instanceof RevisiSidangTA => $this->revisiNaskahBaru($model),
                 $model instanceof CatatanRevisiTA => $this->revisiCatatan($model, 'revisi.catatan_baru', 'menambahkan'),
+                $model instanceof HasilSidangTA => $this->hasilSidangDitetapkan($model),
                 default => null,
             };
         });
@@ -60,10 +64,11 @@ class NotifikasiObserver
                 $model instanceof PengajuanSidangTA => $this->sidangDiubah($model),
                 $model instanceof JadwalSidangTA => $this->jadwalDiubah($model),
                 $model instanceof RevisiSidangTA => $this->revisiNaskahDiubah($model),
-                $model instanceof CatatanRevisiTA => $model->wasChanged('catatan')
+                $model instanceof CatatanRevisiTA => $model->wasChanged(['catatan', 'per_bab'])
                     ? $this->revisiCatatan($model, 'revisi.catatan_diperbarui', 'memperbarui')
                     : null,
                 $model instanceof PenilaianKP => $this->penilaianKpDiubah($model),
+                $model instanceof PenilaianSidangTA => $this->penilaianSidangDiubah($model),
                 default => null,
             };
         });
@@ -752,6 +757,57 @@ class NotifikasiObserver
             'kp',
             'pendaftaran_kp',
             $p->pendaftaran_kp_id
+        );
+    }
+
+    private function penilaianSidangDiubah(PenilaianSidangTA $p): void
+    {
+        if (!$p->wasChanged('status') || $p->status !== 'SUBMITTED') {
+            return;
+        }
+
+        $sidang = PengajuanSidangTA::with([
+            'pendaftaranTA.pembimbing.dosen.user',
+            'jadwal.penguji.dosen.user',
+            'penilaianSidang',
+        ])->find($p->pengajuan_sidang_ta_id);
+
+        if (!$sidang || !PenilaianSidang::semuaTerkirim($sidang)) {
+            return;
+        }
+
+        Notifier::kirim(
+            $this->taPembimbingUsers($sidang->pendaftaran_ta_id, 'utama'),
+            'penilaian_sidang.lengkap',
+            'Penilaian sidang lengkap',
+            'Semua penilai sidang ' . Notifier::namaMahasiswa($this->taMahasiswaId($sidang->pendaftaran_ta_id))
+                . ' sudah mengirim nilai. Silakan tetapkan hasil sidang.',
+            'ta',
+            'pengajuan_sidang_ta',
+            $sidang->id
+        );
+    }
+
+    private function hasilSidangDitetapkan(HasilSidangTA $h): void
+    {
+        $sidang = PengajuanSidangTA::find($h->pengajuan_sidang_ta_id);
+
+        if (!$sidang) {
+            return;
+        }
+
+        $pesan = (HasilSidangTA::KEPUTUSAN[$h->keputusan] ?? $h->keputusan)
+            . ($h->huruf ? " dengan nilai {$h->huruf}." : '.')
+            . ($h->batas_revisi ? ' Revisi paling lambat ' . $this->tanggal($h->batas_revisi) . '.' : '');
+
+        Notifier::kirim(
+            Notifier::mahasiswaUser($this->taMahasiswaId($sidang->pendaftaran_ta_id)),
+            'hasil_sidang.ditetapkan',
+            'Hasil sidang ditetapkan',
+            $pesan,
+            'ta',
+            'pengajuan_sidang_ta',
+            $sidang->id
         );
     }
 

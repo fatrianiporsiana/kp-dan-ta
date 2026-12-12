@@ -50,7 +50,10 @@ class PenilaianKPController extends Controller
                 'komponen' => $s->komponen->map(fn ($k) => [
                     'kode' => $k->kode,
                     'nama' => $k->nama,
+                    'aspek' => $k->aspek,
+                    'kelompok' => $k->kelompok,
                     'bobot' => $k->bobot,
+                    'deskripsi_skor' => $k->deskripsi_skor,
                 ])->values()->all(),
             ])
             ->values()

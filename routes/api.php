@@ -15,6 +15,7 @@ use App\Http\Controllers\Api\PenyelesaianKPController;
 use App\Http\Controllers\Api\DokumenKPDownloadController;
 use App\Http\Controllers\Api\PendaftaranTAController;
 use App\Http\Controllers\Api\PenilaianKPController;
+use App\Http\Controllers\Api\PenilaianSidangTAController;
 use App\Http\Controllers\Api\PerpanjanganTAController;
 use App\Http\Controllers\Api\PengajuanSidangTAController;
 use App\Http\Controllers\Api\JadwalSidangTAController;
@@ -239,6 +240,9 @@ Route::prefix('ta')
         // Penguji ditetapkan bersama jadwal sidang.
         Route::put('/staff/sidang/{sidang}/jadwal', [JadwalSidangTAController::class, 'simpan']);
         Route::delete('/staff/sidang/{sidang}/jadwal', [JadwalSidangTAController::class, 'hapus']);
+
+        // Membuka kunci penilaian sidang untuk koreksi
+        Route::patch('/staff/penilaian-sidang/{sidang}/buka', [PenilaianSidangTAController::class, 'bukaKunci']);
     });
 
 /*
@@ -306,6 +310,9 @@ Route::prefix('ta')
 
         Route::get('/sidang/revisi', [RevisiSidangTAController::class, 'show']);
         Route::post('/sidang/revisi/naskah', [RevisiSidangTAController::class, 'uploadNaskah']);
+
+        // Hasil sidang (setelah ditetapkan ketua sidang)
+        Route::get('/sidang/hasil', [PenilaianSidangTAController::class, 'hasilMahasiswa']);
     });
 
 Route::prefix('ta')
@@ -328,6 +335,13 @@ Route::prefix('ta')
         Route::put('/dosen/revisi/{sidang}/catatan', [RevisiSidangTAController::class, 'simpanCatatan']);
         Route::patch('/dosen/revisi/{sidang}/approve', [RevisiSidangTAController::class, 'approve']);
         Route::patch('/dosen/revisi/{sidang}/reject', [RevisiSidangTAController::class, 'reject']);
+
+        // Penilaian sidang (pembimbing utama dan penguji)
+        Route::get('/dosen/penilaian-sidang', [PenilaianSidangTAController::class, 'indexForDosen']);
+        Route::get('/dosen/penilaian-sidang/{sidang}', [PenilaianSidangTAController::class, 'showForDosen']);
+        Route::put('/dosen/penilaian-sidang/{sidang}', [PenilaianSidangTAController::class, 'simpan']);
+        Route::post('/dosen/penilaian-sidang/{sidang}/kirim', [PenilaianSidangTAController::class, 'kirim']);
+        Route::post('/dosen/penilaian-sidang/{sidang}/hasil', [PenilaianSidangTAController::class, 'tetapkanHasil']);
     });
 
 Route::prefix('ta')
@@ -353,6 +367,11 @@ Route::prefix('ta')
 
         Route::get('/staff/revisi', [RevisiSidangTAController::class, 'indexForStaff']);
         Route::get('/staff/revisi/{sidang}', [RevisiSidangTAController::class, 'showForStaff']);
+
+        // Penilaian dan berita acara sidang
+        Route::get('/staff/penilaian-sidang', [PenilaianSidangTAController::class, 'indexForStaff']);
+        Route::get('/staff/penilaian-sidang/{sidang}', [PenilaianSidangTAController::class, 'showForStaff']);
+        Route::get('/staff/penilaian-sidang/{sidang}/pdf', [PenilaianSidangTAController::class, 'pdf']);
     });
 
 

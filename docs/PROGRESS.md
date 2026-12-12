@@ -118,9 +118,19 @@ docker compose exec app php artisan test
 
 - Memakai paket `dompdf/dompdf` lewat `App\Support\PdfRenderer` (akses berkas dibatasi ke folder project, sumber dari internet dimatikan). Layout ada di `resources/views/pdf/`.
 - **Formulir nilai KP** mengikuti formulir "Nilai Laporan Kerja Praktek" (format 2019 dan 2024). Dosen pembimbing dan staff bisa mengunduh kapan saja setelah nilai diisi (draft diberi tanda DRAFT); mahasiswa setelah final.
-- **Logbook KP** berisi entri yang sudah disetujui pembimbing, hanya untuk KP rekognisi. Layout masih sementara sampai format resmi prodi tersedia.
+- **Logbook KP** berisi entri yang sudah disetujui pembimbing, hanya untuk KP rekognisi. Formatnya mengikuti "Logbook Kegiatan Harian" (Form M5, Pedoman Magang IDUKA MBKM FT-UTAMA).
 - Identitas prodi di PDF diatur lewat `PRODI_NAMA`, `PRODI_KOTA`, dan `PRODI_NAMA_KAPRODI` (kosong = nama akun ber-role kaprodi).
-- **Kartu kuning** (kartu bimbingan KP, 2 halaman: data mahasiswa dan pembimbing, batas waktu, kotak pengesahan dan perpanjangan, lalu tabel catatan bimbingan 15 baris dan persetujuan penyelesaian) diunduh staff/sekprodi/kaprodi untuk KP yang sudah disetujui, untuk dicetak di kertas kuning. Batas waktu bimbingan bisa dikirim lewat `?batas_waktu=Y-m-d`. Logo kampus belum dicetak (perlu berkas logo).
+- **Kartu kuning** (kartu bimbingan KP, 2 halaman: data mahasiswa dan pembimbing, batas waktu, kotak pengesahan dan perpanjangan, lalu tabel catatan bimbingan 15 baris dan persetujuan penyelesaian) diunduh staff/sekprodi/kaprodi untuk KP yang sudah disetujui, untuk dicetak di kertas kuning. Batas waktu bimbingan bisa dikirim lewat `?batas_waktu=Y-m-d`. Logo kampus dicetak dari `resources/images/logo-widyatama.png`.
+
+## 4h. Penilaian sidang TA (BAP)
+
+- Skema `ta-sidang`: 18 komponen skor 1-5. Isi (14 komponen: Pendahuluan, Kajian Teoretis, Metode, Hasil) berbobot 60%, Sikap Ilmiah (4 komponen) 40%. Nilai aspek = subtotal x 100 / skor maksimal.
+- Penilai: pembimbing utama ("Pembimbing", 50%) dan setiap penguji (50% dibagi rata: 2 penguji = 25% masing-masing). Pembimbing pendamping tidak mengisi lembar.
+- Lembar diisi pada/sesudah tanggal sidang (DRAFT), lalu dikirim (terkunci). Setelah semua terkirim, ketua sidang (pembimbing utama) menetapkan hasil: lulus tanpa revisi, lulus dengan revisi (wajib batas revisi), atau tidak lulus. Nilai di bawah 55 tidak bisa dinyatakan lulus.
+- Batas revisi dari hasil sidang menggantikan batas default 14 hari di fitur revisi.
+- Catatan revisi dosen bisa per bab (Umum, Bab I-VI); teks bebas lama tetap didukung dan tampil sebagai "Umum" di PDF.
+- Kaprodi/sekprodi dapat membuka kunci (hasil dihapus, lembar kembali DRAFT). Staff mengunduh BAP PDF (bertanda DRAFT bila hasil belum ditetapkan).
+- Jalur jurnal memakai lembar yang sama. Sekretaris sidang di BAP hanya kolom tanda tangan.
 
 ## 5. Konvensi API
 
@@ -151,14 +161,14 @@ docker compose exec app php artisan test
 - Penguji hanya boleh mengunduh `draf_laporan`, `jurnal`, dan `naskah_revisi` mahasiswa yang diujinya.
 - Konsentrasi pendaftaran TA diterima sebagai `reg_a` atau `reg_b` (pemetaan nama konsentrasi ke Reg A/B dilakukan frontend).
 - Perpanjangan: durasi 1-12 bulan; selama ada pengajuan `DRAFT`/`PENDING` belum bisa membuat yang baru.
-- Hasil sidang (lulus/tidak lulus) tidak dicatat karena BAP bukan fitur; kasus "tidak lulus" belum dimodelkan.
+- Hasil sidang dicatat lewat penilaian sidang (4h). Alur lanjutan mahasiswa yang tidak lulus (sidang ulang) belum dimodelkan.
 - Template internal (misalnya BAP) memberi mahasiswa **403**, bukan sekadar disembunyikan.
 
 ## 7. Pertanyaan terbuka (butuh keputusan prodi)
 
-1. Struktur **penilaian TA** (komponen dari Pak Danang). Untuk KP: huruf bagi nilai di bawah 55 belum diatur pada formulir, dan bobot komponen format 2024 diasumsikan sama.
+1. Penilaian TA sudah mengikuti BAP (4h); perlu konfirmasi prodi soal bobot penguji dibagi rata dan nilai minimal lulus 55. Untuk KP: huruf bagi nilai di bawah 55 belum diatur pada formulir, dan bobot komponen format 2024 diasumsikan sama.
 2. Alur **penyelesaian TA** dan verifikasinya.
-3. Pencatatan **hasil sidang** dan alur mahasiswa yang tidak lulus.
+3. Alur mahasiswa yang **tidak lulus** sidang (daftar sidang ulang).
 4. Apakah cukup pembimbing utama yang menyetujui revisi akhir (atau perlu penguji juga).
 5. Pemetaan nama konsentrasi ke Reg A/B, rentang skor TOEFL, dan batas durasi perpanjangan.
 6. Aturan pemberian role: sudah diputuskan, hanya super admin yang mengelola role (4e). Yang masih terbuka: apakah staff perlu bisa mengatur tanggal, jam, dan ruang sidang (sekarang satu paket dengan penetapan penguji, jadi hanya kaprodi dan sekprodi).
@@ -179,5 +189,5 @@ docker compose exec app php artisan test
 - **4e (selesai):** penetapan pembimbing dan penguji hanya kaprodi/sekprodi, filter daftar jadwal sidang, super admin, jumlah bimbingan di daftar dosen, dan saran kota.
 - **4f:** mesin PDF: kartu kuning (diunduh staff setelah approve) dan PDF logbook setelah disetujui pembimbing. Menunggu template dari prodi.
 - **4g (selesai):** penilaian KP di web dengan format kurikulum 2019 dan angkatan 2024, angkatan saat pendaftaran KP, finalisasi, dan buka kunci. Formulir nilai PDF menyusul di 4f.
-- **4h:** penilaian TA (komponen dari Pak Danang) dan pencatatan hasil sidang.
+- **4h (selesai):** penilaian sidang TA sesuai BAP, penetapan hasil oleh ketua sidang, catatan revisi per bab, dan BAP PDF.
 - Pendaftaran KP kini wajib mengisi `angkatan` (4g).

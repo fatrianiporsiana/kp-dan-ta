@@ -65,6 +65,16 @@ class PengajuanSidangTA extends Model
             ->orderBy('id');
     }
 
+    public function penilaianSidang(): HasMany
+    {
+        return $this->hasMany(PenilaianSidangTA::class, 'pengajuan_sidang_ta_id');
+    }
+
+    public function hasilSidang(): HasOne
+    {
+        return $this->hasOne(HasilSidangTA::class, 'pengajuan_sidang_ta_id');
+    }
+
     public function dokumen(): MorphMany
     {
         return $this->morphMany(DokumenKP::class, 'documentable');

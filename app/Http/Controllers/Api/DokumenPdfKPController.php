@@ -162,11 +162,11 @@ class DokumenPdfKPController extends Controller
                 'pendaftaran' => $pendaftaran,
                 'pembimbingKampus' => $pendaftaran->pembimbing?->dosen?->user?->name,
                 'entri' => $entri,
+                'bidangKerja' => $entri->pluck('bidang_kerja')->filter()->unique()->implode(', '),
                 'tanggalCetak' => $this->tanggalIndonesia(now()),
                 'tanggal' => fn ($tanggal) => $tanggal ? $this->tanggalIndonesia($tanggal) : '',
             ],
-            'Logbook_KP_' . ($mahasiswa?->nomor_induk ?? $pendaftaran->id) . '.pdf',
-            'landscape'
+            'Logbook_KP_' . ($mahasiswa?->nomor_induk ?? $pendaftaran->id) . '.pdf'
         );
     }
 
@@ -198,6 +198,7 @@ class DokumenPdfKPController extends Controller
             'pdf.kartu-bimbingan-kp',
             [
                 'universitas' => config('prodi.universitas'),
+                'logo' => $this->logoDataUri(),
                 'prodiLengkap' => trim(config('prodi.nama_lengkap') . ' ' . config('prodi.jenjang')),
                 'prodi' => config('prodi.nama_lengkap'),
                 'kota' => config('prodi.kota'),
@@ -242,6 +243,18 @@ class DokumenPdfKPController extends Controller
             ->exists();
 
         return $pembimbing ? null : $this->gagal('Kamu bukan dosen pembimbing KP mahasiswa ini.', 403);
+    }
+
+    /**
+     * Logo kampus sebagai data URI (null jika berkasnya tidak ada).
+     */
+    private function logoDataUri(): ?string
+    {
+        $path = resource_path('images/logo-widyatama.png');
+
+        return is_file($path)
+            ? 'data:image/png;base64,' . base64_encode((string) file_get_contents($path))
+            : null;
     }
 
     private function namaKaprodi(): string

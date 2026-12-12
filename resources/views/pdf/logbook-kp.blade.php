@@ -2,67 +2,66 @@
 <html lang="id">
 <head>
     <meta charset="UTF-8">
-    <title>Logbook KP</title>
+    <title>Logbook Kegiatan Harian</title>
     <style>
-        @page { margin: 15mm 14mm; }
-        body { font-family: "DejaVu Sans", sans-serif; font-size: 9pt; color: #111; }
-        h1 { font-size: 12.5pt; text-align: center; margin: 0 0 10px; }
+        @page { margin: 20mm 18mm 18mm; }
+        body { font-family: "DejaVu Serif", serif; font-size: 10.5pt; color: #111; }
+        h1 { text-align: center; font-size: 13pt; margin: 0; }
+        h1 i { font-style: italic; }
+        .sub { text-align: center; font-size: 9.5pt; margin: 4px 0 16px; }
+        .info td { padding: 2px 0; vertical-align: top; }
+        .info td.label { width: 32%; font-weight: bold; }
+        .info td.titik { width: 3%; font-weight: bold; }
         table { width: 100%; border-collapse: collapse; }
-        .info td { padding: 2px 6px; }
-        .info td.label { width: 18%; font-weight: bold; }
-        .entri { margin-top: 10px; }
-        .entri th, .entri td { border: 1px solid #333; padding: 4px 5px; vertical-align: top; }
-        .entri th { background: #eee; font-size: 8.5pt; }
-        .tengah { text-align: center; }
-        .ttd { margin-top: 18px; width: 40%; margin-left: 60%; }
-        .ttd .ruang { height: 50px; }
+        .entri { margin-top: 12px; }
+        .entri th, .entri td { border: 1px solid #222; padding: 5px 6px; vertical-align: top; }
+        .entri th { font-weight: bold; text-align: center; }
+        .entri td.tgl { width: 16%; white-space: nowrap; }
+        .ttd { margin-top: 26px; width: 42%; margin-left: 58%; }
+        .ttd .ruang { height: 55px; }
+        .footer { position: fixed; bottom: -8mm; left: 0; right: 0; font-size: 8pt; color: #555; }
     </style>
 </head>
 <body>
-    <h1>LOGBOOK KERJA PRAKTEK</h1>
+    <div class="footer">PEDOMAN MAGANG IDUKA MBKM FT-UTAMA</div>
+
+    <h1><i>LOGBOOK</i> KEGIATAN HARIAN</h1>
+    <div class="sub">
+        (digabung &amp; dikirim setiap akhir minggu ke dalam sistem <i>eLearning</i><br>
+        pada setiap dosen pembina mata kuliah) (Form M5)
+    </div>
 
     <table class="info">
-        <tr><td class="label">Nama / NIM</td><td>{{ $mahasiswa?->name }} / {{ $mahasiswa?->nomor_induk }}</td></tr>
-        <tr><td class="label">Judul KP</td><td>{{ $pendaftaran->judul_kp }}</td></tr>
-        <tr><td class="label">Tempat KP</td><td>{{ $pendaftaran->nama_perusahaan }}@if ($pendaftaran->kota), {{ $pendaftaran->kota }}@endif</td></tr>
-        <tr><td class="label">Pembimbing Kampus</td><td>{{ $pembimbingKampus }}</td></tr>
-        <tr><td class="label">Pembimbing Lapangan</td><td>{{ $pendaftaran->pembimbing_lapangan }}</td></tr>
+        <tr><td class="label">Nama mahasiswa</td><td class="titik">:</td><td><b>{{ $mahasiswa?->name }}</b></td></tr>
+        <tr><td class="label">NIM</td><td class="titik">:</td><td><b>{{ $mahasiswa?->nomor_induk }}</b></td></tr>
+        <tr><td class="label">Bidang Kerja</td><td class="titik">:</td><td><b>{{ $bidangKerja }}</b></td></tr>
     </table>
 
     <table class="entri">
         <thead>
             <tr>
-                <th style="width: 3%">No</th>
-                <th style="width: 10%">Tanggal</th>
-                <th style="width: 12%">Bidang Kerja</th>
+                <th>Tanggal</th>
                 <th>Deskripsi Kegiatan</th>
-                <th>Proses Penyelesaian</th>
-                <th>Luaran / Hasil</th>
-                <th style="width: 10%">PIC</th>
-                <th style="width: 10%">Disetujui</th>
+                <th>Proses penyelesaian</th>
+                <th>Luaran/Hasil</th>
             </tr>
         </thead>
         <tbody>
-            @foreach ($entri as $i => $item)
+            @foreach ($entri as $item)
                 <tr>
-                    <td class="tengah">{{ $i + 1 }}</td>
-                    <td>{{ $tanggal($item->tanggal) }}</td>
-                    <td>{{ $item->bidang_kerja }}</td>
+                    <td class="tgl">{{ $tanggal($item->tanggal) }}</td>
                     <td>{{ $item->deskripsi_kegiatan }}</td>
                     <td>{{ $item->proses_penyelesaian }}</td>
                     <td>{{ $item->luaran_hasil }}</td>
-                    <td>{{ $item->nama_pic }}</td>
-                    <td>{{ $tanggal($item->verified_at) }}</td>
                 </tr>
             @endforeach
         </tbody>
     </table>
 
     <div class="ttd">
-        {{ $kota }}, {{ $tanggalCetak }}<br>
-        Pembimbing Kampus,
+        Ttd/paraf,
         <div class="ruang"></div>
-        <b>{{ $pembimbingKampus }}</b>
+        {{ $pembimbingKampus }}
     </div>
 </body>
 </html>

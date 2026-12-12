@@ -33,6 +33,7 @@ class RevisiSidangTAController extends Controller
         'revisi',
         'catatanRevisi.dosen.user',
         'dokumen',
+        'hasilSidang',
     ];
 
     /*
@@ -226,9 +227,36 @@ class RevisiSidangTAController extends Controller
             ], 409);
         }
 
+        // catatan (teks bebas) dan/atau bab: {"umum": "...", "bab_1": "...", ..., "bab_6": "..."}
         $validated = $request->validate([
-            'catatan' => ['required', 'string', 'max:5000'],
+            'catatan' => ['required_without:bab', 'nullable', 'string', 'max:5000'],
+            'bab' => ['required_without:catatan', 'nullable', 'array'],
+            'bab.*' => ['nullable', 'string', 'max:2000'],
         ]);
+
+        $babMasuk = (array) ($validated['bab'] ?? []);
+        $asing = array_diff(array_keys($babMasuk), array_keys(CatatanRevisiTA::BAB));
+
+        if ($asing !== []) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Bagian tidak dikenal: ' . implode(', ', $asing) . '. Gunakan: ' . implode(', ', array_keys(CatatanRevisiTA::BAB)) . '.',
+                'errors' => ['bab' => ['Bagian tidak dikenal.']],
+            ], 422);
+        }
+
+        $perBab = collect($babMasuk)
+            ->map(fn ($teks) => trim((string) $teks))
+            ->filter(fn ($teks) => $teks !== '')
+            ->all();
+
+        if (($validated['catatan'] ?? null) === null && $perBab === []) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Isi catatan atau minimal satu bagian perbaikan.',
+                'errors' => ['catatan' => ['Isi catatan atau minimal satu bagian perbaikan.']],
+            ], 422);
+        }
 
         CatatanRevisiTA::updateOrCreate(
             [
@@ -237,7 +265,8 @@ class RevisiSidangTAController extends Controller
             ],
             [
                 'peran' => $peran,
-                'catatan' => $validated['catatan'],
+                'catatan' => $validated['catatan'] ?? null,
+                'per_bab' => $perBab ?: null,
             ]
         );
 

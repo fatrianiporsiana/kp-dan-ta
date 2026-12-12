@@ -13,7 +13,10 @@ class KomponenPenilaian extends Model
         'skema_penilaian_id',
         'kode',
         'nama',
+        'aspek',
+        'kelompok',
         'bobot',
+        'deskripsi_skor',
         'urutan',
     ];
 
@@ -22,6 +25,7 @@ class KomponenPenilaian extends Model
         return [
             'bobot' => 'float',
             'urutan' => 'integer',
+            'deskripsi_skor' => 'array',
         ];
     }
 

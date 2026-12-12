@@ -4,7 +4,7 @@ Dihasilkan dari `routes/api.php` (dikelompokkan per modul). Semua path berawalan
 
 Format response: `{ "success": true|false, "message": "...", "data": ... }`. Kode umum: 200/201 sukses, 401 belum login, 403 tidak berhak, 404 tidak ditemukan, 409 status/aturan tidak mengizinkan, 422 validasi gagal.
 
-Jumlah endpoint: **132**.
+Jumlah endpoint: **142**.
 
 ## 1. Autentikasi
 
@@ -99,10 +99,15 @@ Jumlah endpoint: **132**.
 | GET | `/api/ta/dosen/mahasiswa` | Dosen | Mahasiswa TA bimbingan (utama dan co). |
 | GET | `/api/ta/dosen/mahasiswa/{pendaftaran}` | Dosen | Detail mahasiswa TA bimbingan. |
 | GET | `/api/ta/dosen/mahasiswa/{pendaftaran}/perpanjangan` | Dosen | Lihat perpanjangan mahasiswa bimbingan (utama dan co). |
+| GET | `/api/ta/dosen/penilaian-sidang` | Dosen | Sidang yang dinilai dosen ini (pembimbing utama atau penguji), ?status=BELUM|DRAFT|SUBMITTED. |
+| GET | `/api/ta/dosen/penilaian-sidang/{sidang}` | Dosen | Formulir penilaian: skema 18 komponen (deskripsi skor 1-5), lembar sendiri; ketua juga melihat rekap. |
+| PUT | `/api/ta/dosen/penilaian-sidang/{sidang}` | Dosen | Simpan lembar sendiri (DRAFT). Body: `{"nilai": {"<kode>": 1-5, ...}}`, semua komponen wajib. 201/200; 409 sebelum tanggal sidang atau bila terkunci. |
+| POST | `/api/ta/dosen/penilaian-sidang/{sidang}/kirim` | Dosen | Kirim lembar (terkunci). |
+| POST | `/api/ta/dosen/penilaian-sidang/{sidang}/hasil` | Dosen | Ketua sidang (pembimbing utama) menetapkan hasil. Body: keputusan (lulus_tanpa_revisi|lulus_dengan_revisi|tidak_lulus), batas_revisi (Y-m-d, wajib jika lulus dengan revisi), catatan. 409 bila ada penilai yang belum mengirim. |
 | GET | `/api/ta/dosen/revisi` | Dosen | Sidang yang melibatkan dosen (?status=BELUM|PENDING|APPROVED|REJECTED). |
 | GET | `/api/ta/dosen/revisi/{sidang}` | Dosen | Detail revisi untuk dosen terlibat. |
 | PATCH | `/api/ta/dosen/revisi/{sidang}/approve` | Dosen | Pembimbing utama menyetujui naskah revisi. |
-| PUT | `/api/ta/dosen/revisi/{sidang}/catatan` | Dosen | Tulis atau perbarui catatan revisi milik dosen (pada/sesudah tanggal sidang). |
+| PUT | `/api/ta/dosen/revisi/{sidang}/catatan` | Dosen | Tulis atau perbarui catatan revisi (pada/sesudah tanggal sidang). Body: `catatan` (teks bebas) dan/atau `bab` (`{"umum","bab_1".."bab_6"}`), minimal salah satu. |
 | PATCH | `/api/ta/dosen/revisi/{sidang}/reject` | Dosen | Pembimbing utama menolak naskah revisi (wajib catatan). |
 | GET | `/api/ta/dosen/sidang` | Dosen | Pengajuan sidang mahasiswa bimbingan (?status=). |
 | GET | `/api/ta/dosen/sidang/{sidang}` | Dosen | Detail pengajuan sidang mahasiswa bimbingan. |
@@ -126,7 +131,8 @@ Jumlah endpoint: **132**.
 | GET | `/api/ta/sidang` | Mahasiswa | Pengajuan sidang terbaru milik sendiri (termasuk jadwal dan penguji bila sudah ada). |
 | POST | `/api/ta/sidang` | Mahasiswa | Buat pengajuan sidang (data terisi dari pendaftaran TA). |
 | GET | `/api/ta/sidang/lampiran` | Mahasiswa | Daftar lampiran sidang (?jalur=, ?konsentrasi=, ?jurnal_berbayar=1|0). |
-| GET | `/api/ta/sidang/revisi` | Mahasiswa | Info revisi pasca sidang: batas 14 hari, catatan dosen, status naskah. |
+| GET | `/api/ta/sidang/hasil` | Mahasiswa | Hasil sidang (nilai akhir, huruf, keputusan, batas revisi) setelah ditetapkan ketua. |
+| GET | `/api/ta/sidang/revisi` | Mahasiswa | Info revisi pasca sidang: batas revisi (dari hasil sidang, atau 14 hari bila belum ditetapkan), catatan dosen (termasuk `per_bab`), status naskah. |
 | POST | `/api/ta/sidang/revisi/naskah` | Mahasiswa | Unggah naskah revisi. Form-data: file (PDF maks 10 MB). |
 | DELETE | `/api/ta/sidang/{sidang}` | Mahasiswa | Batalkan (hanya DRAFT). |
 | PUT | `/api/ta/sidang/{sidang}` | Mahasiswa | Ubah data tambahan (DRAFT/REJECTED). |
@@ -141,6 +147,10 @@ Jumlah endpoint: **132**.
 | GET | `/api/ta/staff/perpanjangan` | Staff, Sekprodi, Kaprodi | Daftar perpanjangan TA terkirim (?status=). |
 | PATCH | `/api/ta/staff/perpanjangan/{perpanjangan}/approve` | Staff, Sekprodi, Kaprodi | Setujui perpanjangan TA. |
 | PATCH | `/api/ta/staff/perpanjangan/{perpanjangan}/reject` | Staff, Sekprodi, Kaprodi | Tolak perpanjangan TA (wajib catatan). |
+| GET | `/api/ta/staff/penilaian-sidang` | Staff, Sekprodi, Kaprodi | Status penilaian sidang (?status=BELUM_LENGKAP|SIAP_DITETAPKAN|FINAL). |
+| GET | `/api/ta/staff/penilaian-sidang/{sidang}` | Staff, Sekprodi, Kaprodi | Semua lembar penilaian, rekap, dan hasil. |
+| PATCH | `/api/ta/staff/penilaian-sidang/{sidang}/buka` | Sekprodi, Kaprodi | Buka kunci: hasil dihapus, semua lembar kembali DRAFT. |
+| GET | `/api/ta/staff/penilaian-sidang/{sidang}/pdf` | Staff, Sekprodi, Kaprodi | Unduh Berita Acara Sidang (BAP) PDF: berita acara, lembar penilaian tiap penilai, rekap perbaikan per bab. |
 | GET | `/api/ta/staff/revisi` | Staff, Sekprodi, Kaprodi | Daftar revisi (?status=). Hanya lihat. |
 | GET | `/api/ta/staff/revisi/{sidang}` | Staff, Sekprodi, Kaprodi | Detail revisi. Hanya lihat. |
 | GET | `/api/ta/staff/siap-diuji` | Staff, Sekprodi, Kaprodi | Mahasiswa siap diuji (?jadwal=belum|sudah). |

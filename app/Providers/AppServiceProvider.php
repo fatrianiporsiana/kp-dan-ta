@@ -3,6 +3,7 @@
 namespace App\Providers;
 
 use App\Models\CatatanRevisiTA;
+use App\Models\HasilSidangTA;
 use App\Models\JadwalSidangTA;
 use App\Models\LogbookKP;
 use App\Models\PembimbingKP;
@@ -12,6 +13,7 @@ use App\Models\PendaftaranTA;
 use App\Models\PengajuanSidangTA;
 use App\Models\PengujiTA;
 use App\Models\PenilaianKP;
+use App\Models\PenilaianSidangTA;
 use App\Models\PenyelesaianKP;
 use App\Models\PerpanjanganKP;
 use App\Models\PerpanjanganTA;
@@ -50,6 +52,8 @@ class AppServiceProvider extends ServiceProvider
             JadwalSidangTA::class,
             PengujiTA::class,
             PenilaianKP::class,
+            PenilaianSidangTA::class,
+            HasilSidangTA::class,
             RevisiSidangTA::class,
             CatatanRevisiTA::class,
         ] as $model) {

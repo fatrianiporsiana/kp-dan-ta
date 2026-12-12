@@ -38,6 +38,9 @@
 <body>
     {{-- ================= HALAMAN 1: KARTU ================= --}}
     <div class="kop">
+        @if ($logo)
+            <img src="{{ $logo }}" alt="Logo" style="width: 62px; height: 62px; margin-bottom: 4px;"><br>
+        @endif
         <div class="univ">{{ strtoupper($universitas) }}</div>
         <div class="prodi">Program Studi {{ $prodiLengkap }}</div>
     </div>

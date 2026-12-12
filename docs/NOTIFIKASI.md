@@ -79,6 +79,8 @@ Respons daftar juga memuat `meta`: `current_page`, `per_page`, `total`, `last_pa
 | `jadwal_sidang.penguji_ditugaskan` | dosen penguji | Ditugaskan (juga dikirim ulang saat jadwal disimpan ulang) | `pengajuan_sidang_ta` |
 | `jadwal_sidang.dibatalkan` | mahasiswa, pembimbing, penguji | Jadwal dibatalkan | `pengajuan_sidang_ta` |
 | `revisi.catatan_baru` / `revisi.catatan_diperbarui` | mahasiswa | Dosen menulis atau memperbarui catatan revisi | `pengajuan_sidang_ta` |
+| `penilaian_sidang.lengkap` | pembimbing utama (ketua sidang) | Semua penilai sudah mengirim lembar penilaian | `pengajuan_sidang_ta` |
+| `hasil_sidang.ditetapkan` | mahasiswa | Ketua sidang menetapkan hasil (keputusan, huruf, batas revisi) | `pengajuan_sidang_ta` |
 | `revisi.naskah_dikirim` | pembimbing utama | Naskah revisi dikirim atau dikirim ulang | `pengajuan_sidang_ta` |
 | `revisi.disetujui` / `revisi.ditolak` | mahasiswa | Keputusan pembimbing utama | `pengajuan_sidang_ta` |
 

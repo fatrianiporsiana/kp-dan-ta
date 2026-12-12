@@ -34,7 +34,11 @@ final class RevisiSidangPresenter
         $revisi = $sidang->revisi;
         $ta = $sidang->pendaftaranTA;
 
-        $batas = $jadwal->tanggal->copy()->addDays(self::BATAS_HARI)->startOfDay();
+        // Batas dari berita acara sidang (jika ditetapkan), selain itu 14 hari sejak sidang.
+        $batasBap = $sidang->hasilSidang?->batas_revisi;
+        $batas = $batasBap
+            ? $batasBap->copy()->startOfDay()
+            : $jadwal->tanggal->copy()->addDays(self::BATAS_HARI)->startOfDay();
         $hariIni = now()->startOfDay();
 
         $status = $revisi?->status ?? 'BELUM';
@@ -81,6 +85,7 @@ final class RevisiSidangPresenter
                     'peran' => $catatan->peran,
                     'dosen' => self::dosen($catatan->dosen),
                     'catatan' => $catatan->catatan,
+                    'per_bab' => $catatan->per_bab,
                     'updated_at' => $catatan->updated_at,
                 ])
                 ->values()
