@@ -4,7 +4,7 @@ Dihasilkan dari `routes/api.php` (dikelompokkan per modul). Semua path berawalan
 
 Format response: `{ "success": true|false, "message": "...", "data": ... }`. Kode umum: 200/201 sukses, 401 belum login, 403 tidak berhak, 404 tidak ditemukan, 409 status/aturan tidak mengizinkan, 422 validasi gagal.
 
-Jumlah endpoint: **142**.
+Jumlah endpoint: **146**.
 
 ## 1. Autentikasi
 
@@ -84,12 +84,14 @@ Jumlah endpoint: **142**.
 | GET | `/api/kp/staff/penilaian` | Staff, Sekprodi, Kaprodi | Daftar penilaian KP (?status=BELUM\|DRAFT\|FINAL, ?skema=kp-2019\|kp-2024). |
 | GET | `/api/kp/staff/penilaian/{pendaftaran}` | Staff, Sekprodi, Kaprodi | Detail penilaian KP. |
 | PATCH | `/api/kp/staff/penilaian/{pendaftaran}/buka` | Sekprodi, Kaprodi | Buka kunci nilai final untuk koreksi. |
+| GET | `/api/kp/pendaftaran/formulir/pdf` | Mahasiswa | Unduh Form KP dari pendaftaran KP terbaru yang sudah dikirim (409 jika belum ada). |
 | GET | `/api/kp/penilaian/pdf` | Mahasiswa | Unduh formulir nilai KP (PDF), hanya setelah nilai final. |
 | GET | `/api/kp/logbook/pdf` | Mahasiswa | Unduh logbook KP (PDF) berisi entri yang sudah disetujui. Hanya KP rekognisi. |
 | GET | `/api/kp/dosen/penilaian/{pendaftaran}/pdf` | Dosen | Unduh formulir nilai KP (PDF) mahasiswa bimbingan (draft ditandai DRAFT). |
 | GET | `/api/kp/dosen/mahasiswa/{pendaftaran}/logbook/pdf` | Dosen | Unduh logbook KP (PDF) mahasiswa bimbingan. |
 | GET | `/api/kp/staff/penilaian/{pendaftaran}/pdf` | Staff, Sekprodi, Kaprodi | Unduh formulir nilai KP (PDF). |
 | GET | `/api/kp/staff/pendaftaran/{pendaftaran}/logbook/pdf` | Staff, Sekprodi, Kaprodi | Unduh logbook KP (PDF). |
+| GET | `/api/kp/staff/pendaftaran/{pendaftaran}/formulir/pdf` | Staff, Sekprodi, Kaprodi | Unduh Form KP (surat permohonan izin KP) terisi otomatis. 404 jika masih DRAFT. |
 | GET | `/api/kp/staff/pendaftaran/{pendaftaran}/kartu-bimbingan/pdf` | Staff, Sekprodi, Kaprodi | Unduh kartu bimbingan KP (kartu kuning, 2 halaman) untuk KP yang sudah disetujui. Opsional ?batas_waktu=Y-m-d. |
 
 ## 4. TA (Tugas Akhir)
@@ -117,6 +119,7 @@ Jumlah endpoint: **142**.
 | GET | `/api/ta/pendaftaran` | Mahasiswa | Pendaftaran TA terbaru milik sendiri (beserta checklist lampiran). |
 | POST | `/api/ta/pendaftaran` | Mahasiswa | Buat pendaftaran TA (DRAFT). |
 | GET | `/api/ta/pendaftaran/isian-awal` | Mahasiswa | Isian awal formulir TA dari pendaftaran KP terbaru (alamat, tempat/tanggal lahir, email, telepon, IPK). |
+| GET | `/api/ta/pendaftaran/formulir/pdf` | Mahasiswa | Unduh Form TA Skripsi atau Form Jurnal Mandiri (sesuai jalur) dari pendaftaran TA terbaru yang sudah dikirim. |
 | DELETE | `/api/ta/pendaftaran/{pendaftaran}` | Mahasiswa | Batalkan (hanya DRAFT). |
 | PUT | `/api/ta/pendaftaran/{pendaftaran}` | Mahasiswa | Ubah data (DRAFT/REJECTED). |
 | POST | `/api/ta/pendaftaran/{pendaftaran}/dokumen` | Mahasiswa | Unggah satu lampiran. Form-data: jenis, file (PDF). |
@@ -139,6 +142,7 @@ Jumlah endpoint: **142**.
 | POST | `/api/ta/sidang/{sidang}/dokumen` | Mahasiswa | Unggah lampiran. Form-data: jenis, file (pas_foto: JPG/PNG; lainnya PDF). |
 | POST | `/api/ta/sidang/{sidang}/submit` | Mahasiswa | Kirim pengajuan (lampiran wajib harus lengkap). |
 | GET | `/api/ta/staff/pendaftaran` | Staff, Sekprodi, Kaprodi | Daftar pendaftaran TA terkirim (?status=). |
+| GET | `/api/ta/staff/pendaftaran/{pendaftaran}/formulir/pdf` | Staff, Sekprodi, Kaprodi | Unduh Form TA Skripsi atau Form Jurnal Mandiri (sesuai jalur) terisi otomatis. 404 jika masih DRAFT. |
 | GET | `/api/ta/staff/pendaftaran/{pendaftaran}` | Staff, Sekprodi, Kaprodi | Detail pendaftaran TA. |
 | PATCH | `/api/ta/staff/pendaftaran/{pendaftaran}/approve` | Staff, Sekprodi, Kaprodi | Setujui pendaftaran TA. |
 | POST | `/api/ta/staff/pendaftaran/{pendaftaran}/pembimbing` | Sekprodi, Kaprodi | Tetapkan pembimbing utama dan co (dosen_utama_id, dosen_co_id). |

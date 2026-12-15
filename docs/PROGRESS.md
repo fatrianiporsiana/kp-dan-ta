@@ -132,6 +132,14 @@ docker compose exec app php artisan test
 - Kaprodi/sekprodi dapat membuka kunci (hasil dihapus, lembar kembali DRAFT). Staff mengunduh BAP PDF (bertanda DRAFT bila hasil belum ditetapkan).
 - Jalur jurnal memakai lembar yang sama. Sekretaris sidang di BAP hanya kolom tanda tangan.
 
+## 4i. Formulir permohonan otomatis
+
+- Form KP, Form TA Skripsi, dan Form Jurnal Mandiri dibuat otomatis dari data pendaftaran (PDF, siap cetak). Form TA mengikuti jalur pendaftaran (skripsi atau jurnal).
+- Tersedia setelah pendaftaran dikirim (bukan DRAFT) untuk mahasiswa pemilik dan staff/sekprodi/kaprodi.
+- Semester dihitung dari angkatan (KP: angkatan pendaftaran KP; TA: angkatan dari pendaftaran KP terbaru mahasiswa). Kosong jika angkatan tidak ada.
+- Bagian "Menyetujui" (tanggal penetapan pembimbing, nama Kaprodi, dosen pembimbing/co) terisi setelah disetujui dan pembimbing ditetapkan; sebelumnya kosong untuk diisi tangan.
+- Nomor telepon mahasiswa dicetak di kolom Telp (KP) atau Hp (TA/jurnal); telepon rumah tidak disimpan sistem.
+
 ## 5. Konvensi API
 
 - Response: `{ "success": true|false, "message": "...", "data": ... }`. Kode: 200/201, 401, 403, 404, 409 (status atau aturan tidak mengizinkan), 422 (validasi).
@@ -172,7 +180,7 @@ docker compose exec app php artisan test
 4. Apakah cukup pembimbing utama yang menyetujui revisi akhir (atau perlu penguji juga).
 5. Pemetaan nama konsentrasi ke Reg A/B, rentang skor TOEFL, dan batas durasi perpanjangan.
 6. Aturan pemberian role: sudah diputuskan, hanya super admin yang mengelola role (4e). Yang masih terbuka: apakah staff perlu bisa mengatur tanggal, jam, dan ruang sidang (sekarang satu paket dengan penetapan penguji, jadi hanya kaprodi dan sekprodi).
-7. Format Surat Permohonan, Kartu Bimbingan, dan logbook KP untuk PDF.
+7. Dokumen PDF lain yang mungkin dibutuhkan (lembar pengesahan, surat tugas penguji, undangan sidang) menunggu format dari prodi.
 8. Email produksi (SMTP kampus atau layanan email) dan akun Google OAuth untuk produksi (domain frontend, daftar domain email yang diizinkan, status aplikasi *In production*).
 
 ## 8. Catatan teknis dan utang yang diketahui

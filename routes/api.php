@@ -8,6 +8,7 @@ use App\Http\Controllers\Api\PasswordResetController;
 use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\DosenController;
 use App\Http\Controllers\Api\DokumenPdfKPController;
+use App\Http\Controllers\Api\FormulirPermohonanController;
 use App\Http\Controllers\Api\LogbookKPController;
 use App\Http\Controllers\Api\NotificationController;
 use App\Http\Controllers\Api\PerpanjanganKPController;
@@ -85,6 +86,7 @@ Route::prefix('kp')
         // Dokumen PDF
         Route::get('/penilaian/pdf', [DokumenPdfKPController::class, 'formulirNilaiMahasiswa']);
         Route::get('/logbook/pdf', [DokumenPdfKPController::class, 'logbookMahasiswa']);
+        Route::get('/pendaftaran/formulir/pdf', [FormulirPermohonanController::class, 'kpMahasiswa']);
     });
 
 
@@ -211,6 +213,7 @@ Route::prefix('kp')
         Route::get('/staff/penilaian/{pendaftaran}/pdf', [DokumenPdfKPController::class, 'formulirNilaiStaff']);
         Route::get('/staff/pendaftaran/{pendaftaran}/logbook/pdf', [DokumenPdfKPController::class, 'logbookStaff']);
         Route::get('/staff/pendaftaran/{pendaftaran}/kartu-bimbingan/pdf', [DokumenPdfKPController::class, 'kartuBimbingan']);
+        Route::get('/staff/pendaftaran/{pendaftaran}/formulir/pdf', [FormulirPermohonanController::class, 'kpStaff']);
     });
 
 
@@ -286,6 +289,7 @@ Route::prefix('ta')
     ->group(function () {
         Route::get('/lampiran', [PendaftaranTAController::class, 'lampiran']);
         Route::get('/pendaftaran/isian-awal', [PendaftaranTAController::class, 'isianAwal']);
+        Route::get('/pendaftaran/formulir/pdf', [FormulirPermohonanController::class, 'taMahasiswa']);
 
         Route::get('/pendaftaran', [PendaftaranTAController::class, 'show']);
         Route::post('/pendaftaran', [PendaftaranTAController::class, 'store']);
@@ -349,6 +353,7 @@ Route::prefix('ta')
     ->group(function () {
         Route::get('/staff/pendaftaran', [PendaftaranTAController::class, 'indexForStaff']);
         Route::get('/staff/pendaftaran/{pendaftaran}', [PendaftaranTAController::class, 'showForStaff']);
+        Route::get('/staff/pendaftaran/{pendaftaran}/formulir/pdf', [FormulirPermohonanController::class, 'taStaff']);
         Route::patch('/staff/pendaftaran/{pendaftaran}/approve', [PendaftaranTAController::class, 'approve']);
         Route::patch('/staff/pendaftaran/{pendaftaran}/reject', [PendaftaranTAController::class, 'reject']);
 
