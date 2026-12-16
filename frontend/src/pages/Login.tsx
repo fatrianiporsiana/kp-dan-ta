@@ -1,12 +1,64 @@
 import React, { useState, FormEvent } from 'react';
 import { Navigate, Link } from 'react-router-dom';
+import { FiUser, FiLock, FiEye, FiEyeOff, FiAlertCircle } from 'react-icons/fi';
+import { FcGoogle } from 'react-icons/fc';
 import { useAuth } from '../Auth';
 import { login, loginGoogle } from '../store';
 import { User } from '../types';
 import { Btn } from '../components/ui';
+import { Footer } from '../components/ui';
 
-const inp =
-  'w-full rounded-lg bg-primary-50 pl-10 pr-10 py-2.5 text-sm focus:outline-none focus:ring-2 focus:ring-primary-500';
+const LOGOS = [
+  { src: '/images/logowidit.jpg', alt: 'Logo Widyatama' },
+  { src: '/images/logoif.jpg', alt: 'Logo IF' },
+];
+
+const BADGES = [
+  { label: 'Teknik Informatika', cls: 'bg-orange-500 text-white' },
+  { label: 'Universitas Widyatama', cls: 'bg-blue-600 text-white' },
+];
+
+const LEFT_BG = {
+  backgroundColor: '#1d399c',
+  backgroundImage:
+    'radial-gradient(at 14% 20%, #e07016 0px, transparent 52%), radial-gradient(at 88% 18%, #25489e 0px, transparent 55%), radial-gradient(at 76% 84%, #e07016 0px, transparent 50%), radial-gradient(at 22% 86%, #13296e 0px, transparent 58%)',
+};
+
+const INP_CLS =
+  'w-full rounded-full pl-10 py-2.5 text-sm text-slate-800 placeholder-slate-400 focus:outline-none focus:ring-2 transition';
+
+function InputField({
+  label,
+  Icon,
+  hasError,
+  rightSlot,
+  ...props
+}: React.InputHTMLAttributes<HTMLInputElement> & {
+  label: string;
+  Icon: React.ElementType;
+  hasError?: boolean;
+  rightSlot?: React.ReactNode;
+}) {
+  return (
+    <label className="block text-sm font-medium text-slate-700">
+      {label}
+      <span className="text-red-500">*</span>
+      <div className="relative mt-1">
+        <Icon className="absolute left-3.5 top-3 w-5 h-5 text-slate-400" />
+        <input
+          {...props}
+          required
+          className={`${INP_CLS} ${rightSlot ? 'pr-10' : 'pr-4'} ${
+            hasError
+              ? 'bg-red-50/50 border border-red-400 focus:ring-red-400/30'
+              : 'bg-slate-50/90 border border-slate-300 focus:bg-white focus:border-[#25489e] focus:ring-[#25489e]/20'
+          }`}
+        />
+        {rightSlot}
+      </div>
+    </label>
+  );
+}
 
 export default function Login() {
   const { user, signIn } = useAuth();
@@ -18,198 +70,145 @@ export default function Login() {
 
   if (user) return <Navigate to="/modules" replace />;
 
-  const run = async (f: () => Promise<User>) => {
+  const run = async (fn: () => Promise<User>) => {
     setB(true);
     setErr('');
     try {
-      signIn(await f());
+      signIn(await fn());
     } catch (e) {
       setErr((e as Error).message);
       setB(false);
     }
   };
 
-  const submit = (e: FormEvent) => {
-    e.preventDefault();
-    run(() => login(email, pw));
-  };
+  const ToggleIcon = show ? FiEye : FiEyeOff;
 
   return (
-    <div className="min-h-screen flex flex-col lg:flex-row bg-primary-900">
-      {/* ═══ SECTION KIRI (Gambar + Overlay) ═══ */}
-      <section
-        className="relative h-64 sm:h-72 lg:h-auto lg:flex-1 bg-cover bg-center"
+    <div className="relative min-h-screen flex items-center justify-center p-3 sm:p-6 lg:p-10 overflow-x-hidden">
+      <div
+        aria-hidden="true"
+        className="fixed inset-0 bg-cover bg-center scale-105 blur-md"
         style={{ backgroundImage: "url('/images/gedung.jpeg')" }}
-      >
-        {/* Gradasi dari bawah */}
-        <div className="absolute inset-0 bg-gradient-to-t from-blue-950/95 via-blue-800/60 to-orange-500/30" />
+      />
+      <div aria-hidden="true" className="fixed inset-0 bg-slate-950/55" />
 
-        {/* Tambahan tipis orange di kanan atas */}
-        <div className="absolute inset-0 bg-gradient-to-bl from-orange-500/40 via-transparent to-transparent" />
-
-        <div className="relative h-full flex flex-col justify-end lg:justify-center p-6 sm:p-10 lg:p-16 pb-14 lg:pb-16 text-white">
-          <p
-            className="text-xl sm:text-3xl xl:text-5xl font-light leading-tight"
-            style={{ textShadow: '2px 2px 8px rgba(0,0,0,0.8), 0 0 20px rgba(0,0,0,0.5)' }}
-          >
-            Sistem Informasi<br />
-            Kerja Praktek &amp; Tugas Akhir
-          </p>
-
-          <p
-            className="mt-2 text-xl sm:text-3xl xl:text-5xl font-bold uppercase leading-tight"
-            style={{ textShadow: '2px 2px 8px rgba(0,0,0,0.8), 0 0 20px rgba(0,0,0,0.5)' }}
-          >
-            Teknik Informatika<br />
-            Universitas Widyatama
-          </p>
-        </div>
-      </section>
-
-      {/* ═══ SECTION KANAN (Form Login) ═══ */}
-      <section className="relative -mt-8 lg:mt-0 rounded-t-[2rem] lg:rounded-none bg-white lg:w-[30rem] xl:w-[34rem] flex flex-col justify-center px-6 sm:px-12 py-8 flex-1 lg:flex-none">
-        {/* Logo */}
-        <div className="flex justify-center items-center gap-6 mb-6">
-          <img
-            src="/images/logowidit.jpg"
-            alt="Logo Widyatama"
-            className="h-14 sm:h-16 object-contain"
-          />
-          <img src="/images/logoif.jpg" alt="Logo IF" className="h-14 sm:h-16 object-contain" />
-        </div>
-
-        <h2 className="text-lg font-bold">Masuk ke Akun</h2>
-
-        {/* Tombol Login Google */}
-        <button
-          type="button"
-          disabled={busy}
-          onClick={() =>
-            run(() => loginGoogle(window.prompt('Masukkan email akun Google Anda:') || ''))
-          }
-          className="mt-4 w-full flex items-center justify-center gap-2 rounded-lg border border-slate-200 bg-slate-50 py-2.5 text-sm font-semibold hover:bg-slate-100 disabled:opacity-50"
+      <div className="relative z-10 w-full max-w-6xl rounded-3xl sm:rounded-32px overflow-hidden bg-white/95 backdrop-blur-xl border border-white/80 shadow-[0_25px_70px_-15px_rgba(0,0,0,0.65)] ring-1 ring-black/10 grid grid-cols-1 lg:grid-cols-2">
+        <section
+          className="relative flex flex-col justify-center px-5 sm:px-10 lg:px-14 py-8 sm:py-12 lg:py-16 overflow-hidden"
+          style={LEFT_BG}
         >
-          Login dengan Google
-        </button>
-
-        <div className="my-4 flex items-center gap-3 text-xs text-slate-400">
-          <hr className="flex-1" />
-          atau lanjutkan dengan
-          <hr className="flex-1" />
-        </div>
-
-        <form onSubmit={submit} className="space-y-4">
-          {/* Input Email */}
-          <label className="block text-sm font-medium">
-            Email / Akun Pengguna<span className="text-red-500">*</span>
-            <div className="relative mt-1">
-              <span className="absolute left-3 top-2.5 text-primary-500">
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 20 20"
-                  fill="currentColor"
-                  className="w-5 h-5"
-                >
-                  <path d="M10 8a3 3 0 1 0 0-6 3 3 0 0 0 0 6ZM3.465 14.493a1.23 1.23 0 0 0 .41 1.412A9.957 9.957 0 0 0 10 18c2.31 0 4.438-.784 6.131-2.1.43-.333.604-.903.408-1.41a7.002 7.002 0 0 0-13.074.003Z" />
-                </svg>
-              </span>
-              <input
-                className={inp}
-                required
-                type="email"
-                placeholder="Masukkan email/NPM/NIP/username yang terdaftar"
-                value={email}
-                onChange={(e) => setE(e.target.value)}
-              />
+          <div className="relative z-10 space-y-4 sm:space-y-5 text-white drop-shadow-[0_2px_10px_rgba(15,23,42,0.4)]">
+            <p className="text-xl sm:text-3xl lg:text-4xl font-bold leading-tight tracking-tight">
+              Sistem Informasi
+              <br />
+              Kerja Praktek &amp; Tugas Akhir
+            </p>
+            <hr className="border-white/55" />
+            <div className="flex flex-wrap items-center gap-2 text-xs sm:text-sm xl:text-base font-bold uppercase tracking-wider">
+              {BADGES.map((b) => (
+                <span key={b.label} className={`rounded-md px-2.5 py-1 ${b.cls}`}>
+                  {b.label}
+                </span>
+              ))}
             </div>
-          </label>
+          </div>
+        </section>
 
-          {/* Input Password */}
-          <label className="block text-sm font-medium">
-            Password<span className="text-red-500">*</span>
-            <div className="relative mt-1">
-              <span className="absolute left-3 top-2.5 text-primary-500">
-                <svg
-                  xmlns="http://www.w3.org/2000/svg"
-                  viewBox="0 0 20 20"
-                  fill="currentColor"
-                  className="w-5 h-5"
-                >
-                  <path
-                    fillRule="evenodd"
-                    d="M10 1a4.5 4.5 0 0 0-4.5 4.5V9H5a2 2 0 0 0-2 2v6a2 2 0 0 0 2 2h10a2 2 0 0 0 2-2v-6a2 2 0 0 0-2-2h-.5V5.5A4.5 4.5 0 0 0 10 1Zm3 8V5.5a3 3 0 1 0-6 0V9h6Z"
-                    clipRule="evenodd"
-                  />
-                </svg>
-              </span>
-              <input
-                className={inp}
-                required
-                type={show ? 'text' : 'password'}
-                placeholder="Masukkan password"
-                value={pw}
-                onChange={(e) => setP(e.target.value)}
-              />
-              <button
-                type="button"
-                aria-label="Tampilkan password"
-                className="absolute right-3 top-2.5 text-slate-400 hover:text-primary-600"
-                onClick={() => setS(!show)}
-              >
-                {show ? (
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 20 20"
-                    fill="currentColor"
-                    className="w-5 h-5"
-                  >
-                    <path d="M10 12.5a2.5 2.5 0 1 0 0-5 2.5 2.5 0 0 0 0 5Z" />
-                    <path
-                      fillRule="evenodd"
-                      d="M.664 10.59a1.651 1.651 0 0 1 0-1.186A10.004 10.004 0 0 1 10 3c4.257 0 7.893 2.66 9.336 6.41.147.381.146.804 0 1.186A10.004 10.004 0 0 1 10 17c-4.257 0-7.893-2.66-9.336-6.41ZM14 10a4 4 0 1 1-8 0 4 4 0 0 1 8 0Z"
-                      clipRule="evenodd"
-                    />
-                  </svg>
-                ) : (
-                  <svg
-                    xmlns="http://www.w3.org/2000/svg"
-                    viewBox="0 0 20 20"
-                    fill="currentColor"
-                    className="w-5 h-5"
-                  >
-                    <path
-                      fillRule="evenodd"
-                      d="M3.28 2.22a.75.75 0 0 0-1.06 1.06l14.5 14.5a.75.75 0 1 0 1.06-1.06l-1.745-1.745a10.029 10.029 0 0 0 3.3-4.38 1.651 1.651 0 0 0 0-1.185A10.004 10.004 0 0 0 9.999 3a9.956 9.956 0 0 0-4.744 1.194L3.28 2.22ZM7.752 6.69l1.092 1.092a2.5 2.5 0 0 1 3.374 3.373l1.091 1.092a4 4 0 0 0-5.557-5.557Z"
-                      clipRule="evenodd"
-                    />
-                    <path d="m10.748 13.93 2.523 2.523a9.987 9.987 0 0 1-3.27.547c-4.258 0-7.894-2.66-9.337-6.41a1.651 1.651 0 0 1 0-1.186A10.007 10.007 0 0 1 2.839 6.02L6.07 9.252a4 4 0 0 0 4.678 4.678Z" />
-                  </svg>
-                )}
-              </button>
-            </div>
-          </label>
-
-          {/* ═══ Lupa Kata Sandi — RATA KANAN ═══ */}
-          <div className="flex justify-end -mt-1">
-            <Link
-              to="/lupa-password"
-              className="text-xs text-primary-700 underline hover:text-orange-600 transition"
-            >
-              Lupa Kata Sandi?
-            </Link>
+        <section className="flex flex-col justify-center px-5 sm:px-10 lg:px-14 py-8 sm:py-10 lg:py-16 bg-white shadow-[-12px_0_30px_-15px_rgba(15,23,42,0.12)]">
+          <div className="flex justify-center items-center gap-5 sm:gap-6 mb-5 sm:mb-6">
+            {LOGOS.map((l) => (
+              <img key={l.src} src={l.src} alt={l.alt} className="h-12 sm:h-14 object-contain" />
+            ))}
           </div>
 
-          {err && <p className="text-sm text-red-600">{err}</p>}
+          <h2 className="text-center text-lg sm:text-xl font-bold text-slate-800">
+            Masuk dan Verifikasi
+          </h2>
+          <p className="mt-1 text-center text-xs sm:text-sm text-slate-500">
+            Silakan masuk menggunakan kredensial akun Anda
+          </p>
 
-          <Btn v="primary" type="submit" disabled={busy} className="w-full py-3">
-            {busy ? 'Memproses...' : 'Masuk'}
+          <Btn
+            v="soft"
+            type="button"
+            disabled={busy}
+            onClick={() =>
+              run(() => loginGoogle(window.prompt('Masukkan email akun Google Anda:') || ''))
+            }
+            className="mt-5 w-full flex items-center justify-center gap-2 rounded-full border border-slate-300 bg-white py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
+          >
+            <FcGoogle className="w-5 h-5" />
+            Login dengan Google
           </Btn>
-        </form>
 
-        <p className="mt-8 text-center text-xs text-slate-400">
-          © Made with love in Informatika
-        </p>
-      </section>
+          <div className="my-4 flex items-center gap-3 text-xs text-slate-400">
+            <hr className="flex-1 border-slate-200" />
+            atau lanjutkan dengan
+            <hr className="flex-1 border-slate-200" />
+          </div>
+
+          <form
+            onSubmit={(e: FormEvent) => {
+              e.preventDefault();
+              run(() => login(email, pw));
+            }}
+            className="space-y-4"
+          >
+            <InputField
+              label="Email / Akun Pengguna"
+              Icon={FiUser}
+              hasError={Boolean(err)}
+              type="email"
+              placeholder="Masukkan email/NPM/NIP/username yang terdaftar"
+              value={email}
+              onChange={(e) => setE(e.target.value)}
+            />
+            <InputField
+              label="Password"
+              Icon={FiLock}
+              hasError={Boolean(err)}
+              type={show ? 'text' : 'password'}
+              placeholder="Masukkan password"
+              value={pw}
+              onChange={(e) => setP(e.target.value)}
+              rightSlot={
+                <button
+                  type="button"
+                  aria-label={show ? 'Sembunyikan password' : 'Tampilkan password'}
+                  className="absolute right-3.5 top-3 text-slate-400 hover:text-slate-600 cursor-pointer"
+                  onClick={() => setS((s) => !s)}
+                >
+                  <ToggleIcon className="w-5 h-5" />
+                </button>
+              }
+            />
+            <div className="flex justify-end -mt-1">
+              <Link
+                to="/lupa-password"
+                className="text-xs text-[#25489e] font-medium underline hover:text-[#1e3b82] transition"
+              >
+                Lupa Kata Sandi?
+              </Link>
+            </div>
+            {err && (
+              <p className="flex items-center gap-1.5 text-sm text-red-500">
+                <FiAlertCircle className="w-4 h-4 shrink-0" />
+                {err}
+              </p>
+            )}
+            <Btn
+              v="primary"
+              type="submit"
+              disabled={busy}
+              className="w-full py-3 rounded-full bg-blue-600 text-white font-bold shadow-md shadow-blue-950/15 hover:bg-[#1e3b82]"
+            >
+              {busy ? 'Memproses...' : 'MASUK'}
+            </Btn>
+          </form>
+
+            <Footer highlightBrand className="mt-8 rounded-xl" />
+        </section>
+      </div>
     </div>
   );
 }

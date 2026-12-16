@@ -11,15 +11,22 @@ import {
   FileText,
   Info,
   Loader2,
+  Lock,
   UserRound,
   XCircle,
 } from 'lucide-react';
+import { useAuth } from '../../../Auth';
 import {
+  subscribeTaDosenSync,
   taDosenApi,
   type BAP,
+  type BapRole,
+  type KpHistoryInfo,
   type Lecturer,
   type ReviewStatus,
+  type RoleBapStatus,
   type Snapshot,
+  type TaActivationInfo,
 } from './api';
 
 /* ───────────────────────── Path helper ───────────────────────── */
@@ -42,6 +49,30 @@ export const fmtDate = (iso?: string) =>
       })
     : '-';
 
+export const fmtDayDate = (iso?: string) =>
+  iso
+    ? new Date(iso).toLocaleDateString('id-ID', {
+        weekday: 'long',
+        day: 'numeric',
+        month: 'short',
+        year: 'numeric',
+      })
+    : '-';
+
+export const getDayName = (iso?: string): string =>
+  iso
+    ? new Date(iso).toLocaleDateString('id-ID', {
+        weekday: 'long',
+      })
+    : '';
+
+export const formatRoleLabel = (role: BapRole): string => {
+  if (role === 'PENGUJI_1') return 'Penguji 1';
+  if (role === 'PENGUJI_2') return 'Penguji 2';
+  if (role === 'PENGUJI_3') return 'Penguji 3';
+  return 'Pembimbing';
+};
+
 export const fmtDateTime = (iso?: string) =>
   iso
     ? new Date(iso).toLocaleString('id-ID', {
@@ -56,6 +87,7 @@ export const fmtDateTime = (iso?: string) =>
 /* ───────────────────────── Hooks ───────────────────────── */
 
 export function useSnapshot() {
+  const { user } = useAuth();
   const [data, setData] = useState<Snapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -63,16 +95,19 @@ export function useSnapshot() {
   const reload = useCallback(async () => {
     try {
       setError(null);
-      setData(await taDosenApi.getSnapshot());
+      setData(await taDosenApi.getSnapshot(user));
     } catch {
       setError('Data tidak dapat dimuat. Coba lagi.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [user]);
 
   useEffect(() => {
     void reload();
+    return subscribeTaDosenSync(() => {
+      void reload();
+    });
   }, [reload]);
 
   return { data, loading, error, reload };
@@ -90,10 +125,10 @@ export function PageHeader({
   action?: ReactNode;
 }) {
   return (
-    <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
+    <div className="mb-5 flex flex-wrap items-center justify-between gap-3">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-blue-900">{title}</h1>
-        {subtitle && <p className="mt-1 max-w-2xl text-sm text-slate-600">{subtitle}</p>}
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#0038BC]">{title}</h1>
+        {subtitle && <p className="mt-0.5 text-xs sm:text-sm text-slate-600">{subtitle}</p>}
       </div>
       {action}
     </div>
@@ -114,17 +149,17 @@ export function Card({
   return (
     <section
       className={cn(
-        'bg-white rounded-xl shadow-md border border-slate-200 overflow-hidden transition-shadow hover:shadow-lg',
+        'bg-white rounded-2xl border border-slate-300 shadow-md overflow-hidden transition-shadow hover:shadow-lg',
         className,
       )}
     >
       {title && (
-        <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-3 bg-slate-50/50">
-          <h2 className="text-base font-semibold text-slate-900">{title}</h2>
+        <header className="flex items-center justify-between gap-3 border-b border-slate-200 px-5 py-3 bg-slate-50/80">
+          <h2 className="text-sm sm:text-base font-bold text-[#0038BC]">{title}</h2>
           {aside}
         </header>
       )}
-      <div className="p-5">{children}</div>
+      <div className="p-4 sm:p-5">{children}</div>
     </section>
   );
 }
@@ -147,16 +182,16 @@ export function EmptyState({
   action?: ReactNode;
 }) {
   return (
-    <div className="rounded-lg border border-dashed border-slate-300 bg-white px-6 py-12 text-center">
-      <p className="font-medium text-slate-900">{title}</p>
-      {children && <p className="mx-auto mt-1 max-w-md text-sm text-slate-600">{children}</p>}
+    <div className="rounded-2xl border border-dashed border-slate-300 bg-white px-6 py-10 text-center shadow-sm">
+      <p className="text-sm font-semibold text-slate-900">{title}</p>
+      {children && <p className="mx-auto mt-1 max-w-md text-xs text-slate-500">{children}</p>}
       {action && <div className="mt-4 flex justify-center">{action}</div>}
     </div>
   );
 }
 
 export function Page({ children }: { children: ReactNode }) {
-  return <div className="mx-auto w-full max-w-5xl bg-slate-50 px-4 py-6 sm:px-6">{children}</div>;
+  return <div className="mx-auto w-full max-w-6xl px-3 py-4 sm:px-5 sm:py-5">{children}</div>;
 }
 
 /* ───────────────────────── Button ───────────────────────── */
@@ -164,11 +199,11 @@ export function Page({ children }: { children: ReactNode }) {
 type Variant = 'primary' | 'action' | 'outline' | 'danger' | 'ghost';
 
 const variantCls: Record<Variant, string> = {
-  primary: 'bg-blue-800 text-white hover:bg-blue-900 focus-visible:ring-blue-300',
-  action: 'bg-orange-500 text-white hover:bg-orange-600 focus-visible:ring-orange-300',
+  primary: 'bg-[#0038BC] text-white hover:bg-blue-900 focus-visible:ring-blue-300',
+  action: 'bg-[#EF8F00] text-white hover:bg-orange-600 focus-visible:ring-orange-300',
   outline: 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 focus-visible:ring-slate-300',
   danger: 'bg-red-600 text-white hover:bg-red-700 focus-visible:ring-red-300',
-  ghost: 'text-blue-800 hover:bg-blue-50 focus-visible:ring-blue-200',
+  ghost: 'text-[#0038BC] hover:bg-blue-50 focus-visible:ring-blue-200',
 };
 
 const baseBtn =
@@ -312,6 +347,79 @@ export function FileList({ files }: { files: Record<string, { name: string; size
   );
 }
 
+export function RoleBapStatusRow({ roleBap }: { roleBap: RoleBapStatus }) {
+  const items: {
+    label: string;
+    filled: boolean;
+    locked?: boolean;
+    score?: number;
+    grade?: string;
+    show: boolean;
+  }[] = [
+    {
+      label: 'Penguji 1',
+      filled: roleBap.penguji1.filled,
+      score: roleBap.penguji1.bap?.finalScore,
+      grade: roleBap.penguji1.bap?.grade,
+      show: true,
+    },
+    {
+      label: 'Penguji 2',
+      filled: roleBap.penguji2.filled,
+      score: roleBap.penguji2.bap?.finalScore,
+      grade: roleBap.penguji2.bap?.grade,
+      show: roleBap.penguji2.required,
+    },
+    {
+      label: 'Dosen Pembimbing',
+      filled: roleBap.pembimbing.filled,
+      locked: !roleBap.pembimbing.unlocked && !roleBap.pembimbing.filled,
+      score: roleBap.pembimbing.bap?.finalScore,
+      grade: roleBap.pembimbing.bap?.grade,
+      show: true,
+    },
+  ].filter((item) => item.show);
+
+  return (
+    <div className="flex flex-wrap gap-2">
+      {items.map((item) => {
+        if (item.filled) {
+          return (
+            <span
+              key={item.label}
+              className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800 ring-1 ring-inset ring-emerald-200"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" aria-hidden />
+              {item.label}: Terisi
+              {item.score !== undefined ? ` (${item.score} / ${item.grade})` : ''}
+            </span>
+          );
+        }
+        if (item.locked) {
+          return (
+            <span
+              key={item.label}
+              className="inline-flex items-center gap-1.5 rounded-full bg-slate-100 px-2.5 py-1 text-xs font-medium text-slate-600 ring-1 ring-inset ring-slate-200"
+            >
+              <Lock className="h-3.5 w-3.5" aria-hidden />
+              {item.label}: Terkunci
+            </span>
+          );
+        }
+        return (
+          <span
+            key={item.label}
+            className="inline-flex items-center gap-1.5 rounded-full bg-amber-50 px-2.5 py-1 text-xs font-medium text-amber-800 ring-1 ring-inset ring-amber-200"
+          >
+            <Clock className="h-3.5 w-3.5" aria-hidden />
+            {item.label}: Belum diisi
+          </span>
+        );
+      })}
+    </div>
+  );
+}
+
 export function LoadError({ message, onRetry }: { message: string; onRetry: () => void }) {
   return (
     <Alert
@@ -328,4 +436,12 @@ export function LoadError({ message, onRetry }: { message: string; onRetry: () =
   );
 }
 
-export type { BAP, Lecturer, ReviewStatus };
+export type {
+  BAP,
+  BapRole,
+  KpHistoryInfo,
+  Lecturer,
+  ReviewStatus,
+  RoleBapStatus,
+  TaActivationInfo,
+};

@@ -1,6 +1,7 @@
 import React, { ReactNode, useState, useRef } from 'react';
 import { FileText, Upload, X } from 'lucide-react';
 import { Status } from '../types';
+export { Footer } from './Footer';
 
 export const Card = ({ children, className = '' }: { children: ReactNode; className?: string }) => (
   <div className={`bg-white rounded-xl shadow-md border border-slate-200 p-4 sm:p-6 ${className}`}>
@@ -80,7 +81,21 @@ export function Field({
   );
 }
 
-/* ═══════════ FILE FIELD (Compact + Simetris) ═══════════ */
+/* ═══════════ FILE FIELD (Compact + Simetris + MIME PDF) ═══════════ */
+
+async function verifyPdfMime(file: File): Promise<boolean> {
+  const nameOk = file.name.toLowerCase().endsWith('.pdf');
+  const mimeOk = file.type === 'application/pdf';
+  if (!nameOk || !mimeOk) return false;
+
+  try {
+    const buf = await file.slice(0, 5).arrayBuffer();
+    const header = new TextDecoder('ascii').decode(buf);
+    return header === '%PDF-';
+  } catch {
+    return mimeOk && nameOk;
+  }
+}
 
 export function FileField({
   label,
@@ -88,22 +103,50 @@ export function FileField({
   types = '.pdf',
   value,
   onChange,
+  onFileSelect,
 }: {
   label: string;
   max: number;
   types?: string;
   value?: string;
   onChange: (n: string) => void;
+  onFileSelect?: (file: File | null) => void;
 }) {
   const [err, setErr] = useState('');
+  const [checking, setChecking] = useState(false);
   const inputRef = useRef<HTMLInputElement>(null);
 
-  const check = (f?: File) => {
+  const check = async (f?: File) => {
     if (!f) return;
-    if (!types.split(',').some((t) => f.name.toLowerCase().endsWith(t.trim())))
+    const allowedExts = types
+      .split(',')
+      .map((t) => t.trim().toLowerCase())
+      .filter(Boolean);
+
+    if (!allowedExts.some((ext) => f.name.toLowerCase().endsWith(ext))) {
+      if (inputRef.current) inputRef.current.value = '';
+      onFileSelect?.(null);
       return setErr(`Format harus ${types}`);
-    if (f.size > max * 1048576) return setErr(`Ukuran maksimal ${max}MB`);
+    }
+
+    if (f.size > max * 1048576) {
+      if (inputRef.current) inputRef.current.value = '';
+      onFileSelect?.(null);
+      return setErr(`Ukuran maksimal ${max}MB`);
+    }
+
+    setChecking(true);
+    const validPdf = await verifyPdfMime(f);
+    setChecking(false);
+
+    if (!validPdf) {
+      if (inputRef.current) inputRef.current.value = '';
+      onFileSelect?.(null);
+      return setErr('MIME type berkas tidak valid. Harus berkas PDF asli (application/pdf).');
+    }
+
     setErr('');
+    onFileSelect?.(f);
     onChange(f.name);
     if (inputRef.current) inputRef.current.value = '';
   };
@@ -113,12 +156,16 @@ export function FileField({
   return (
     <div className="flex h-full flex-col">
       {/* Label + format */}
-      <div className="mb-1.5 flex min-h-[2.75rem] items-start justify-between gap-2">
+      <div className="mb-1.5 flex min-h-11 items-start justify-between gap-2">
         <p className="text-sm font-semibold text-slate-800 leading-snug line-clamp-2">
           {label}
           <span className="text-red-600"> *</span>
         </p>
-        <span className="shrink-0 text-[11px] text-slate-500 whitespace-nowrap pt-0.5">
+        <span
+          className={`shrink-0 text-[11px] font-medium whitespace-nowrap pt-0.5 ${
+            value ? 'text-blue-700' : 'text-orange-600'
+          }`}
+        >
           {formatLabel} · maks. {max} MB
         </span>
       </div>
@@ -126,20 +173,23 @@ export function FileField({
       {/* Isi */}
       <div className="flex-1">
         {value ? (
-          <div className="flex items-center gap-2.5 rounded-lg border border-blue-200 bg-blue-50/50 px-3 py-3">
-            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-blue-100 text-blue-800">
+          <div className="flex items-center gap-2.5 rounded-lg border-2 border-blue-500 bg-blue-50/70 px-3 py-3 transition-all">
+            <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-md bg-blue-600 text-white">
               <FileText className="h-4 w-4" aria-hidden />
             </span>
             <div className="min-w-0 flex-1">
-              <p className="truncate text-sm font-medium text-slate-900">{value}</p>
+              <p className="truncate text-sm font-semibold text-blue-950">{value}</p>
+              <p className="text-[11px] font-medium text-blue-700">PDF terverifikasi</p>
             </div>
             <button
               type="button"
-              onClick={() => {
+              onClick={(e) => {
+                e.stopPropagation();
                 setErr('');
+                onFileSelect?.(null);
                 onChange('');
               }}
-              className="shrink-0 rounded-md p-1 text-slate-500 hover:bg-white hover:text-red-600 transition"
+              className="shrink-0 rounded-md p-1 text-blue-700 hover:bg-blue-100 hover:text-red-600 transition cursor-pointer"
               aria-label={`Hapus berkas ${label}`}
             >
               <X className="h-4 w-4" />
@@ -148,16 +198,17 @@ export function FileField({
         ) : (
           <button
             type="button"
+            disabled={checking}
             onClick={() => inputRef.current?.click()}
             onDragOver={(e) => e.preventDefault()}
             onDrop={(e) => {
               e.preventDefault();
-              check(e.dataTransfer.files[0]);
+              void check(e.dataTransfer.files[0]);
             }}
-            className={`group flex h-full w-full items-center justify-between gap-3 rounded-lg border-2 border-dashed px-3 py-3 text-left transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-300 ${
+            className={`group flex h-full w-full items-center justify-between gap-3 rounded-lg border-2 border-dashed px-3 py-3 text-left transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-300 cursor-pointer ${
               err
                 ? 'border-red-400 bg-red-50'
-                : 'border-slate-300 bg-white hover:border-orange-400 hover:bg-orange-50/40'
+                : 'border-orange-300 bg-orange-50/35 hover:border-orange-500 hover:bg-orange-50/70'
             }`}
           >
             <div className="flex min-w-0 items-center gap-2.5">
@@ -165,14 +216,14 @@ export function FileField({
                 className={`flex h-8 w-8 shrink-0 items-center justify-center rounded-md transition-colors ${
                   err
                     ? 'bg-red-100 text-red-700'
-                    : 'bg-blue-50 text-blue-800 group-hover:bg-orange-100 group-hover:text-orange-700'
+                    : 'bg-orange-100 text-orange-600 group-hover:bg-orange-500 group-hover:text-white'
                 }`}
               >
                 <Upload className="h-4 w-4" aria-hidden />
               </span>
               <span className="min-w-0">
                 <span className="block text-sm font-medium text-slate-700 truncate">
-                  Klik untuk memilih berkas
+                  {checking ? 'Memverifikasi PDF...' : 'Klik untuk memilih berkas PDF'}
                 </span>
                 <span className="block text-xs text-slate-500 truncate">
                   atau seret & lepas ke sini
@@ -191,28 +242,20 @@ export function FileField({
       <input
         ref={inputRef}
         type="file"
-        accept={types}
+        accept="application/pdf,.pdf"
         className="sr-only"
         tabIndex={-1}
-        onChange={(e) => check(e.target.files?.[0])}
+        onChange={(e) => void check(e.target.files?.[0])}
       />
 
       {err && (
-        <p role="alert" className="mt-1 text-xs text-red-600">
+        <p role="alert" className="mt-1 text-xs font-medium text-red-600">
           {err}
         </p>
       )}
     </div>
   );
 }
-
-/* ═══════════ Footer ═══════════ */
-
-export const Footer = () => (
-  <footer className="bg-primary-700 text-center text-xs py-2 text-accent-500">
-    © Made with love in Informatika
-  </footer>
-);
 
 /* ═══════════ Badge ═══════════ */
 

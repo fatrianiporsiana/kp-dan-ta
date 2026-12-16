@@ -15,8 +15,8 @@ export function AuthPage({ children }: { children: ReactNode }) {
         className="relative h-64 sm:h-72 lg:h-auto lg:flex-1 bg-cover bg-center"
         style={{ backgroundImage: "url('/images/gedung.jpeg')" }}
       >
-        <div className="absolute inset-0 bg-gradient-to-t from-blue-950/95 via-blue-800/60 to-orange-500/30" />
-        <div className="absolute inset-0 bg-gradient-to-bl from-orange-500/40 via-transparent to-transparent" />
+        <div className="absolute inset-0 bg-linear-to-t from-blue-950/95 via-blue-800/60 to-orange-500/30" />
+        <div className="absolute inset-0 bg-linear-to-bl from-orange-500/40 via-transparent to-transparent" />
 
         <div className="relative h-full flex flex-col justify-end lg:justify-center p-6 sm:p-10 lg:p-16 pb-14 lg:pb-16 text-white">
           <p
@@ -38,7 +38,7 @@ export function AuthPage({ children }: { children: ReactNode }) {
       </section>
 
       {/* ═══ SECTION KANAN (Form) ═══ */}
-      <section className="relative -mt-8 lg:mt-0 rounded-t-[2rem] lg:rounded-none bg-white lg:w-[30rem] xl:w-[34rem] flex flex-col justify-center px-6 sm:px-12 py-8 flex-1 lg:flex-none">
+      <section className="relative -mt-8 lg:mt-0 rounded-t-4xl lg:rounded-none bg-white lg:w-120 xl:w-136 flex flex-col justify-center px-6 sm:px-12 py-8 flex-1 lg:flex-none">
         {children}
 
         <p className="mt-8 text-center text-xs text-slate-400">

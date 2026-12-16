@@ -2,18 +2,22 @@ import {
   useCallback,
   useEffect,
   useMemo,
+  useRef,
   useState,
   type ReactNode,
 } from 'react';
 import {
   AlertCircle,
   CheckCircle2,
-  Clock,
+  ChevronDown,
   Info,
   Loader2,
+  ShieldCheck,
   UserRound,
+  X,
   XCircle,
 } from 'lucide-react';
+import { useAuth } from '../../Auth';
 import {
   prodiApi,
   type Lecturer,
@@ -24,6 +28,9 @@ import {
 
 export const PRODI_BASE = '/app/prodi';
 export const prodiPath = (sub = '') => (sub ? `${PRODI_BASE}/${sub}` : PRODI_BASE);
+
+export const TA_PRODI_BASE = '/app/ta/prodi';
+export const taProdiPath = (sub = '') => (sub ? `${TA_PRODI_BASE}/${sub}` : '/app/ta');
 
 export const cn = (...c: Array<string | false | null | undefined>) =>
   c.filter(Boolean).join(' ');
@@ -42,6 +49,7 @@ export const fmtDate = (iso?: string) =>
 /* ───────────────────────── Hooks ───────────────────────── */
 
 export function useSnapshot() {
+  const { role, user } = useAuth();
   const [data, setData] = useState<Snapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
@@ -49,13 +57,13 @@ export function useSnapshot() {
   const reload = useCallback(async () => {
     try {
       setError(null);
-      setData(await prodiApi.getSnapshot());
+      setData(await prodiApi.getSnapshot(role, user));
     } catch {
       setError('Data tidak dapat dimuat. Coba lagi.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [role, user]);
 
   useEffect(() => {
     void reload();
@@ -86,10 +94,10 @@ export function PageHeader({
   action?: ReactNode;
 }) {
   return (
-    <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
+    <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-blue-900">{title}</h1>
-        {subtitle && <p className="mt-1 max-w-2xl text-sm text-slate-600">{subtitle}</p>}
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#1d399c]">{title}</h1>
+        {subtitle && <p className="mt-1 max-w-2xl text-xs sm:text-sm text-slate-600">{subtitle}</p>}
       </div>
       {action}
     </div>
@@ -110,17 +118,17 @@ export function Card({
   return (
     <section
       className={cn(
-        'bg-white rounded-xl shadow-md border border-slate-200 overflow-hidden transition-shadow hover:shadow-lg',
+        'bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden',
         className,
       )}
     >
       {title && (
-        <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-3 bg-slate-50/50">
-          <h2 className="text-base font-semibold text-slate-900">{title}</h2>
+        <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-3.5 bg-slate-50/70">
+          <h2 className="text-sm sm:text-base font-bold text-[#1d399c]">{title}</h2>
           {aside}
         </header>
       )}
-      <div className="p-5">{children}</div>
+      <div className="p-4 sm:p-5">{children}</div>
     </section>
   );
 }
@@ -143,7 +151,7 @@ export function EmptyState({ title, children }: { title: string; children?: Reac
 }
 
 export function Page({ children }: { children: ReactNode }) {
-  return <div className="mx-auto w-full max-w-6xl bg-slate-50 px-4 py-6 sm:px-6">{children}</div>;
+  return <div className="mx-auto w-full max-w-6xl space-y-5">{children}</div>;
 }
 
 /* ───────────────────────── Button ───────────────────────── */
@@ -151,15 +159,18 @@ export function Page({ children }: { children: ReactNode }) {
 type Variant = 'primary' | 'action' | 'outline' | 'danger' | 'ghost';
 
 const variantCls: Record<Variant, string> = {
-  primary: 'bg-blue-800 text-white hover:bg-blue-900 focus-visible:ring-blue-300',
-  action: 'bg-orange-500 text-white hover:bg-orange-600 focus-visible:ring-orange-300',
-  outline: 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 focus-visible:ring-slate-300',
-  danger: 'bg-red-600 text-white hover:bg-red-700 focus-visible:ring-red-300',
-  ghost: 'text-blue-800 hover:bg-blue-50 focus-visible:ring-blue-200',
+  primary:
+    'bg-[#1d399c] text-white hover:bg-blue-800 active:bg-blue-900 focus-visible:ring-blue-300',
+  action:
+    'bg-[#e07016] text-white hover:bg-[#c66010] active:bg-[#b5550c] focus-visible:ring-orange-300',
+  outline:
+    'border border-blue-200 bg-white text-blue-700 hover:bg-blue-50 hover:border-blue-400 active:bg-blue-100/60 focus-visible:ring-blue-300',
+  danger: 'bg-red-600 text-white hover:bg-red-700 active:bg-red-800 focus-visible:ring-red-300',
+  ghost: 'text-[#1d399c] hover:bg-blue-50 active:bg-blue-100/60 focus-visible:ring-blue-200',
 };
 
 const baseBtn =
-  'inline-flex items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50';
+  'inline-flex items-center justify-center gap-1.5 rounded-xl px-3.5 py-2 text-xs sm:text-sm font-bold transition-colors focus:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer';
 
 export function Button({
   variant = 'action',
@@ -243,17 +254,13 @@ export function LoadError({ message, onRetry }: { message: string; onRetry: () =
 
 export function StageBadge({ stage }: { stage: string }) {
   const map: Record<string, { cls: string; label: string }> = {
-    // TA
     PENDAFTARAN: { cls: 'bg-slate-100 text-slate-700', label: 'Pendaftaran' },
-    BIMBINGAN: { cls: 'bg-blue-100 text-blue-800', label: 'Bimbingan' },
-    SIDANG: { cls: 'bg-amber-100 text-amber-800', label: 'Sidang' },
-    REVISI: { cls: 'bg-orange-100 text-orange-800', label: 'Revisi' },
-    SELESAI: { cls: 'bg-emerald-100 text-emerald-800', label: 'Selesai' },
-    // KP
+    BIMBINGAN: { cls: 'bg-blue-100 text-[#1d399c]', label: 'Bimbingan' },
     PENYELESAIAN: { cls: 'bg-amber-100 text-amber-800', label: 'Penyelesaian' },
+    SELESAI: { cls: 'bg-emerald-100 text-emerald-800', label: 'Selesai' },
   };
   const s = map[stage] ?? { cls: 'bg-slate-100 text-slate-700', label: stage };
-  return <span className={cn('rounded-full px-2.5 py-1 text-xs font-medium', s.cls)}>{s.label}</span>;
+  return <span className={cn('rounded-full px-2.5 py-1 text-xs font-semibold', s.cls)}>{s.label}</span>;
 }
 
 export function GradeBadge({ grade }: { grade?: string }) {
@@ -343,4 +350,254 @@ export function useFilteredRows<T extends { nim: string; name: string; title?: s
       );
     });
   }, [rows, debounced, filterKey, filterValue]);
+}
+
+/* ───────────────────────── Prodi Role Banner & Combobox ───────────────────────── */
+
+export function ProdiRoleBadge({
+  isKaprodi,
+  signerName,
+}: {
+  isKaprodi: boolean;
+  signerName: string;
+}) {
+  return (
+    <div
+      className={cn(
+        'inline-flex flex-wrap items-center gap-2 rounded-xl border px-3 py-1.5 text-xs font-semibold shadow-2xs',
+        isKaprodi
+          ? 'border-[#0038BC]/30 bg-blue-50 text-[#0038BC]'
+          : 'border-[#EF8F00]/40 bg-orange-50 text-[#b56700]',
+      )}
+    >
+      <ShieldCheck className="h-4 w-4 shrink-0" />
+      <span>
+        {isKaprodi ? 'KAPRODI (Otoritas Final)' : 'SEKPRODI (Operasional & Draf)'}
+      </span>
+      <span className="text-slate-400">•</span>
+      <span className="font-normal text-slate-700">Penandatangan: {signerName}</span>
+    </div>
+  );
+}
+
+export interface LecturerComboOption {
+  id: string;
+  name: string;
+  nidn?: string;
+  quotaText?: string;
+  secondaryText?: string;
+  disabled?: boolean;
+  disabledReason?: string;
+}
+
+export function LecturerCombobox({
+  value,
+  onChange,
+  options,
+  placeholder = 'Ketik nama atau pilih dosen...',
+  disabled = false,
+  allowClear = false,
+  ariaLabel,
+  emptyText = 'Tidak ada dosen yang cocok.',
+}: {
+  value: string;
+  onChange: (id: string) => void;
+  options: LecturerComboOption[];
+  placeholder?: string;
+  disabled?: boolean;
+  allowClear?: boolean;
+  ariaLabel?: string;
+  emptyText?: string;
+}) {
+  const selectedOption = options.find((o) => o.id === value);
+  const [open, setOpen] = useState(false);
+  const [query, setQuery] = useState('');
+  const [activeIdx, setActiveIdx] = useState(0);
+  const rootRef = useRef<HTMLDivElement>(null);
+
+  useEffect(() => {
+    const onDown = (e: MouseEvent | TouchEvent) => {
+      if (rootRef.current && !rootRef.current.contains(e.target as Node)) {
+        setOpen(false);
+        setQuery('');
+      }
+    };
+    document.addEventListener('mousedown', onDown);
+    document.addEventListener('touchstart', onDown);
+    return () => {
+      document.removeEventListener('mousedown', onDown);
+      document.removeEventListener('touchstart', onDown);
+    };
+  }, []);
+
+  const filtered = useMemo(() => {
+    const q = query.trim().toLowerCase();
+    if (!q) return options;
+    return options.filter(
+      (o) =>
+        o.name.toLowerCase().includes(q) ||
+        (o.nidn?.toLowerCase().includes(q) ?? false),
+    );
+  }, [options, query]);
+
+  const displayValue = open
+    ? query
+    : selectedOption
+    ? `${selectedOption.name}${selectedOption.quotaText ? ` (${selectedOption.quotaText})` : ''}`
+    : '';
+
+  const selectOpt = (opt: LecturerComboOption) => {
+    if (opt.disabled) return;
+    onChange(opt.id);
+    setOpen(false);
+    setQuery('');
+  };
+
+  return (
+    <div ref={rootRef} className="relative">
+      <div className="relative flex items-center">
+        <input
+          type="text"
+          role="combobox"
+          aria-expanded={open}
+          aria-label={ariaLabel || placeholder}
+          autoComplete="off"
+          disabled={disabled}
+          value={displayValue}
+          placeholder={placeholder}
+          onFocus={() => {
+            if (!disabled) {
+              setOpen(true);
+              setQuery('');
+              setActiveIdx(0);
+            }
+          }}
+          onChange={(e) => {
+            setQuery(e.target.value);
+            setOpen(true);
+            setActiveIdx(0);
+          }}
+          onKeyDown={(e) => {
+            if (e.key === 'Escape') {
+              setOpen(false);
+              setQuery('');
+            } else if (e.key === 'ArrowDown') {
+              e.preventDefault();
+              setOpen(true);
+              setActiveIdx((prev) => Math.min(prev + 1, Math.max(0, filtered.length - 1)));
+            } else if (e.key === 'ArrowUp') {
+              e.preventDefault();
+              setActiveIdx((prev) => Math.max(prev - 1, 0));
+            } else if (e.key === 'Enter' && open) {
+              e.preventDefault();
+              const target = filtered[activeIdx];
+              if (target && !target.disabled) selectOpt(target);
+            }
+          }}
+          className={cn(
+            'w-full rounded-xl border border-slate-300 bg-white py-2 pl-3 pr-14 text-xs sm:text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0038BC] focus:outline-none focus:ring-2 focus:ring-blue-200 disabled:bg-slate-100 disabled:cursor-not-allowed',
+            selectedOption?.disabled && 'border-red-300 text-red-700',
+          )}
+        />
+        <div className="absolute right-2 flex items-center gap-1">
+          {allowClear && value && !disabled && (
+            <button
+              type="button"
+              aria-label="Hapus pilihan dosen"
+              onClick={() => {
+                onChange('');
+                setQuery('');
+              }}
+              className="rounded p-0.5 text-slate-400 hover:bg-slate-100 hover:text-slate-700 cursor-pointer"
+            >
+              <X className="h-3.5 w-3.5" />
+            </button>
+          )}
+          <button
+            type="button"
+            tabIndex={-1}
+            disabled={disabled}
+            aria-label="Buka daftar dosen"
+            onClick={() => {
+              if (disabled) return;
+              setOpen((o) => !o);
+              setQuery('');
+            }}
+            className="rounded p-0.5 text-slate-500 hover:bg-slate-100 cursor-pointer"
+          >
+            <ChevronDown className={cn('h-4 w-4 transition-transform', open && 'rotate-180')} />
+          </button>
+        </div>
+      </div>
+
+      {open && (
+        <ul
+          role="listbox"
+          className="absolute z-40 mt-1 max-h-60 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white p-1 shadow-lg"
+        >
+          {filtered.length === 0 ? (
+            <li className="px-3 py-2 text-xs text-slate-500">{emptyText}</li>
+          ) : (
+            filtered.map((opt, idx) => {
+              const isSelected = opt.id === value;
+              const isHighlighted = idx === activeIdx;
+              return (
+                <li
+                  key={opt.id}
+                  role="option"
+                  aria-selected={isSelected}
+                  aria-disabled={opt.disabled}
+                  onMouseEnter={() => setActiveIdx(idx)}
+                  onMouseDown={(e) => {
+                    e.preventDefault();
+                    selectOpt(opt);
+                  }}
+                  className={cn(
+                    'rounded-lg px-3 py-2 text-xs transition flex items-start justify-between gap-2',
+                    opt.disabled
+                      ? 'bg-slate-100 text-slate-400 cursor-not-allowed opacity-70'
+                      : isSelected
+                      ? 'bg-blue-50 text-[#0038BC] font-semibold cursor-pointer'
+                      : isHighlighted
+                      ? 'bg-slate-100 text-slate-900 cursor-pointer'
+                      : 'text-slate-800 hover:bg-blue-50/60 cursor-pointer',
+                  )}
+                >
+                  <div className="min-w-0">
+                    <p className="font-semibold truncate">{opt.name}</p>
+                    {(opt.nidn || opt.secondaryText) && (
+                      <p className="text-[11px] text-slate-500 truncate">
+                        {opt.nidn ? `NIDN ${opt.nidn}` : ''}
+                        {opt.nidn && opt.secondaryText ? ' • ' : ''}
+                        {opt.secondaryText || ''}
+                      </p>
+                    )}
+                  </div>
+                  <div className="flex flex-col items-end gap-0.5 shrink-0">
+                    {opt.quotaText && (
+                      <span
+                        className={cn(
+                          'rounded-full px-2 py-0.5 text-[10px] font-bold',
+                          opt.disabled
+                            ? 'bg-slate-200 text-slate-500'
+                            : 'bg-blue-50 text-[#0038BC] border border-blue-200',
+                        )}
+                      >
+                        {opt.quotaText}
+                      </span>
+                    )}
+                    {opt.disabled && opt.disabledReason && (
+                      <span className="text-[10px] font-semibold text-red-600">
+                        {opt.disabledReason}
+                      </span>
+                    )}
+                  </div>
+                </li>
+              );
+            })
+          )}
+        </ul>
+      )}
+    </div>
+  );
 }

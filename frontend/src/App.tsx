@@ -4,7 +4,14 @@ import { AuthProvider, useAuth } from './Auth';
 import Layout from './components/Layout';
 import Login from './pages/Login';
 import { Modules } from './pages/Select';
-import { Dashboard, Register, Logbook, Completion, Extension } from './pages/kp/mahasiswa';
+import {
+  Dashboard,
+  Register,
+  Logbook,
+  Completion,
+  Extension,
+  Nilai,
+} from './pages/kp/mahasiswa';
 import Notifications from './pages/Notifications';
 
 // ─── KP Staff ───
@@ -12,11 +19,21 @@ import {
   KpStaffDashboard,
   KpStaffVerify,
   KpStaffCompletion,
+  KpStaffCompletionDetail,
   KpStaffExtension,
+  KpStaffKpiSummary,
+  KpStaffDocumentSettings,
 } from './pages/kp/staff';
 
 // ─── KP Dosen ───
-import DosenKP from './pages/kp/dosen';
+import {
+  DosenDashboardPage,
+  DosenBimbinganListPage,
+  DosenAdviseeDetailPage,
+  DosenLogbookDetailPage,
+  DosenNilaiListPage,
+  DosenNilaiDetailPage,
+} from './pages/kp/dosen';
 
 // ─── TA Mahasiswa ───
 import TADashboard from './pages/ta/mahasiswa/Dashboard';
@@ -25,16 +42,21 @@ import TAStatus from './pages/ta/mahasiswa/Status';
 import TAExtension from './pages/ta/mahasiswa/Extension';
 import TADefense from './pages/ta/mahasiswa/Defense';
 import TADefenseStatus from './pages/ta/mahasiswa/DefenseStatus';
-import TARevision from './pages/ta/mahasiswa/Revision';
+import TANilai from './pages/ta/mahasiswa/Nilai';
 import TACompletion from './pages/ta/mahasiswa/Completion';
 
 // ─── TA Staff ───
 import {
   TaStaffDashboard,
   TaStaffVerify,
-  TaStaffSupervisors,
   TaStaffVerifyDefense,
   TaStaffScheduleDefense,
+  TaStaffKpiSummary,
+  TaStaffExtension,
+  TaStaffCompletion,
+  TaStaffCompletionDetail,
+  TaStaffNilai,
+  TaStaffDocumentSettings,
 } from './pages/ta/staff';
 
 // ─── TA Dosen ───
@@ -42,14 +64,19 @@ import {
   TaDosenDashboard,
   TaDosenAdvisees,
   TaDosenSchedule,
+  TaDosenScheduleDetail,
   TaDosenBAP,
 } from './pages/ta/dosen';
 
 // ─── Prodi (Kaprodi + Sekprodi) ───
 import {
   ProdiDashboard,
-  ProdiRekapTA,
   ProdiRekapKP,
+  ProdiPenetapanDosen,
+  TaProdiDashboard,
+  TaProdiPlottingPembimbing,
+  TaProdiPlottingPenguji,
+  TaProdiRekap,
 } from './pages/prodi';
 
 // ─── Forgot Password ───
@@ -73,6 +100,11 @@ function Only({ r, children }: { r: 'm' | 's' | 'd'; children: ReactElement }) {
   return k === r ? children : <Navigate to="/app" replace />;
 }
 
+function ProdiOnly({ children }: { children: ReactElement }) {
+  const { role } = useAuth();
+  return role === 'kaprodi' || role === 'sekprodi' ? children : <Navigate to="/app" replace />;
+}
+
 /** Index /app — KP */
 function Index() {
   const { mod, role } = useAuth();
@@ -83,7 +115,7 @@ function Index() {
   }
 
   if (role !== 'mahasiswa' && !role?.startsWith('dosen')) return <KpStaffDashboard />;
-  if (role?.startsWith('dosen')) return <DosenKP />;
+  if (role?.startsWith('dosen')) return <DosenDashboardPage />;
   return <Dashboard />;
 }
 
@@ -91,7 +123,7 @@ function Index() {
 function TAIndex() {
   const { role } = useAuth();
 
-  if (role === 'kaprodi' || role === 'sekprodi') return <ProdiDashboard />;
+  if (role === 'kaprodi' || role === 'sekprodi') return <TaProdiDashboard />;
 
   if (role === 'mahasiswa') return <TADashboard />;
   if (role?.startsWith('dosen')) return <TaDosenDashboard />;
@@ -136,14 +168,46 @@ export default function App() {
             <Route path="logbook" element={<Only r="m"><Logbook /></Only>} />
             <Route path="penyelesaian" element={<Only r="m"><Completion /></Only>} />
             <Route path="perpanjangan" element={<Only r="m"><Extension /></Only>} />
+            <Route path="nilai" element={<Only r="m"><Nilai /></Only>} />
+
+            {/* Mahasiswa KP (prefix /app/kp/mahasiswa) */}
+            <Route path="kp/mahasiswa">
+              <Route index element={<Only r="m"><Dashboard /></Only>} />
+              <Route path="pendaftaran" element={<Only r="m"><Register /></Only>} />
+              <Route path="logbook" element={<Only r="m"><Logbook /></Only>} />
+              <Route path="penyelesaian" element={<Only r="m"><Completion /></Only>} />
+              <Route path="perpanjangan" element={<Only r="m"><Extension /></Only>} />
+              <Route path="nilai" element={<Only r="m"><Nilai /></Only>} />
+            </Route>
 
             {/* Staff KP */}
+            <Route path="rekap-kp" element={<Only r="s"><KpStaffKpiSummary /></Only>} />
             <Route path="verifikasi" element={<Only r="s"><KpStaffVerify /></Only>} />
-            <Route path="penyelesaian-kp" element={<Only r="s"><KpStaffCompletion /></Only>} />
+            <Route path="penyelesaian-kp">
+              <Route index element={<Only r="s"><KpStaffCompletion /></Only>} />
+              <Route path=":nim" element={<Only r="s"><KpStaffCompletionDetail /></Only>} />
+            </Route>
             <Route path="perpanjangan-kp" element={<Only r="s"><KpStaffExtension /></Only>} />
+            <Route path="pengaturan-kp">
+              <Route index element={<Only r="s"><KpStaffDocumentSettings section="menu" /></Only>} />
+              <Route path="template" element={<Only r="s"><KpStaffDocumentSettings section="template" /></Only>} />
+              <Route path="periode" element={<Only r="s"><KpStaffDocumentSettings section="periode" /></Only>} />
+              <Route path="pengumuman" element={<Only r="s"><KpStaffDocumentSettings section="pengumuman" /></Only>} />
+              <Route path="pengumuman/tambah" element={<Only r="s"><KpStaffDocumentSettings section="pengumuman-tambah" /></Only>} />
+              <Route path="pengumuman/:announcementId" element={<Only r="s"><KpStaffDocumentSettings section="pengumuman-detail" /></Only>} />
+              <Route path="pengumuman/:announcementId/edit" element={<Only r="s"><KpStaffDocumentSettings section="pengumuman-edit" /></Only>} />
+            </Route>
 
             {/* Dosen KP */}
-            <Route path="bimbingan" element={<Only r="d"><DosenKP /></Only>} />
+            <Route path="bimbingan">
+              <Route index element={<Only r="d"><DosenBimbinganListPage /></Only>} />
+              <Route path=":nim" element={<Only r="d"><DosenAdviseeDetailPage /></Only>} />
+              <Route path=":nim/logbook/:logbookId" element={<Only r="d"><DosenLogbookDetailPage /></Only>} />
+            </Route>
+            <Route path="nilai-kp">
+              <Route index element={<Only r="d"><DosenNilaiListPage /></Only>} />
+              <Route path=":nim" element={<Only r="d"><DosenNilaiDetailPage /></Only>} />
+            </Route>
 
             <Route path="notifikasi" element={<Notifications />} />
           </Route>
@@ -165,19 +229,63 @@ export default function App() {
             <Route path="perpanjangan" element={<Only r="m"><TAExtension /></Only>} />
             <Route path="pengajuan-sidang" element={<Only r="m"><TADefense /></Only>} />
             <Route path="status-sidang" element={<Only r="m"><TADefenseStatus /></Only>} />
-            <Route path="revisi" element={<Only r="m"><TARevision /></Only>} />
             <Route path="penyelesaian" element={<Only r="m"><TACompletion /></Only>} />
+            <Route path="nilai" element={<Only r="m"><TANilai /></Only>} />
 
             {/* Staff TA */}
             <Route path="verifikasi" element={<Only r="s"><TaStaffVerify /></Only>} />
-            <Route path="dospem" element={<Only r="s"><TaStaffSupervisors /></Only>} />
             <Route path="verifikasi-sidang" element={<Only r="s"><TaStaffVerifyDefense /></Only>} />
             <Route path="jadwal-sidang" element={<Only r="s"><TaStaffScheduleDefense /></Only>} />
+            <Route path="rekap-ta" element={<Only r="s"><TaStaffKpiSummary /></Only>} />
+            <Route path="perpanjangan-ta" element={<Only r="s"><TaStaffExtension /></Only>} />
+            <Route path="penyelesaian-ta">
+              <Route index element={<Only r="s"><TaStaffCompletion /></Only>} />
+              <Route path=":nim" element={<Only r="s"><TaStaffCompletionDetail /></Only>} />
+            </Route>
+            <Route path="nilai-ta" element={<Only r="s"><TaStaffNilai /></Only>} />
+            <Route path="pengaturan-ta">
+              <Route index element={<Only r="s"><TaStaffDocumentSettings section="menu" /></Only>} />
+              <Route path="template" element={<Only r="s"><TaStaffDocumentSettings section="template" /></Only>} />
+              <Route path="periode" element={<Only r="s"><TaStaffDocumentSettings section="periode" /></Only>} />
+              <Route path="pengumuman" element={<Only r="s"><TaStaffDocumentSettings section="pengumuman" /></Only>} />
+              <Route path="pengumuman/tambah" element={<Only r="s"><TaStaffDocumentSettings section="pengumuman-tambah" /></Only>} />
+              <Route path="pengumuman/:announcementId" element={<Only r="s"><TaStaffDocumentSettings section="pengumuman-detail" /></Only>} />
+              <Route path="pengumuman/:announcementId/edit" element={<Only r="s"><TaStaffDocumentSettings section="pengumuman-edit" /></Only>} />
+            </Route>
 
             {/* Dosen TA */}
             <Route path="bimbingan" element={<Only r="d"><TaDosenAdvisees /></Only>} />
             <Route path="jadwal-menguji" element={<Only r="d"><TaDosenSchedule /></Only>} />
+            <Route path="jadwal-menguji/:nim" element={<Only r="d"><TaDosenScheduleDetail /></Only>} />
             <Route path="bap-sidang" element={<Only r="d"><TaDosenBAP /></Only>} />
+
+            {/* Prodi TA (Kaprodi + Sekprodi) */}
+            <Route path="prodi">
+              <Route
+                path="plotting-pembimbing"
+                element={
+                  <ProdiOnly>
+                    <TaProdiPlottingPembimbing />
+                  </ProdiOnly>
+                }
+              />
+              <Route
+                path="plotting-penguji"
+                element={
+                  <ProdiOnly>
+                    <TaProdiPlottingPenguji />
+                  </ProdiOnly>
+                }
+              />
+              <Route
+                path="rekap"
+                element={
+                  <ProdiOnly>
+                    <TaProdiRekap />
+                  </ProdiOnly>
+                }
+              />
+            </Route>
 
             <Route path="notifikasi" element={<Notifications />} />
           </Route>
@@ -192,7 +300,7 @@ export default function App() {
             }
           >
             <Route index element={<ProdiDashboard />} />
-            <Route path="rekap-ta" element={<ProdiRekapTA />} />
+            <Route path="penetapan-dosen" element={<ProdiPenetapanDosen />} />
             <Route path="rekap-kp" element={<ProdiRekapKP />} />
             <Route path="notifikasi" element={<Notifications />} />
           </Route>

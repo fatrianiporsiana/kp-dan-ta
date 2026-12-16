@@ -19,6 +19,7 @@ import {
   X,
   XCircle,
 } from 'lucide-react';
+import { useAuth } from '../../../Auth';
 import {
   taApi,
   type Lecturer,
@@ -28,6 +29,16 @@ import {
   type Track,
   type UploadedFile,
 } from './api';
+
+export {
+  UploadFileCard,
+  FileReaderModal,
+  createFilePreviewTarget,
+  resolveFilePreview,
+  LoadingCard,
+  isPdfFileName,
+  type PreviewTarget,
+} from '../../kp/mahasiswa/shared';
 
 /* ───────────────────────── Path helper ───────────────────────── */
 
@@ -56,20 +67,25 @@ export const fmtSize = (bytes: number) =>
 /* ───────────────────────── Hooks ───────────────────────── */
 
 export function useSnapshot() {
+  const { user } = useAuth();
   const [data, setData] = useState<Snapshot | null>(null);
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState<string | null>(null);
 
   const reload = useCallback(async () => {
+    if (!user?.nim) {
+      setLoading(false);
+      return;
+    }
     try {
       setError(null);
-      setData(await taApi.getSnapshot());
+      setData(await taApi.getSnapshot({ nim: user.nim, name: user.name }));
     } catch {
       setError('Data tidak dapat dimuat. Periksa koneksi lalu coba lagi.');
     } finally {
       setLoading(false);
     }
-  }, []);
+  }, [user?.nim, user?.name]);
 
   useEffect(() => {
     void reload();
@@ -130,10 +146,10 @@ export function PageHeader({
   action?: ReactNode;
 }) {
   return (
-    <div className="mb-6 flex flex-wrap items-start justify-between gap-3">
+    <div className="mb-5 flex flex-wrap items-start justify-between gap-3">
       <div>
-        <h1 className="text-2xl font-semibold tracking-tight text-blue-900">{title}</h1>
-        {subtitle && <p className="mt-1 max-w-2xl text-sm text-slate-600">{subtitle}</p>}
+        <h1 className="text-xl sm:text-2xl font-bold tracking-tight text-[#1d399c]">{title}</h1>
+        {subtitle && <p className="mt-1 max-w-2xl text-xs sm:text-sm text-slate-600">{subtitle}</p>}
       </div>
       {action}
     </div>
@@ -154,17 +170,17 @@ export function Card({
   return (
     <section
       className={cn(
-        'bg-white rounded-xl shadow-md border border-slate-200 overflow-hidden transition-shadow hover:shadow-lg',
+        'bg-white rounded-2xl shadow-sm border border-slate-200 overflow-hidden',
         className,
       )}
     >
       {title && (
-        <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-3 bg-slate-50/50">
-          <h2 className="text-base font-semibold text-slate-900">{title}</h2>
+        <header className="flex items-center justify-between gap-3 border-b border-slate-100 px-5 py-3.5 bg-slate-50/70">
+          <h2 className="text-sm sm:text-base font-bold text-[#1d399c]">{title}</h2>
           {aside}
         </header>
       )}
-      <div className="p-5">{children}</div>
+      <div className="p-4 sm:p-5">{children}</div>
     </section>
   );
 }
@@ -197,17 +213,19 @@ export function EmptyState({
 
 /* ───────────────────────── Button ───────────────────────── */
 
-type Variant = 'download' | 'action' | 'outline' | 'ghost';
+export type Variant = 'primary' | 'download' | 'action' | 'outline' | 'ghost';
 
 const variantCls: Record<Variant, string> = {
-  download: 'bg-blue-800 text-white hover:bg-blue-900 focus-visible:ring-blue-300',
-  action: 'bg-orange-500 text-white hover:bg-orange-600 focus-visible:ring-orange-300',
-  outline: 'border border-slate-300 bg-white text-slate-700 hover:bg-slate-50 focus-visible:ring-slate-300',
-  ghost: 'text-blue-800 hover:bg-blue-50 focus-visible:ring-blue-200',
+  primary: 'bg-[#1d399c] text-white hover:bg-blue-900 active:bg-blue-950 focus-visible:ring-blue-300',
+  download: 'bg-[#1d399c] text-white hover:bg-blue-900 active:bg-blue-950 focus-visible:ring-blue-300',
+  action: 'bg-[#e07016] text-white hover:bg-orange-600 active:bg-orange-700 focus-visible:ring-orange-300',
+  outline:
+    'border border-blue-200 bg-white text-[#1d399c] hover:bg-blue-50 hover:border-blue-400 active:bg-blue-100/60 focus-visible:ring-blue-300',
+  ghost: 'text-[#1d399c] hover:bg-blue-50 active:bg-blue-100/60 focus-visible:ring-blue-200',
 };
 
 const baseBtn =
-  'inline-flex items-center justify-center gap-2 rounded-md px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50';
+  'inline-flex items-center justify-center gap-2 rounded-xl px-4 py-2 text-sm font-medium transition-colors focus:outline-none focus-visible:ring-2 disabled:cursor-not-allowed disabled:opacity-50 cursor-pointer';
 
 interface ButtonProps extends ButtonHTMLAttributes<HTMLButtonElement> {
   variant?: Variant;
@@ -311,20 +329,20 @@ export function OptionGroup<T extends string>({
             <label
               key={o.value}
               className={cn(
-                'flex cursor-pointer items-start gap-3 rounded-md border p-3 text-sm transition-all',
+                'flex cursor-pointer items-start gap-3 rounded-xl border-2 p-3.5 text-sm transition-all',
                 selected
-                  ? 'border-blue-800 bg-blue-50 ring-1 ring-blue-800'
-                  : 'border-slate-300 bg-white hover:border-blue-400 hover:bg-slate-50',
+                  ? 'border-[#1d399c] bg-blue-50/70 shadow-xs'
+                  : 'border-slate-200 bg-white hover:border-blue-400 hover:bg-blue-50/40 active:bg-blue-100/50',
               )}
             >
               {/* Custom radio */}
               <span
                 className={cn(
                   'mt-0.5 flex h-4 w-4 shrink-0 items-center justify-center rounded-full border-2 transition-colors',
-                  selected ? 'border-blue-800 bg-white' : 'border-slate-400 bg-white',
+                  selected ? 'border-[#1d399c] bg-white' : 'border-slate-400 bg-white',
                 )}
               >
-                {selected && <span className="h-2 w-2 rounded-full bg-blue-800" />}
+                {selected && <span className="h-2 w-2 rounded-full bg-[#1d399c]" />}
               </span>
               <input
                 type="radio"
@@ -336,13 +354,13 @@ export function OptionGroup<T extends string>({
               <span>
                 <span
                   className={cn(
-                    'block font-medium',
-                    selected ? 'text-blue-900' : 'text-slate-900',
+                    'block font-semibold',
+                    selected ? 'text-[#1d399c]' : 'text-slate-900',
                   )}
                 >
                   {o.label}
                 </span>
-                {o.hint && <span className="block text-xs text-slate-500">{o.hint}</span>}
+                {o.hint && <span className="block text-xs text-slate-500 mt-0.5">{o.hint}</span>}
               </span>
             </label>
           );
@@ -454,6 +472,11 @@ export function FileUpload({
             type="button"
             disabled={disabled}
             onClick={() => inputRef.current?.click()}
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              if (!disabled) handle(e.dataTransfer.files?.[0]);
+            }}
             className={cn(
               'group flex h-full w-full items-center justify-between gap-3 rounded-lg border-2 border-dashed px-3 py-3 text-left transition-all focus:outline-none focus-visible:ring-2 focus-visible:ring-orange-300 disabled:cursor-not-allowed disabled:opacity-50',
               shownError
@@ -482,7 +505,7 @@ export function FileUpload({
               </span>
             </div>
 
-            <span className="shrink-0 inline-flex items-center gap-1.5 rounded-md bg-orange-500 px-3 py-1.5 text-xs font-semibold text-white group-hover:bg-orange-600 transition-colors">
+            <span className="shrink-0 inline-flex items-center gap-1.5 rounded-md bg-[#e07016] px-3 py-1.5 text-xs font-semibold text-white group-hover:bg-orange-600 transition-colors">
               <Upload className="h-3.5 w-3.5" aria-hidden />
               Pilih
             </span>
@@ -520,9 +543,7 @@ export interface AttachmentDef {
   hint?: string;
 }
 
-export function registrationAttachments(track: Track | '', regular: Regular | ''): AttachmentDef[] {
-  const formLabel =
-    track === 'JURNAL' ? 'Form TA Jurnal' : track === 'SKRIPSI' ? 'Form TA Skripsi' : 'Form TA Skripsi/Jurnal';
+export function registrationAttachments(_track: Track | '', regular: Regular | ''): AttachmentDef[] {
   const list: AttachmentDef[] = [
     { key: 'proposal', label: 'Soft file Proposal TA / Kapsel (ACC)', accept: 'pdf', maxMB: 10 },
     { key: 'nilaiBimbingan', label: 'Verifikasi nilai bimbingan', accept: 'pdf', maxMB: 2 },
@@ -534,10 +555,9 @@ export function registrationAttachments(track: Track | '', regular: Regular | ''
       accept: 'pdf',
       maxMB: 2,
     },
-    { key: 'formTA', label: formLabel, accept: 'pdf', maxMB: 2 },
     { key: 'lsp', label: 'Sertifikat LSP', accept: 'pdf', maxMB: 2 },
   ];
-  if (regular === 'A') list.push({ key: 'pkm', label: 'Sertifikat PKM', accept: 'pdf', maxMB: 2 });
+  if (regular === 'A') list.push({ key: 'pkm', label: 'Sertifikat PKM/Kompetisi', accept: 'pdf', maxMB: 2 });
   if (regular === 'B')
     list.push({ key: 'ilmiah', label: 'Sertifikat Kegiatan Ilmiah', accept: 'pdf', maxMB: 2 });
   return list;
@@ -554,7 +574,7 @@ export function defenseAttachments(regular: Regular | ''): AttachmentDef[] {
     { key: 'kartuBimbingan', label: 'Scan kartu bimbingan (bolak-balik)', accept: 'pdf-img', maxMB: 2 },
     { key: 'lsp', label: 'Sertifikat LSP', accept: 'pdf', maxMB: 2 },
   ];
-  if (regular === 'A') list.push({ key: 'pkm', label: 'Sertifikat PKM', accept: 'pdf', maxMB: 2 });
+  if (regular === 'A') list.push({ key: 'pkm', label: 'Sertifikat PKM/Kompetisi', accept: 'pdf', maxMB: 2 });
   if (regular === 'B')
     list.push({ key: 'ilmiah', label: 'Sertifikat Kegiatan Ilmiah', accept: 'pdf', maxMB: 2 });
   return list;
@@ -582,6 +602,23 @@ export const COMPLETION_STAGE1: AttachmentDef[] = [
     label: 'Scan kartu bimbingan (ditandatangani Pembimbing & Sekprodi)',
     accept: 'pdf-img',
     maxMB: 2,
+  },
+];
+
+export const SKRIPSI_COMPLETION_EXTRA: AttachmentDef[] = [
+  {
+    key: 'jurnalRingkas',
+    label: 'Jurnal / Ringkasan Skripsi (maks. 10 halaman)',
+    accept: 'pdf',
+    maxMB: 5,
+    hint: 'Khusus jalur Skripsi pasca-revisi: artikel ringkas maksimal 10 halaman (PDF).',
+  },
+  {
+    key: 'posterA4',
+    label: 'Poster Ilmiah A4 (1 halaman)',
+    accept: 'pdf-img',
+    maxMB: 5,
+    hint: 'Khusus jalur Skripsi pasca-revisi: poster ukuran A4 sebanyak 1 halaman.',
   },
 ];
 
@@ -738,7 +775,7 @@ export function Stepper({ steps, current }: { steps: string[]; current: number }
       <div className="mb-4 h-1.5 overflow-hidden rounded-full bg-slate-200" aria-hidden>
         <div className="h-full rounded-full bg-orange-500 transition-all" style={{ width: `${pct}%` }} />
       </div>
-      <ol className="grid gap-3 sm:grid-cols-5">
+      <ol className="grid gap-3 sm:grid-cols-4">
         {steps.map((label, i) => {
           const done = i < current;
           const active = i === current;
@@ -769,12 +806,11 @@ export function Stepper({ steps, current }: { steps: string[]; current: number }
   );
 }
 
-export const TA_STAGES = ['Pendaftaran', 'Bimbingan', 'Sidang', 'Revisi', 'Penyelesaian'];
+export const TA_STAGES = ['Pendaftaran', 'Bimbingan', 'Sidang', 'Penyelesaian'];
 
 export function computeStage(s: Snapshot): number {
-  if (s.completion.stage2) return 5;
-  if (s.revision.file || s.completion.stage1) return 4;
-  if (s.revision.notes.length > 0) return 3;
+  if (s.completion.stage2) return 4;
+  if (s.completion.stage1) return 3;
   if (s.defense) return 2;
   if (s.registration?.status === 'APPROVED') return 1;
   return 0;

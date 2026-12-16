@@ -1,51 +1,554 @@
-import React,{useState} from 'react';
-import {useNavigate} from 'react-router-dom';
-import {Check,Download,ArrowLeft,ArrowRight} from 'lucide-react';
-import {useAuth} from '../../../Auth';
-import {useDb} from '../../../store';
-import {Card,Btn,Field,FileField,Badge,Alert,btnCls} from '../../../components/ui';
-import {Form,F,TemplateKP} from './shared';
+import React, { useState, useRef, useEffect } from 'react';
+import { Check, ArrowLeft, ArrowRight } from 'lucide-react';
+import { useAuth } from '../../../Auth';
+import { Alert } from '../../../components/ui';
+import {
+  DsSectionCard,
+  DsPrimaryButton,
+  DsAccentButton,
+  DsStepIndicator,
+} from '../../../components/DesignSystem';
+import { ActionPopup, useActionPopup } from '../../../components/ActionPopup';
+import {
+  type Form,
+  type F,
+  type PreviewTarget,
+  useSnapshot,
+  isPdfFileName,
+  savePdfToDb,
+  deletePdfFromDb,
+  JALUR_OPTIONS,
+  DOC_INFO,
+  isValidUploadFileName,
+  formatIpkFloat,
+  autoResizeTextarea,
+  LoadingCard,
+  FieldLabel,
+  getInputCls,
+  ComboInput,
+  CityAutocomplete,
+  UploadFileCard,
+  FileReaderModal,
+  createFilePreviewTarget,
+  resolveFilePreview,
+} from './shared';
+import {
+  kpApi,
+  DOSEN_OPTIONS,
+  loadKpDraft,
+  saveKpDraft,
+  clearKpDraft,
+} from './api';
+import { DOC_FIELDS, StatusCard } from './RegisterDocs';
 
-const S1:F=[['alamat','Alamat Tempat Tinggal Sekarang'],['ttl','Tempat Lahir'],['tgl','Tanggal Lahir','date'],['email','Email Widyatama (@widyatama.ac.id)','email'],['telp','Nomor Telepon/WhatsApp','tel'],['ipk','IPK Terakhir','number'],['judul','Judul KP (Rencana Topik)'],['dosen','Usulan Dosen Pembimbing 1'],['dosen2','Usulan Dosen Pembimbing 2']];
-const S2:F=[['perusahaan','Nama Perusahaan/Instansi'],['bidang','Bidang Usaha/Industri'],['alamatp','Alamat Lengkap Perusahaan'],['kota','Kota/Kabupaten'],['kontak','Nomor Telepon/Email Perusahaan'],['lapangan','Nama Pembimbing di Lapangan (Mentor Industri)']];
-const S3:F=[['transkrip','Transkrip Nilai Sementara'],['krs','KRS Semester Berjalan'],['bayar','Histori Pembayaran Terbaru (Portal PUPD)']];
-const WIDE=['alamat','judul','alamatp'];
+const S1: F = [
+  ['semester', 'Semester Saat Ini', 'number'],
+  ['ipk', 'IPK Terakhir', 'number'],
+  ['ttl', 'Tempat Lahir'],
+  ['tgl', 'Tanggal Lahir', 'date'],
+  ['email', 'Email Widyatama (@widyatama.ac.id)', 'email'],
+  ['telp', 'Nomor Telepon/WhatsApp', 'tel'],
+  ['alamat', 'Alamat Tempat Tinggal Sekarang'],
+  ['judul', 'Judul KP (Rencana Topik)'],
+  ['dosen', 'Usulan Dosen Pembimbing 1'],
+  ['dosen2', 'Usulan Dosen Pembimbing 2'],
+];
 
-export function Register(){
-  const {user}=useAuth();const nav=useNavigate();const [db,upd]=useDb();
-  const [step,setStep]=useState(0);const [err,setErr]=useState('');const [agree,setAgree]=useState(false);
-  const [f,setF]=useState<Form>(()=>{try{return JSON.parse(sessionStorage.getItem('kp_draft')||'')}catch{return{}}});
-  const st=db.reg.status;
-  if(st!=='NONE'&&st!=='REJECTED')return <div className="space-y-4"><Card><h2 className="font-bold text-lg mb-3">Status Pendaftaran KP</h2><Badge s={st}/>
-    <p className="mt-3 text-sm text-slate-600">{st==='APPROVED'?'Pendaftaran disetujui. Silakan lanjut ke Logbook & Penyelesaian KP.':'Permohonan Anda sedang menunggu verifikasi Staff/Admin.'}</p></Card>
-    {st==='APPROVED'&&<TemplateKP/>}</div>;
-  const set=(k:string,v:string)=>{const n={...f,[k]:v};setF(n);sessionStorage.setItem('kp_draft',JSON.stringify(n))};
-  const fields=step===0?S1:S2;
-  const next=()=>{if(fields.some(([k])=>k!=='dosen2'&&!f[k]?.trim()))return setErr('Lengkapi semua data terlebih dahulu.');setErr('');setStep(step+1)};
-  const submit=()=>{
-    if(S3.some(([k])=>!f[k]))return setErr('Unggah semua dokumen persyaratan.');
-    if(!agree)return setErr('Centang pernyataan kebenaran data.');
-    upd(d=>({...d,reg:{status:'PENDING',data:{...f,nama:user!.name,nim:user!.nim||''}}}));
-    sessionStorage.removeItem('kp_draft');nav('/app')};
-  return <div className="max-w-3xl mx-auto space-y-4">
-    <div className="flex items-center justify-center">{[0,1,2].map(i=><React.Fragment key={i}>
-      <div className={`w-9 h-9 rounded-full grid place-items-center text-sm font-bold ${i<step?'bg-primary-700 text-white':i===step?'bg-accent-500 text-white ring-4 ring-accent-50':'bg-primary-100 text-primary-700'}`}>{i<step?<Check className="w-5 h-5"/>:i+1}</div>
-      {i<2&&<div className={`h-0.5 w-14 sm:w-28 ${i<step?'bg-accent-500':'bg-primary-100'}`}/>}</React.Fragment>)}</div>
-    {st==='REJECTED'&&<Alert t="error">Pendaftaran ditolak. Catatan: {db.reg.note}. Silakan perbaiki dan kirim ulang.</Alert>}
-    <Card>{step<2?<div className="grid gap-4 sm:grid-cols-2">
-      {step===0&&<><Field label="Nama Lengkap" value={user!.name} readOnly/><Field label="Nomor Pokok Mahasiswa (NPM)" value={user!.nim||''} readOnly/></>}
-      {fields.map(([k,l,t])=><div key={k} className={WIDE.includes(k)?'sm:col-span-2':''}>
-        {/* REVISI: Tambahkan class wrapper agar input lebih terlihat */}
-        <div className="[&_input]:!border-slate-300 [&_input]:!bg-white [&_input]:!shadow-sm [&_input]:focus:!border-orange-500 [&_input]:focus:!ring-2 [&_input]:focus:!ring-orange-200 [&_input]:!rounded-lg [&_input]:!py-2.5 [&_input]:!px-3.5 [&_input]:!text-slate-800 [&_input]:!transition-all">
-          <Field label={l} type={t||'text'} value={f[k]||''} onChange={e=>set(k,e.target.value)}/>
+const S2: F = [
+  ['company', 'Nama Perusahaan/Instansi'],
+  ['field', 'Bidang Usaha/Industri'],
+  ['companyAddress', 'Alamat Lengkap Perusahaan'],
+  ['city', 'Kota/Kabupaten'],
+  ['companyContact', 'Nomor Telepon/Email Perusahaan'],
+  ['fieldSupervisor', 'Nama Pembimbing di Lapangan (Mentor Industri)'],
+];
+
+const WIDE = new Set(['alamat', 'judul', 'companyAddress']);
+const OPTIONAL_KEYS = new Set(['dosen2']);
+const STEP_LABELS = ['Data Diri', 'Data Instansi', 'Upload Berkas'];
+
+const isStepOneValid = (f: Form) => {
+  if (!S1.every(([k]) => OPTIONAL_KEYS.has(k) || Boolean(f[k]?.trim()))) return false;
+  const ipk = Number(f.ipk);
+  if (!f.ipk || Number.isNaN(ipk) || ipk < 0 || ipk > 4) return false;
+  return Boolean(f.email?.trim().toLowerCase().endsWith('@widyatama.ac.id'));
+};
+
+const isStepTwoValid = (f: Form) =>
+  S2.every(([k]) => OPTIONAL_KEYS.has(k) || Boolean(f[k]?.trim()));
+
+export function Register() {
+  const { user } = useAuth();
+  const { data, loading, reload } = useSnapshot();
+  const { popup, showSuccess, showError, closePopup } = useActionPopup();
+
+  const [step, setStep] = useState(0);
+  const [err, setErr] = useState('');
+  const [agree, setAgree] = useState(false);
+  const [submitting, setSubmitting] = useState(false);
+  const [submittedPending, setSubmittedPending] = useState(false);
+  const [preview, setPreview] = useState<PreviewTarget | null>(null);
+  const [pickedFiles, setPickedFiles] = useState<Record<string, File>>({});
+  const [f, setF] = useState<Form>(() => {
+    const today = new Date().toISOString().slice(0, 10);
+    const parsed = loadKpDraft();
+    return {
+      tanggalPengajuan: today,
+      jalurKp: 'Magang',
+      ...parsed,
+      ...(parsed.ipk ? { ipk: formatIpkFloat(parsed.ipk) } : {}),
+    };
+  });
+
+  const inputRefs = useRef<(HTMLInputElement | HTMLTextAreaElement | null)[]>([]);
+
+  useEffect(() => {
+    inputRefs.current = [];
+  }, [step]);
+
+  useEffect(() => {
+    inputRefs.current.forEach((el) => {
+      if (el instanceof HTMLTextAreaElement) autoResizeTextarea(el);
+    });
+  }, [step, f.alamat, f.judul, f.companyAddress]);
+
+  if (loading || !data) {
+    return <LoadingCard text="Memuat…" />;
+  }
+
+  const st =
+    submittedPending && (data.regStatus === 'NONE' || !data.regStatus) ? 'PENDING' : data.regStatus;
+  const isAlreadySubmitted = st !== 'NONE' && st !== 'REJECTED';
+
+  const set = (k: string, v: string) => {
+    const nextForm = { ...f, [k]: v };
+    if (k === 'dosen' && nextForm.dosen2 && nextForm.dosen2 === v) {
+      nextForm.dosen2 = '';
+    }
+    setF(nextForm);
+    saveKpDraft(nextForm);
+  };
+
+  const clearFile = (key: string) => {
+    set(key, '');
+    setPickedFiles((prev) => {
+      const copy = { ...prev };
+      delete copy[key];
+      return copy;
+    });
+    void deletePdfFromDb(key);
+  };
+
+  const handleChooseFile = (key: string, file: File | null, error: string | null) => {
+    if (error) {
+      clearFile(key);
+      setErr(error);
+      showError('Berkas Tidak Valid', error);
+      return;
+    }
+    if (!file) {
+      setErr('');
+      clearFile(key);
+      return;
+    }
+    setErr('');
+    set(key, file.name);
+    setPickedFiles((prev) => ({ ...prev, [key]: file }));
+    if (isPdfFileName(file.name)) void savePdfToDb(key, file);
+  };
+
+  const handleOpenUploaded = async (key: string, label: string) => {
+    const fileName = f[key];
+    if (!fileName) return;
+    const localFile = pickedFiles[key];
+    if (localFile) {
+      setPreview(createFilePreviewTarget(label, fileName, localFile));
+      return;
+    }
+    const target = await resolveFilePreview(key, label, fileName, f);
+    if (!target) {
+      showError('Pratinjau Gagal', `Berkas "${label}" tidak dapat dimuat.`);
+      return;
+    }
+    setPreview(target);
+  };
+
+  const fields = step === 0 ? S1 : S2;
+  const canProceed = step === 0 ? isStepOneValid(f) : step === 1 ? isStepTwoValid(f) : false;
+  const allDocsValid = DOC_FIELDS.every(([k]) => Boolean(f[k]) && isValidUploadFileName(k, f[k]));
+  const canSubmit = allDocsValid && agree && Boolean(user?.nim) && !submitting && !submittedPending;
+
+  const next = () => {
+    if ((step === 0 || step === 1) && fields.some(([k]) => !OPTIONAL_KEYS.has(k) && !f[k]?.trim())) {
+      return setErr('Lengkapi semua data bertanda wajib (*) terlebih dahulu.');
+    }
+    if (step === 0) {
+      const ipk = Number(f.ipk);
+      if (Number.isNaN(ipk) || ipk < 0 || ipk > 4) {
+        return setErr('IPK harus berupa angka antara 0.00 sampai 4.00.');
+      }
+      if (!f.email?.trim().toLowerCase().endsWith('@widyatama.ac.id')) {
+        return setErr('Gunakan email resmi @widyatama.ac.id.');
+      }
+    }
+    setErr('');
+    setStep((prev) => prev + 1);
+  };
+
+  const focusNext = (idx: number) => {
+    const target = inputRefs.current[idx + 1];
+    if (target) target.focus();
+    else if (canProceed) next();
+  };
+
+  const handleFormKeyDown = (e: React.KeyboardEvent<HTMLDivElement>) => {
+    if (e.key === 'PageDown' && step < 2 && canProceed) {
+      e.preventDefault();
+      next();
+    } else if (e.key === 'PageUp' && step > 0) {
+      e.preventDefault();
+      setErr('');
+      setStep((prev) => prev - 1);
+    } else if (e.ctrlKey && (e.key === 'Home' || e.key === 'End')) {
+      const list = inputRefs.current.filter(Boolean);
+      if (!list.length) return;
+      e.preventDefault();
+      (e.key === 'Home' ? list[0] : list[list.length - 1])?.focus();
+    }
+  };
+
+  const submit = async () => {
+    for (const [k, l] of DOC_FIELDS) {
+      const allowImage = Boolean(DOC_INFO[k]?.accept.includes('image'));
+      if (!f[k]) {
+        return setErr(
+          `Unggah berkas "${l}" (${allowImage ? 'PDF/Gambar' : 'PDF'}, maks. 2 MB) terlebih dahulu.`,
+        );
+      }
+      if (!isValidUploadFileName(k, f[k])) {
+        return setErr(
+          allowImage
+            ? `Berkas "${l}" harus berformat PDF atau gambar (.pdf, .jpg, .jpeg, .png, .webp).`
+            : `Berkas "${l}" harus berformat PDF (application/pdf, ekstensi .pdf).`,
+        );
+      }
+    }
+    if (!agree) return setErr('Centang pernyataan kebenaran data.');
+    if (!user?.nim) return setErr('NIM tidak ditemukan.');
+
+    setErr('');
+    setSubmitting(true);
+    try {
+      await kpApi.submitRegistration(user.nim, {
+        nama: user.name || '',
+        jalurKp: f.jalurKp || 'Magang',
+        ...f,
+      });
+      clearKpDraft();
+      setSubmittedPending(true);
+      await reload();
+      showSuccess(
+        'Pendaftaran Berhasil Terkirim',
+        'Pendaftaran Kerja Praktek Anda berhasil dikirim ke Staff dan menunggu proses verifikasi.',
+      );
+    } catch {
+      setErr('Gagal mengirim pendaftaran. Coba lagi.');
+      showError(
+        'Pendaftaran Gagal Terkirim',
+        'Terjadi kendala saat mengirim pendaftaran ke Staff. Silakan coba lagi.',
+      );
+    } finally {
+      setSubmitting(false);
+    }
+  };
+
+  if (isAlreadySubmitted) {
+    return (
+      <>
+        <StatusCard
+          st={st}
+          regData={{ ...(data.regData || {}), ...f }}
+          regFormDoc={data.regFormDoc}
+          regSubmittedAt={data.regSubmittedAt}
+          assignedDosen={data.assignedDosen}
+          company={data.company}
+          nim={user?.nim || data.nim}
+          name={user?.name || data.name}
+        />
+        <ActionPopup popup={popup} onClose={closePopup} />
+      </>
+    );
+  }
+
+  return (
+    <div onKeyDown={handleFormKeyDown} className="max-w-3xl mx-auto space-y-4">
+      <DsStepIndicator steps={STEP_LABELS} currentIndex={step} />
+
+      {st === 'REJECTED' && (
+        <Alert t="error">
+          Pendaftaran ditolak. Catatan: {data.regNote}. Silakan perbaiki dan kirim ulang.
+        </Alert>
+      )}
+
+      <DsSectionCard>
+        {step < 2 ? (
+          <div className="grid grid-cols-1 sm:grid-cols-2 items-start gap-x-4 gap-y-4">
+            {step === 0 && (
+              <>
+                {(
+                  [
+                    ['Nama Lengkap', user?.name || ''],
+                    ['Nomor Pokok Mahasiswa (NPM)', user?.nim || ''],
+                  ] as const
+                ).map(([label, val]) => (
+                  <div key={label} className="min-w-0">
+                    <FieldLabel label={label} required />
+                    <input
+                      type="text"
+                      value={val}
+                      readOnly
+                      aria-readonly="true"
+                      className={getInputCls(val, true)}
+                    />
+                  </div>
+                ))}
+
+                <div className="sm:col-span-2 min-w-0">
+                  <FieldLabel label="Jalur Kerja Praktek" required />
+                  <div
+                    role="radiogroup"
+                    className="grid grid-cols-1 sm:grid-cols-2 rounded-xl border border-slate-300 bg-slate-100/80 p-1"
+                  >
+                    {JALUR_OPTIONS.map((opt) => {
+                      const active = (f.jalurKp || 'Magang') === opt.value;
+                      return (
+                        <button
+                          key={opt.value}
+                          type="button"
+                          role="radio"
+                          aria-checked={active}
+                          onClick={() => set('jalurKp', opt.value)}
+                          onKeyDown={(e) => {
+                            if (e.key === 'Enter') {
+                              e.preventDefault();
+                              set('jalurKp', opt.value);
+                              inputRefs.current[0]?.focus();
+                            }
+                          }}
+                          className={`flex items-center justify-center gap-2 rounded-lg border px-4 py-2 text-sm transition-all cursor-pointer ${
+                            active
+                              ? 'border-[#1d399c]/35 bg-white text-[#1d399c] font-semibold shadow-2xs'
+                              : 'border-transparent bg-transparent text-slate-600 font-medium hover:text-[#e07016]'
+                          }`}
+                        >
+                          <span
+                            className={`h-3.5 w-3.5 rounded-full border flex items-center justify-center shrink-0 ${
+                              active ? 'border-[#1d399c]' : 'border-slate-400'
+                            }`}
+                          >
+                            {active && <span className="h-2 w-2 rounded-full bg-[#1d399c]" />}
+                          </span>
+                          <span>{opt.label}</span>
+                        </button>
+                      );
+                    })}
+                  </div>
+                </div>
+              </>
+            )}
+
+            {fields.map(([k, l, t], idx) => {
+              const isOptional = OPTIONAL_KEYS.has(k);
+              const isWide = WIDE.has(k);
+
+              if (k === 'city') {
+                return (
+                  <div key={k} className={isWide ? 'sm:col-span-2 min-w-0' : 'min-w-0'}>
+                    <CityAutocomplete
+                      label={l}
+                      required={!isOptional}
+                      optional={isOptional}
+                      value={f[k] || ''}
+                      autoAdvanceOnPick
+                      onChange={(val) => set(k, val)}
+                      onEnterNext={() => focusNext(idx)}
+                      inputRef={(el) => {
+                        inputRefs.current[idx] = el;
+                      }}
+                    />
+                  </div>
+                );
+              }
+
+              if (k === 'dosen' || k === 'dosen2') {
+                const isDosen2 = k === 'dosen2';
+                const dosenOptions = isDosen2
+                  ? DOSEN_OPTIONS.filter((opt) => opt !== f.dosen)
+                  : DOSEN_OPTIONS;
+                return (
+                  <div key={k} className={isWide ? 'sm:col-span-2 min-w-0' : 'min-w-0'}>
+                    <ComboInput
+                      label={l}
+                      required={!isOptional}
+                      optional={isOptional}
+                      value={f[k] || ''}
+                      options={dosenOptions}
+                      placeholder="Ketik atau pilih nama dosen..."
+                      autoAdvanceOnPick={!isDosen2}
+                      onChange={(val) => set(k, val)}
+                      onEnterNext={isDosen2 ? undefined : () => focusNext(idx)}
+                      inputRef={(el) => {
+                        inputRefs.current[idx] = el;
+                      }}
+                    />
+                  </div>
+                );
+              }
+
+              if (isWide) {
+                return (
+                  <div key={k} className="sm:col-span-2 min-w-0">
+                    <FieldLabel label={l} required={!isOptional} />
+                    <textarea
+                      ref={(el) => {
+                        inputRefs.current[idx] = el;
+                        autoResizeTextarea(el);
+                      }}
+                      rows={2}
+                      value={f[k] || ''}
+                      onChange={(e) => {
+                        autoResizeTextarea(e.currentTarget);
+                        set(k, e.target.value);
+                      }}
+                      onKeyDown={(e) => {
+                        if (e.key === 'Enter' && !e.shiftKey) {
+                          e.preventDefault();
+                          focusNext(idx);
+                        }
+                      }}
+                      className={`${getInputCls(f[k])} h-auto min-h-[56px] py-2.5 resize-none overflow-hidden leading-relaxed`}
+                    />
+                  </div>
+                );
+              }
+
+              return (
+                <div key={k} className="min-w-0">
+                  <FieldLabel label={l} required={!isOptional} />
+                  <input
+                    ref={(el) => {
+                      inputRefs.current[idx] = el;
+                    }}
+                    type={t || 'text'}
+                    min={k === 'ipk' ? 0 : k === 'semester' ? 1 : undefined}
+                    max={k === 'ipk' ? 4 : k === 'semester' ? 14 : undefined}
+                    step={k === 'ipk' ? '0.01' : undefined}
+                    value={f[k] || ''}
+                    onChange={(e) => {
+                      const val = e.target.value;
+                      if (k === 'ipk' && val !== '') {
+                        const num = Number(val);
+                        if (!Number.isNaN(num) && (num < 0 || num > 4)) return;
+                      }
+                      set(k, val);
+                    }}
+                    onBlur={() => {
+                      if (k === 'ipk' && f.ipk?.trim()) set('ipk', formatIpkFloat(f.ipk));
+                    }}
+                    onKeyDown={(e) => {
+                      if (e.key === 'Enter') {
+                        e.preventDefault();
+                        if (k === 'ipk' && f.ipk?.trim()) set('ipk', formatIpkFloat(f.ipk));
+                        focusNext(idx);
+                      }
+                    }}
+                    className={getInputCls(f[k])}
+                  />
+                </div>
+              );
+            })}
+          </div>
+        ) : (
+          <div className="space-y-4">
+            <h3 className="font-bold text-base text-[#1d399c]">Upload Berkas Persyaratan KP</h3>
+
+            <div className="space-y-3.5">
+              {DOC_FIELDS.map(([k, l]) => {
+                const info = DOC_INFO[k];
+                const allowImage = Boolean(info?.accept.includes('image'));
+
+                return (
+                  <UploadFileCard
+                    key={k}
+                    label={l}
+                    helperText={info?.helper}
+                    badgeText={info?.badge}
+                    fileName={f[k] || ''}
+                    allowImage={allowImage}
+                    onSelectFile={(file, error) => handleChooseFile(k, file, error)}
+                    onPreview={() => void handleOpenUploaded(k, l)}
+                    onClear={() => clearFile(k)}
+                  />
+                );
+              })}
+            </div>
+
+            <label className="flex items-start gap-2.5 text-sm text-slate-700 cursor-pointer pt-1">
+              <input
+                type="checkbox"
+                className="mt-1 accent-[#1d399c] cursor-pointer"
+                checked={agree}
+                onChange={(e) => setAgree(e.target.checked)}
+              />
+              <span>
+                Saya menyatakan bahwa data dan berkas yang dilampirkan adalah benar dan dapat
+                dipertanggungjawabkan sesuai ketentuan akademik.
+                <span className="text-red-600 font-bold">*</span>
+              </span>
+            </label>
+          </div>
+        )}
+      </DsSectionCard>
+
+      {err && <Alert t="error">{err}</Alert>}
+
+      {step === 0 && (
+        <div className="flex justify-end">
+          <DsPrimaryButton disabled={!canProceed} onClick={next}>
+            <span>Selanjutnya</span>
+            <ArrowRight className="w-4 h-4" />
+          </DsPrimaryButton>
         </div>
-      </div>)}</div>
-    :<div className="space-y-5"><h3 className="font-bold">Form Kerja Praktek</h3>
-      <div className="flex items-center justify-between gap-2 rounded-lg border border-primary-100 p-2 pl-3 text-sm font-medium">Template Form Pengajuan Kerja Praktek
-        <a href="/templates/form-pengajuan-kp.docx" download className={`${btnCls('primary')} inline-flex items-center gap-1.5`}><Download className="w-4 h-4"/>Unduh</a></div>
-      {S3.map(([k,l])=><FileField key={k} label={l} max={2} value={f[k]} onChange={n=>set(k,n)}/>)}
-      <label className="flex items-start gap-2 text-sm"><input type="checkbox" className="mt-1 accent-orange-500" checked={agree} onChange={e=>setAgree(e.target.checked)}/>Saya menyatakan bahwa data dan berkas yang dilampirkan adalah benar dan dapat dipertanggungjawabkan sesuai ketentuan akademik.</label></div>}</Card>
-    {err&&<p className="text-sm text-red-600">{err}</p>}
-    {step===0&&<Btn className="w-full py-3" onClick={next}>Selanjutnya</Btn>}
-    {step===1&&<div className="flex gap-3"><Btn v="primary" className="flex-1 py-3" onClick={()=>setStep(0)}><ArrowLeft className="inline w-4 h-4 -mt-0.5 mr-1"/>Sebelumnya</Btn><Btn className="flex-[2] py-3" onClick={next}>Selanjutnya<ArrowRight className="inline w-4 h-4 -mt-0.5 ml-1"/></Btn></div>}
-    {step===2&&<><Btn className="w-full py-3" onClick={submit}><Check className="inline w-4 h-4 -mt-0.5 mr-1.5"/>Kirim Permohonan KP</Btn><Btn v="soft" className="w-full py-3" onClick={()=>setStep(1)}><ArrowLeft className="inline w-4 h-4 -mt-0.5 mr-1"/>Sebelumnya</Btn></>}</div>}
+      )}
+
+      {step === 1 && (
+        <div className="flex items-center justify-between gap-3">
+          <DsAccentButton onClick={() => setStep(0)}>
+            <ArrowLeft className="w-4 h-4" />
+            <span>Sebelumnya</span>
+          </DsAccentButton>
+          <DsPrimaryButton disabled={!canProceed} onClick={next}>
+            <span>Selanjutnya</span>
+            <ArrowRight className="w-4 h-4" />
+          </DsPrimaryButton>
+        </div>
+      )}
+
+      {step === 2 && !submittedPending && (
+        <div className="flex flex-col sm:flex-row-reverse items-stretch sm:items-center justify-between gap-3">
+          <DsPrimaryButton disabled={!canSubmit} loading={submitting} onClick={submit}>
+            <Check className="w-4 h-4" />
+            <span>Kirim</span>
+          </DsPrimaryButton>
+          <DsAccentButton onClick={() => setStep(1)}>
+            <ArrowLeft className="w-4 h-4" />
+            <span>Sebelumnya</span>
+          </DsAccentButton>
+        </div>
+      )}
+
+      <FileReaderModal preview={preview} onClose={() => setPreview(null)} />
+      <ActionPopup popup={popup} onClose={closePopup} />
+    </div>
+  );
+}

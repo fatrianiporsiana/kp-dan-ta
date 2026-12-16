@@ -1,18 +1,15 @@
 import { Link } from 'react-router-dom';
 import {
   ArrowRight,
-  BookOpen,
   Briefcase,
   CheckCircle2,
   Clock,
-  Users,
+  UserCheck,
 } from 'lucide-react';
 import {
-  Alert,
   Card,
   LoadError,
   Page,
-  PageHeader,
   PageLoader,
   prodiPath,
   useSnapshot,
@@ -22,37 +19,24 @@ export default function Dashboard() {
   const { data, loading, error, reload } = useSnapshot();
 
   if (loading) return <PageLoader />;
-  if (error || !data)
+  if (error || !data) {
     return (
       <Page>
         <LoadError message={error ?? 'Data kosong.'} onRetry={reload} />
       </Page>
     );
+  }
 
-  const { stats, user } = data;
+  const { stats, user, pendingKpAcc } = data;
   const roleLabel = user.isKaprodi ? 'Ketua Program Studi' : 'Sekretaris Program Studi';
 
-  const cards = [
+  const kpis = [
     {
-      label: 'Total Mahasiswa TA',
-      value: stats.totalTA,
-      icon: BookOpen,
-      to: prodiPath('rekap-ta'),
-      tone: 'blue',
-    },
-    {
-      label: 'TA Selesai',
-      value: stats.taSelesai,
-      icon: CheckCircle2,
-      to: prodiPath('rekap-ta'),
-      tone: 'green',
-    },
-    {
-      label: 'Total Mahasiswa KP',
+      label: 'Total KP',
       value: stats.totalKP,
       icon: Briefcase,
       to: prodiPath('rekap-kp'),
-      tone: 'orange',
+      tone: 'blue',
     },
     {
       label: 'KP Selesai',
@@ -61,152 +45,193 @@ export default function Dashboard() {
       to: prodiPath('rekap-kp'),
       tone: 'green',
     },
+    {
+      label: 'KP Berjalan',
+      value: stats.kpBerjalan,
+      icon: Clock,
+      to: prodiPath('rekap-kp'),
+      tone: 'blue',
+    },
+    {
+      label: 'Menunggu ACC Dosen',
+      value: stats.menungguAcc,
+      icon: UserCheck,
+      to: prodiPath('penetapan-dosen'),
+      tone: 'orange',
+    },
   ];
 
   const toneCls: Record<string, string> = {
-    blue: 'bg-blue-50 text-blue-800 ring-blue-100',
-    orange: 'bg-orange-50 text-orange-700 ring-orange-100',
+    blue: 'bg-blue-50 text-[#1d399c] ring-blue-100',
+    orange: 'bg-orange-50 text-[#e07016] ring-orange-100',
     green: 'bg-emerald-50 text-emerald-700 ring-emerald-100',
   };
 
-  const taProgress =
-    stats.totalTA > 0 ? Math.round((stats.taSelesai / stats.totalTA) * 100) : 0;
   const kpProgress =
     stats.totalKP > 0 ? Math.round((stats.kpSelesai / stats.totalKP) * 100) : 0;
 
   return (
     <Page>
-      <PageHeader
-        title="Dashboard Prodi"
-        subtitle="Ringkasan progres Kerja Praktek dan Tugas Akhir mahasiswa Program Studi Informatika."
-      />
+      <div className="rounded-2xl border border-slate-200/90 bg-slate-50/70 p-4 sm:p-6 shadow-sm space-y-5">
+        {/* Hero Banner Biru */}
+        <section className="rounded-2xl bg-[#25489e] p-5 sm:p-6 text-white space-y-1.5">
+          <p className="text-xs font-semibold text-blue-100/90">{roleLabel}</p>
+          <h1 className="text-lg sm:text-xl font-extrabold tracking-tight">
+            Halo, {user.name}!
+          </h1>
+          <p className="text-xs sm:text-sm text-blue-100 leading-relaxed">
+            Ringkasan progres Kerja Praktek dan antrean plotting pembimbing Program Studi Informatika.
+          </p>
+        </section>
 
-      <div className="space-y-5">
-        <Alert tone="info" title={`Halo, ${user.name}!`}>
-          Anda login sebagai <b>{roleLabel}</b>. Berikut ringkasan data mahasiswa.
-        </Alert>
-
-        {/* ─── Statistik ─── */}
+        {/* ─── 4 KPI KP ─── */}
         <div className="grid gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          {cards.map((c) => {
+          {kpis.map((c) => {
             const Icon = c.icon;
             return (
               <Link
                 key={c.label}
                 to={c.to}
-                className="group rounded-xl border border-slate-200 bg-white p-5 shadow-sm transition-all hover:-translate-y-0.5 hover:border-orange-300 hover:shadow-md"
+                className="group rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 shadow-sm transition hover:border-blue-400 hover:bg-blue-50/40 active:bg-blue-100/50"
               >
                 <div className="flex items-start justify-between">
                   <span
-                    className={`flex h-10 w-10 items-center justify-center rounded-lg ring-1 ring-inset ${toneCls[c.tone]}`}
+                    className={`flex h-10 w-10 items-center justify-center rounded-xl ring-1 ring-inset ${toneCls[c.tone]}`}
                   >
                     <Icon className="h-5 w-5" aria-hidden />
                   </span>
-                  <ArrowRight className="h-4 w-4 text-slate-300 transition-transform group-hover:translate-x-0.5 group-hover:text-orange-500" />
+                  <ArrowRight className="h-4 w-4 text-slate-300 transition-transform group-hover:translate-x-0.5 group-hover:text-blue-600" />
                 </div>
-                <p className="mt-3 text-3xl font-bold text-slate-900">{c.value}</p>
-                <p className="mt-0.5 text-sm text-slate-600">{c.label}</p>
+                <p className="mt-3 text-2xl sm:text-3xl font-extrabold text-[#1d399c] tabular-nums">
+                  {c.value}
+                </p>
+                <p className="mt-0.5 text-xs sm:text-sm font-medium text-slate-600">{c.label}</p>
               </Link>
             );
           })}
         </div>
 
-        {/* ─── Progress TA & KP ─── */}
-        <div className="grid gap-4 lg:grid-cols-2">
-          <Card title="Progres Tugas Akhir">
-            <div className="space-y-3">
-              <div className="flex items-center justify-between text-sm">
-                <span className="flex items-center gap-2 text-slate-600">
-                  <Clock className="h-4 w-4" /> Berjalan
-                </span>
-                <b className="text-slate-900">{stats.taBerjalan}</b>
-              </div>
-              <div className="flex items-center justify-between text-sm">
-                <span className="flex items-center gap-2 text-slate-600">
-                  <CheckCircle2 className="h-4 w-4 text-emerald-600" /> Selesai
-                </span>
-                <b className="text-slate-900">{stats.taSelesai}</b>
-              </div>
-              <div className="pt-2">
-                <div className="flex items-center justify-between text-xs text-slate-600 mb-1">
-                  <span>Persentase selesai</span>
-                  <b>{taProgress}%</b>
+        {/* ─── Ringkasan Antrean Plotting Pembimbing ─── */}
+        <Card
+          title="Antrean Plotting Pembimbing"
+          aside={
+            <Link
+              to={prodiPath('penetapan-dosen')}
+              className="inline-flex items-center gap-1 text-xs font-bold text-blue-700 hover:text-blue-800 hover:underline"
+            >
+              <span>Kelola Plotting ({pendingKpAcc.length})</span>
+              <ArrowRight className="h-3.5 w-3.5" />
+            </Link>
+          }
+        >
+          {pendingKpAcc.length === 0 ? (
+            <p className="text-xs sm:text-sm text-slate-500">
+              Semua pengajuan pendaftaran KP sudah memiliki dosen pembimbing yang ditetapkan.
+            </p>
+          ) : (
+            <div className="space-y-2.5">
+              {pendingKpAcc.slice(0, 3).map((item) => (
+                <div
+                  key={item.nim}
+                  className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/70 px-3.5 py-2.5 text-xs"
+                >
+                  <div className="min-w-0">
+                    <p className="font-bold text-slate-900 truncate">
+                      {item.name}{' '}
+                      <span className="font-mono font-normal text-slate-500">({item.nim})</span>
+                    </p>
+                    <p className="text-slate-600 truncate">
+                      {item.company} • Usulan: {item.proposedDosen || '-'}
+                    </p>
+                  </div>
+                  <span className="rounded-full bg-orange-50 border border-orange-200 px-2.5 py-0.5 text-[11px] font-bold text-[#c66010] shrink-0">
+                    Menunggu ACC
+                  </span>
                 </div>
-                <div className="h-2 overflow-hidden rounded-full bg-slate-200">
-                  <div
-                    className="h-full rounded-full bg-emerald-500 transition-all"
-                    style={{ width: `${taProgress}%` }}
-                  />
-                </div>
+              ))}
+
+              <div className="pt-1 flex justify-end">
+                <Link
+                  to={prodiPath('penetapan-dosen')}
+                  className="inline-flex items-center gap-1.5 rounded-xl bg-[#1d399c] hover:bg-blue-800 active:bg-blue-900 px-4 py-2 text-xs font-bold text-white transition"
+                >
+                  <UserCheck className="h-3.5 w-3.5" />
+                  <span>Buka Plotting Pembimbing</span>
+                </Link>
               </div>
             </div>
-          </Card>
+          )}
+        </Card>
 
+        {/* ─── Progres KP & Akses Cepat ─── */}
+        <div className="grid gap-5 lg:grid-cols-2">
           <Card title="Progres Kerja Praktek">
             <div className="space-y-3">
               <div className="flex items-center justify-between text-sm">
                 <span className="flex items-center gap-2 text-slate-600">
-                  <Clock className="h-4 w-4" /> Berjalan
+                  <Clock className="h-4 w-4 text-[#1d399c]" /> KP Berjalan
                 </span>
-                <b className="text-slate-900">{stats.kpBerjalan}</b>
+                <b className="text-[#1d399c] tabular-nums">{stats.kpBerjalan}</b>
               </div>
               <div className="flex items-center justify-between text-sm">
                 <span className="flex items-center gap-2 text-slate-600">
-                  <CheckCircle2 className="h-4 w-4 text-emerald-600" /> Selesai
+                  <CheckCircle2 className="h-4 w-4 text-emerald-600" /> KP Selesai
                 </span>
-                <b className="text-slate-900">{stats.kpSelesai}</b>
+                <b className="text-emerald-700 tabular-nums">{stats.kpSelesai}</b>
               </div>
-              <div className="pt-2">
-                <div className="flex items-center justify-between text-xs text-slate-600 mb-1">
+              <div className="pt-2 border-t border-slate-100">
+                <div className="flex items-center justify-between text-xs text-slate-600 mb-1.5">
                   <span>Persentase selesai</span>
-                  <b>{kpProgress}%</b>
+                  <b className="text-[#1d399c]">{kpProgress}%</b>
                 </div>
-                <div className="h-2 overflow-hidden rounded-full bg-slate-200">
+                <div className="h-2.5 overflow-hidden rounded-full bg-slate-200">
                   <div
-                    className="h-full rounded-full bg-emerald-500 transition-all"
+                    className="h-full rounded-full bg-[#1d399c] transition-all"
                     style={{ width: `${kpProgress}%` }}
                   />
                 </div>
               </div>
             </div>
           </Card>
+
+          <Card title="Akses Cepat">
+            <div className="grid gap-3">
+              <Link
+                to={prodiPath('penetapan-dosen')}
+                className="group flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-3.5 hover:border-blue-400 hover:bg-blue-50/50 active:bg-blue-100/50 transition"
+              >
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-orange-50 text-[#e07016] group-hover:bg-[#e07016] group-hover:text-white transition-colors">
+                  <UserCheck className="h-5 w-5" />
+                </span>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-bold text-[#1d399c]">
+                    Plotting Pembimbing
+                  </p>
+                  <p className="text-xs text-slate-500">
+                    Tetapkan pembimbing mahasiswa KP ({stats.menungguAcc} menunggu)
+                  </p>
+                </div>
+                <ArrowRight className="h-4 w-4 text-slate-300 group-hover:text-blue-600 group-hover:translate-x-0.5 transition-all" />
+              </Link>
+
+              <Link
+                to={prodiPath('rekap-kp')}
+                className="group flex items-center gap-3 rounded-xl border border-slate-200 bg-white p-3.5 hover:border-blue-400 hover:bg-blue-50/50 active:bg-blue-100/50 transition"
+              >
+                <span className="flex h-10 w-10 items-center justify-center rounded-xl bg-blue-50 text-[#1d399c] group-hover:bg-[#1d399c] group-hover:text-white transition-colors">
+                  <Briefcase className="h-5 w-5" />
+                </span>
+                <div className="flex-1 min-w-0">
+                  <p className="text-sm font-bold text-[#1d399c]">Rekap Kerja Praktek</p>
+                  <p className="text-xs text-slate-500">
+                    Lihat seluruh mahasiswa KP ({stats.totalKP} terdaftar)
+                  </p>
+                </div>
+                <ArrowRight className="h-4 w-4 text-slate-300 group-hover:text-blue-600 group-hover:translate-x-0.5 transition-all" />
+              </Link>
+            </div>
+          </Card>
         </div>
-
-        <Card title="Akses Cepat">
-          <div className="grid gap-3 sm:grid-cols-2">
-            <Link
-              to={prodiPath('rekap-ta')}
-              className="group flex items-center gap-3 rounded-lg border border-slate-200 p-4 hover:border-orange-400 hover:bg-orange-50/30 transition"
-            >
-              <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-blue-50 text-blue-800 group-hover:bg-orange-100 group-hover:text-orange-700">
-                <BookOpen className="h-5 w-5" />
-              </span>
-              <div className="flex-1">
-                <p className="text-sm font-medium text-slate-900 group-hover:text-orange-700">
-                  Rekap Tugas Akhir
-                </p>
-                <p className="text-xs text-slate-500">Lihat seluruh mahasiswa TA</p>
-              </div>
-              <ArrowRight className="h-4 w-4 text-slate-300 group-hover:text-orange-500" />
-            </Link>
-
-            <Link
-              to={prodiPath('rekap-kp')}
-              className="group flex items-center gap-3 rounded-lg border border-slate-200 p-4 hover:border-orange-400 hover:bg-orange-50/30 transition"
-            >
-              <span className="flex h-10 w-10 items-center justify-center rounded-lg bg-orange-50 text-orange-700 group-hover:bg-orange-100 group-hover:text-orange-700">
-                <Briefcase className="h-5 w-5" />
-              </span>
-              <div className="flex-1">
-                <p className="text-sm font-medium text-slate-900 group-hover:text-orange-700">
-                  Rekap Kerja Praktek
-                </p>
-                <p className="text-xs text-slate-500">Lihat seluruh mahasiswa KP</p>
-              </div>
-              <ArrowRight className="h-4 w-4 text-slate-300 group-hover:text-orange-500" />
-            </Link>
-          </div>
-        </Card>
       </div>
     </Page>
   );

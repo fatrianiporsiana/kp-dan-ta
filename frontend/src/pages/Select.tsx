@@ -2,152 +2,170 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth, ROLE_LABEL } from '../Auth';
 import { Mod } from '../types';
-import { Briefcase, GraduationCap, User, LogOut, ChevronRight } from 'lucide-react';
+import {
+  HiBriefcase,
+  HiAcademicCap,
+  HiUserCircle,
+  HiArrowRightOnRectangle,
+  HiChevronRight,
+} from 'react-icons/hi2';
 
 const MODS: [Mod, string, React.ElementType][] = [
-  ['kp', 'Kerja Praktek', Briefcase],
-  ['ta', 'Tugas Akhir', GraduationCap],
+  ['kp', 'Kerja Praktek', HiBriefcase],
+  ['ta', 'Tugas Akhir', HiAcademicCap],
 ];
+
+const LOGOS = [
+  { src: '/images/logowidit.jpg', alt: 'Logo Widyatama' },
+  { src: '/images/logoif.jpg', alt: 'Logo IF' },
+];
+
+const BADGES = [
+  { label: 'Teknik Informatika', cls: 'bg-[#e07016] text-white' },
+  { label: 'Universitas Widyatama', cls: 'bg-[#25489e] text-white' },
+];
+
+const HEADER_BG = {
+  backgroundColor: '#1d399c',
+  backgroundImage:
+    'radial-gradient(at 14% 20%, #e07016 0px, transparent 52%), radial-gradient(at 88% 18%, #25489e 0px, transparent 55%), radial-gradient(at 76% 84%, #e07016 0px, transparent 50%), radial-gradient(at 22% 86%, #1e3b82 0px, transparent 58%)',
+};
 
 export function Modules() {
   const { user, mod, setMod, setRole, signOut } = useAuth();
   const nav = useNavigate();
   const cur = MODS.find((m) => m[0] === mod);
 
+  const roles = (user?.roles ?? []).filter(
+    (r) => !(mod === 'kp' && r === 'dosen_penguji')
+  );
+
   return (
-    <div className="min-h-screen bg-gradient-to-br from-blue-50 via-orange-50 to-blue-100 flex items-center justify-center p-4 relative">
-      
-      {/* Background gedung */}
+    <div className="min-h-screen flex items-center justify-center p-3 sm:p-6 lg:p-10 relative overflow-x-hidden">
       <div
-        className="fixed inset-0 bg-cover bg-center"
+        aria-hidden="true"
+        className="fixed inset-0 bg-cover bg-center scale-105 blur-md"
         style={{ backgroundImage: "url('/images/gedung.jpeg')" }}
       />
+      <div aria-hidden="true" className="fixed inset-0 bg-slate-950/55" />
 
-      {/* CARD UTAMA */}
-      <div className="relative w-full max-w-md sm:max-w-2xl md:max-w-3xl lg:max-w-5xl rounded-3xl overflow-hidden shadow-2xl bg-white flex flex-col my-auto">
-        
-        {/* HEADER */}
-        <header className="bg-gradient-to-r from-blue-800 to-blue-700 text-white px-6 py-6 lg:py-5 flex items-center gap-4 relative shrink-0">
-          {/* Logo card desktop */}
-          <div className="hidden lg:flex items-center gap-3 bg-white rounded-xl px-3 py-2 shadow-md">
-            <img src="/images/logowidit.jpg" alt="Widyatama" className="h-10 object-contain" />
-            <div className="w-px h-8 bg-slate-200" />
-            <img src="/images/logoif.jpg" alt="IF" className="h-10 object-contain" />
+      <div className="relative z-10 w-full max-w-md sm:max-w-2xl md:max-w-3xl lg:max-w-5xl rounded-3xl sm:rounded-32px overflow-hidden bg-white/95 backdrop-blur-xl border border-white/80 shadow-[0_25px_70px_-15px_rgba(0,0,0,0.65)] ring-1 ring-black/10 flex flex-col my-auto">
+        <header
+          style={HEADER_BG}
+          className="text-white px-5 py-5 sm:px-6 lg:px-8 lg:py-6 flex items-center gap-3 sm:gap-4 shrink-0"
+        >
+          <div className="flex items-center gap-2 lg:gap-3 bg-white rounded-xl lg:rounded-2xl px-2.5 lg:px-3.5 py-1.5 lg:py-2.5 shadow-sm shrink-0">
+            {LOGOS.map((l, idx) => (
+              <React.Fragment key={l.src}>
+                {idx > 0 && <div className="w-px h-6 lg:h-8 bg-slate-200" />}
+                <img src={l.src} alt={l.alt} className="h-7 lg:h-10 object-contain" />
+              </React.Fragment>
+            ))}
           </div>
 
-          {/* Logo mobile */}
-          <div className="lg:hidden flex items-center gap-1.5 bg-white rounded-lg px-2 py-1.5">
-            <img src="/images/logowidit.jpg" alt="Widyatama" className="h-7 object-contain" />
-            <img src="/images/logoif.jpg" alt="IF" className="h-7 object-contain" />
+          <div className="flex-1 min-w-0 drop-shadow-[0_2px_8px_rgba(15,23,42,0.35)]">
+            <h1 className="text-base sm:text-xl lg:text-2xl font-extrabold tracking-tight leading-snug text-white">
+              Sistem Informasi Kerja Praktek &amp; Tugas Akhir
+            </h1>
+            <div className="flex flex-wrap items-center gap-1.5 sm:gap-2 text-[11px] sm:text-xs font-bold uppercase tracking-wider mt-1.5">
+              {BADGES.map((b) => (
+                <span key={b.label} className={`rounded-md px-2 py-0.5 ${b.cls}`}>
+                  {b.label}
+                </span>
+              ))}
+            </div>
           </div>
 
-          <div className="flex-1">
-            <p className="text-base sm:text-lg lg:text-sm font-light leading-tight">
-              Sistem Informasi <br className="lg:hidden" />
-              Kerja Praktek &amp; Tugas Akhir
-            </p>
-            <p className="font-bold uppercase text-sm sm:text-base lg:text-base">
-              Teknik Informatika <br className="lg:hidden" />
-              Universitas Widyatama
-            </p>
-          </div>
-
-          {/* User info & logout desktop */}
-          <div className="hidden lg:flex items-center gap-2 text-sm">
-            <span className="flex items-center gap-2 bg-blue-900/60 rounded-lg px-3 py-2">
-              <User className="w-4 h-4 text-orange-300" />
-              {user?.name.split(',')[0]}
+          <div className="hidden lg:flex items-center gap-2.5 text-sm shrink-0">
+            <span className="flex items-center gap-2 bg-[#1e3b82]/90 border border-white/20 rounded-xl px-3.5 py-2 font-medium text-white">
+              <HiUserCircle className="w-5 h-5 text-[#e07016]" />
+              {user?.name?.split(',')[0]}
             </span>
             <button
-              className="flex items-center gap-2 bg-orange-500 hover:bg-orange-600 rounded-lg px-3 py-2 font-medium transition"
+              type="button"
+              className="flex items-center gap-2 bg-red-600 hover:bg-red-700 text-white rounded-xl px-4 py-2 font-semibold transition cursor-pointer"
               onClick={signOut}
             >
-              <LogOut className="w-4 h-4" />
+              <HiArrowRightOnRectangle className="w-5 h-5" />
               Keluar
             </button>
           </div>
         </header>
 
-        {/* BODY 
-            - Default: flex-col (menurun) -> Role di atas, Modul di bawah
-            - lg: grid-cols-2 -> Laptop 2 kolom
-            - max-lg:grid-cols-1 -> Paksa iPad Pro (1366px) tetap 1 kolom
-        */}
-        <div className="flex-1 flex flex-col lg:grid lg:grid-cols-2 max-lg:grid-cols-1">
-          
-          {/* ROLE - DI ATAS (untuk mobile/tablet) */}
+        <div className="flex-1 flex flex-col lg:grid lg:grid-cols-2">
           {cur && (
-            <section className="order-1 lg:order-2 p-6 lg:p-8 bg-slate-50 border-b lg:border-b-0 lg:border-l border-slate-100">
-              <h2 className="font-bold text-lg text-blue-900 mb-4">Daftar Role</h2>
-
+            <section className="order-1 lg:order-2 p-5 sm:p-6 lg:p-8 bg-slate-50/90 border-b lg:border-b-0 lg:border-l border-slate-200/80">
+              <h2 className="font-bold text-lg text-[#1e3b82] mb-1">Daftar Role</h2>
               <p className="text-sm text-slate-500 mb-4 flex items-center gap-2">
-                <span className="inline-block w-2 h-2 rounded-full bg-orange-500" />
-                Modul: <span className="font-medium text-blue-800">{cur[1]}</span>
+                <span className="inline-block w-2.5 h-2.5 rounded-full bg-[#25489e]" />
+                Modul: <span className="font-semibold text-[#25489e]">{cur[1]}</span>
               </p>
 
               <div className="space-y-3">
-                {user!.roles
-                  .filter((r) => {
-                    // KP: tidak ada dosen_penguji
-                    if (mod === 'kp' && r === 'dosen_penguji') return false;
-                    return true;
-                  })
-                  .map((r) => (
+                {roles.map((r) => (
                   <button
                     key={r}
+                    type="button"
                     onClick={() => {
                       setRole(r);
                       nav('/app');
                     }}
-                    className="group w-full text-left bg-white rounded-xl shadow-sm border border-slate-100 p-4 hover:border-orange-400 hover:shadow-md transition-all flex items-center justify-between"
+                    className="group w-full text-left bg-white rounded-xl border border-slate-200 p-4 shadow-2xs hover:-translate-y-0.5 hover:shadow-md hover:border-[#25489e] hover:bg-blue-50/50 transition-all duration-200 flex items-center justify-between cursor-pointer"
                   >
-                    <div>
-                      <p className="font-bold text-blue-800 group-hover:text-orange-600 transition-colors">
-                        {ROLE_LABEL[r]}
-                      </p>
-                      <p className="text-xs text-slate-400 mt-0.5">
-                        {user!.nim || user!.email}
-                      </p>
+                    <div className="flex items-center gap-3">
+                      <div className="w-9 h-9 rounded-lg bg-orange-50 text-[#e07016] group-hover:bg-[#25489e] group-hover:text-white flex items-center justify-center transition-colors shrink-0">
+                        <HiUserCircle className="w-5 h-5" />
+                      </div>
+                      <div>
+                        <p className="font-bold text-[#1e3b82] group-hover:text-[#25489e] transition-colors">
+                          {ROLE_LABEL[r]}
+                        </p>
+                        <p className="text-xs text-slate-400 mt-0.5">
+                          {user?.nim || user?.email}
+                        </p>
+                      </div>
                     </div>
-                    <ChevronRight className="w-5 h-5 text-slate-300 group-hover:text-orange-500 group-hover:translate-x-0.5 transition-all" />
+                    <HiChevronRight className="w-5 h-5 text-[#e07016] group-hover:text-[#25489e] group-hover:translate-x-1 transition-all" />
                   </button>
                 ))}
               </div>
             </section>
           )}
 
-          {/* MODUL - DI BAWAH (untuk mobile/tablet) */}
-          <section className="order-2 lg:order-1 p-6 lg:p-8">
-            <h2 className="font-bold text-lg text-blue-900 mb-4">Daftar Modul</h2>
+          <section className="order-2 lg:order-1 p-5 sm:p-6 lg:p-8 bg-white">
+            <h2 className="font-bold text-lg text-[#1e3b82] mb-4">Daftar Modul</h2>
 
             <div className="grid gap-4 sm:grid-cols-2">
-              {MODS.map(([m, l, Icon]) => {
+              {MODS.map(([m, label, Icon]) => {
                 const isActive = mod === m;
                 return (
                   <button
                     key={m}
+                    type="button"
                     onClick={() => setMod(m)}
-                    className={`group rounded-2xl border-2 p-6 lg:p-5 flex flex-col items-center gap-3 transition-all duration-200 ${
+                    className={`group rounded-2xl border-2 p-6 flex flex-col items-center gap-3 transition-all duration-200 cursor-pointer hover:-translate-y-0.5 hover:shadow-md ${
                       isActive
-                        ? 'bg-gradient-to-br from-orange-50 to-blue-50 border-orange-500 shadow-lg shadow-orange-200/50 scale-[1.02]'
-                        : 'bg-white border-slate-200 hover:border-blue-400 hover:shadow-md'
+                        ? 'bg-blue-50/90 border-[#25489e] shadow-xs'
+                        : 'bg-white border-slate-200 hover:border-[#25489e] hover:bg-blue-50/40'
                     }`}
                   >
                     <div
-                      className={`rounded-2xl p-3 transition-colors ${
+                      className={`rounded-2xl p-3.5 transition-colors ${
                         isActive
-                          ? 'bg-gradient-to-br from-orange-500 to-orange-400 text-white'
-                          : 'bg-blue-50 text-blue-700 group-hover:bg-blue-100'
+                          ? 'bg-[#25489e] text-white'
+                          : 'bg-orange-50 text-[#e07016] group-hover:bg-[#25489e] group-hover:text-white'
                       }`}
                     >
                       <Icon className="w-8 h-8" />
                     </div>
                     <span
-                      className={`font-semibold text-sm ${
-                        isActive ? 'text-orange-700' : 'text-blue-900'
+                      className={`text-sm transition-colors ${
+                        isActive
+                          ? 'text-[#1e3b82] font-bold'
+                          : 'text-[#1e3b82] font-semibold group-hover:text-[#25489e]'
                       }`}
                     >
-                      {l}
+                      {label}
                     </span>
                   </button>
                 );
@@ -156,21 +174,20 @@ export function Modules() {
           </section>
         </div>
 
-        {/* Logout mobile */}
-        <div className="lg:hidden px-6 py-4 border-t border-slate-100 shrink-0">
+        <div className="lg:hidden px-5 py-4 bg-slate-50 border-t border-slate-200 shrink-0">
           <button
+            type="button"
             onClick={signOut}
-            className="flex items-center justify-center gap-2 w-full bg-orange-500 hover:bg-orange-600 text-white font-semibold text-sm py-3 rounded-lg transition"
+            className="flex items-center justify-center gap-2 w-full bg-red-600 hover:bg-red-700 text-white font-semibold text-sm py-3 rounded-xl transition cursor-pointer"
           >
-            <LogOut className="w-4 h-4" />
+            <HiArrowRightOnRectangle className="w-5 h-5" />
             Keluar
           </button>
         </div>
 
-        {/* Footer */}
-        <p className="text-center text-xs text-slate-400 py-3 bg-white shrink-0">
+        <footer className="text-center text-xs text-slate-400 py-3.5 bg-white border-t border-slate-100 shrink-0">
           © Made with love in Informatika
-        </p>
+        </footer>
       </div>
     </div>
   );

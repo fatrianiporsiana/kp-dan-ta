@@ -1,3 +1,7 @@
 export { default as ProdiDashboard } from './Dashboard';
-export { default as ProdiRekapTA } from './RekapTA';
 export { default as ProdiRekapKP } from './RekapKP';
+export { default as ProdiPenetapanDosen } from './PenetapanDosen';
+export { default as TaProdiDashboard } from './TaDashboard';
+export { default as TaProdiPlottingPembimbing } from './TaPlottingPembimbing';
+export { default as TaProdiPlottingPenguji } from './TaPlottingPenguji';
+export { default as TaProdiRekap } from './TaRekap';

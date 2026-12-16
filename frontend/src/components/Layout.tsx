@@ -1,100 +1,193 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback } from 'react';
 import { NavLink, Outlet, useNavigate, useLocation } from 'react-router-dom';
-import { Menu, X, Bell, ChevronDown, LogOut } from 'lucide-react';
+import {
+  Menu,
+  Bell,
+  ChevronDown,
+  LogOut,
+  LayoutDashboard,
+  FilePlus2,
+  BookOpen,
+  CalendarPlus,
+  CheckCircle2,
+  Users,
+  FileCheck2,
+  UserCheck,
+  CalendarClock,
+  Gavel,
+  Award,
+  BarChart3,
+  Settings,
+} from 'lucide-react';
 import { useAuth, ROLE_LABEL } from '../Auth';
 import { useDb } from '../store';
+import { Footer } from './Footer';
+import {
+  loadKpStudents,
+  loadKpDraft,
+  loadKpNotifications,
+  markKpNotificationReadById,
+  type KpNotification,
+} from '../pages/kp/mahasiswa/api';
+import {
+  loadTaNotifications,
+  markTaNotificationReadById,
+  type TaNotification,
+} from '../pages/ta/staff/api';
+import { kpPath } from '../pages/kp/mahasiswa/shared';
 
-type M = [string, string][];
+type M = [string, string, React.ElementType][];
 
-/* ═══════════════════════════════════════════════════════════
-   MENU MODUL KP
-   ═══════════════════════════════════════════════════════════ */
+const MENU_KP_S: M = [
+  ['/app', 'Dashboard', LayoutDashboard],
+  ['/app/verifikasi', 'Pendaftaran', FilePlus2],
+  ['/app/perpanjangan-kp', 'Perpanjangan', CalendarPlus],
+  ['/app/penyelesaian-kp', 'Penyelesaian', CheckCircle2],
+  ['/app/rekap-kp', 'Rekap KP', BarChart3],
+  ['/app/pengaturan-kp', 'Pengaturan KP', Settings],
+];
+
+const MENU_KP_D: M = [
+  ['/app', 'Dashboard', LayoutDashboard],
+  ['/app/bimbingan', 'Bimbingan', Users],
+  ['/app/nilai-kp', 'Nilai', Award],
+];
 
 const MENU_KP: Record<string, M> = {
-  m: [
-    ['/app', 'Dashboard Utama'],
-    ['/app/pendaftaran', 'Pendaftaran Kerja Praktek'],
-    ['/app/logbook', 'Logbook & Berita Acara'],
-    ['/app/perpanjangan', 'Perpanjangan Kerja Praktek'],
-    ['/app/penyelesaian', 'Penyelesaian Kerja Praktek'],
-  ],
-  s: [
-    ['/app', 'Dashboard Staff'],
-    ['/app/verifikasi', 'Verifikasi Pendaftaran'],
-    ['/app/penyelesaian-kp', 'Verifikasi Penyelesaian'],
-    ['/app/perpanjangan-kp', 'Konfirmasi Perpanjangan'],
-  ],
-  d: [
-    ['/app', 'Dashboard Dosen'],
-    ['/app/bimbingan', 'Mahasiswa Bimbingan'],
-  ],
+  s: MENU_KP_S,
+  d: MENU_KP_D,
 };
 
-/* ═══════════════════════════════════════════════════════════
-   MENU MODUL TA
-   ═══════════════════════════════════════════════════════════ */
-
-/** TA — Mahasiswa */
 const MENU_TA_M: M = [
-  ['/app/ta', 'Dashboard TA'],
-  ['/app/ta/pendaftaran', 'Pendaftaran TA'],
-  ['/app/ta/perpanjangan', 'Perpanjangan TA'],
-  ['/app/ta/pengajuan-sidang', 'Pengajuan Sidang'],
-  ['/app/ta/revisi', 'Revisi Pasca Sidang'],
-  ['/app/ta/penyelesaian', 'Penyelesaian TA'],
+  ['/app/ta', 'Dashboard', LayoutDashboard],
+  ['/app/ta/pendaftaran', 'Pendaftaran', FilePlus2],
+  ['/app/ta/perpanjangan', 'Perpanjangan', CalendarPlus],
+  ['/app/ta/pengajuan-sidang', 'Pengajuan Sidang', CalendarClock],
+  ['/app/ta/penyelesaian', 'Penyelesaian', FileCheck2],
+  ['/app/ta/nilai', 'Nilai', Award],
 ];
 
-/** TA — Staff / Sekprodi / Kaprodi (sebagai staff TA) */
 const MENU_TA_S: M = [
-  ['/app/ta', 'Dashboard Staff'],
-  ['/app/ta/verifikasi', 'Verifikasi Pendaftaran'],
-  ['/app/ta/dospem', 'Penetapan Dospem'],
-  ['/app/ta/verifikasi-sidang', 'Verifikasi Dokumen Sidang'],
-  ['/app/ta/jadwal-sidang', 'Plot Penguji & Jadwal'],
+  ['/app/ta', 'Dashboard', LayoutDashboard],
+  ['/app/ta/verifikasi', 'Pendaftaran', FilePlus2],
+  ['/app/ta/verifikasi-sidang', 'Sidang', FileCheck2],
+  ['/app/ta/jadwal-sidang', 'Jadwal Sidang', CalendarClock],
+  ['/app/ta/perpanjangan-ta', 'Perpanjangan', CalendarPlus],
+  ['/app/ta/penyelesaian-ta', 'Penyelesaian', CheckCircle2],
+  ['/app/ta/nilai-ta', 'Nilai', Award],
+  ['/app/ta/rekap-ta', 'Rekap', BarChart3],
+  ['/app/ta/pengaturan-ta', 'Pengaturan', Settings],
 ];
 
-/** TA — Dosen (dinamis: pembimbing / penguji / keduanya) */
-function getMenuTaDosen(isPembimbing: boolean, isPenguji: boolean): M {
-  const menu: M = [['/app/ta', 'Dashboard Dosen']];
-  if (isPembimbing) {
-    menu.push(['/app/ta/bimbingan', 'Mahasiswa Bimbingan']);
-  }
-  if (isPenguji) {
-    menu.push(['/app/ta/jadwal-menguji', 'Jadwal Menguji']);
-    menu.push(['/app/ta/bap-sidang', 'BAP Sidang & Penilaian']);
-  }
-  return menu;
-}
+const MENU_TA_D: M = [
+  ['/app/ta', 'Dashboard', LayoutDashboard],
+  ['/app/ta/bimbingan', 'Mahasiswa', Users],
+  ['/app/ta/jadwal-menguji', 'Jadwal', CalendarClock],
+  ['/app/ta/bap-sidang', 'BAP', Gavel],
+];
 
-const MENU_TA: Record<string, M> = {
-  m: MENU_TA_M,
-  s: MENU_TA_S,
-};
-
-/* ═══════════════════════════════════════════════════════════
-   MENU MODUL PRODI (Kaprodi + Sekprodi)
-   ═══════════════════════════════════════════════════════════ */
+const MENU_TA: Record<string, M> = { m: MENU_TA_M, s: MENU_TA_S, d: MENU_TA_D };
 
 const MENU_PRODI: M = [
-  ['/app/prodi', 'Dashboard Prodi'],
-  ['/app/prodi/rekap-ta', 'Rekap Tugas Akhir'],
-  ['/app/prodi/rekap-kp', 'Rekap Kerja Praktek'],
+  ['/app/prodi', 'Dashboard', LayoutDashboard],
+  ['/app/prodi/penetapan-dosen', 'Plotting Pembimbing', UserCheck],
+  ['/app/prodi/rekap-kp', 'Rekap KP', BarChart3],
 ];
 
-/* ═══════════════════════════════════════════════════════════
-   COMPONENT
-   ═══════════════════════════════════════════════════════════ */
+type ProdiTaNavEntry =
+  | { kind: 'link'; to: string; label: string; Icon: React.ElementType }
+  | {
+      kind: 'group';
+      key: string;
+      label: string;
+      Icon: React.ElementType;
+      children: Array<{ to: string; label: string; Icon: React.ElementType }>;
+    };
+
+const MENU_PRODI_TA: ProdiTaNavEntry[] = [
+  { kind: 'link', to: '/app/ta', label: 'Dashboard', Icon: LayoutDashboard },
+  {
+    kind: 'group',
+    key: 'plotting',
+    label: 'Plotting',
+    Icon: Users,
+    children: [
+      { to: '/app/ta/prodi/plotting-pembimbing', label: 'Pembimbing', Icon: UserCheck },
+      { to: '/app/ta/prodi/plotting-penguji', label: 'Penguji', Icon: Gavel },
+    ],
+  },
+  { kind: 'link', to: '/app/ta/prodi/rekap', label: 'Rekap', Icon: BarChart3 },
+];
+
+function hasRecognisiKP(nim?: string): boolean {
+  if (!nim) return false;
+  const students = loadKpStudents();
+  const me = students.find((s) => s.nim === nim);
+  const regFields = me?.regData
+    ? [
+        me.regData.jalurKp,
+        me.regData.jenisKp,
+        me.regData.jalur,
+        me.regData.tipe,
+        me.regData.program,
+      ]
+    : [];
+  const draft = !me || me.regStatus === 'NONE' ? loadKpDraft() : {};
+  const draftMatchesUser = !draft.nim || draft.nim === nim;
+  const draftFields = draftMatchesUser
+    ? [draft.jalurKp, draft.jenisKp, draft.jalur, draft.tipe, draft.program]
+    : [];
+  const combined = [...regFields, ...draftFields].filter(Boolean).join(' ').toLowerCase();
+  return combined.includes('rekognisi') || combined.includes('pengakuan');
+}
 
 export default function Layout() {
   const { user, mod, role, signOut } = useAuth();
   const nav = useNavigate();
   const location = useLocation();
   const [db, upd] = useDb();
-  const [open, setOpen] = useState(false);
+
+  const [open, setOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined' ? window.innerWidth >= 768 : true,
+  );
   const [dd, setDd] = useState<'' | 'n' | 'u'>('');
+  const [plottingOpen, setPlottingOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined'
+      ? window.location.pathname.startsWith('/app/ta/prodi/plotting')
+      : true,
+  );
+  const [kpNotifs, setKpNotifs] = useState<Array<KpNotification | TaNotification>>([]);
   const menuRef = useRef<HTMLDivElement>(null);
 
-  /* Tutup dropdown saat klik di luar atau tekan Esc */
+  const isTaActive = mod === 'ta' || location.pathname.startsWith('/app/ta');
+  const isProdiRoute = location.pathname.startsWith('/app/prodi');
+  const notifPagePath = isTaActive
+    ? '/app/ta/notifikasi'
+    : isProdiRoute
+    ? '/app/prodi/notifikasi'
+    : '/app/notifikasi';
+
+  const syncNotifs = useCallback(() => {
+    if (!user || !role) {
+      setKpNotifs([]);
+      return;
+    }
+    const all = isTaActive ? loadTaNotifications() : loadKpNotifications();
+    if (role === 'mahasiswa') {
+      setKpNotifs(all.filter((n) => n.target === 'mahasiswa' && (!n.nim || n.nim === user.nim)));
+    } else if (role === 'kaprodi' || role === 'sekprodi') {
+      setKpNotifs(all.filter((n) => n.target === 'prodi'));
+    } else if (role.startsWith('dosen')) {
+      setKpNotifs(all.filter((n) => n.target === 'dosen'));
+    } else {
+      setKpNotifs(all.filter((n) => n.target === 'staff'));
+    }
+  }, [user, role, isTaActive]);
+
+  useEffect(() => {
+    syncNotifs();
+  }, [syncNotifs, location.pathname, dd]);
+
   useEffect(() => {
     if (!dd) return;
     const onDown = (e: MouseEvent | TouchEvent) => {
@@ -113,213 +206,493 @@ export default function Layout() {
     };
   }, [dd]);
 
-  /* Tutup sidebar setiap pindah halaman */
   useEffect(() => {
-    setOpen(false);
+    if (typeof window !== 'undefined' && window.innerWidth < 768) setOpen(false);
+    if (location.pathname.startsWith('/app/ta/prodi/plotting')) {
+      setPlottingOpen(true);
+    }
   }, [location.pathname]);
 
   if (!user || !role) return null;
 
   const k = role === 'mahasiswa' ? 'm' : role.startsWith('dosen') ? 'd' : 's';
+  const showLogbook = role === 'mahasiswa' && !isTaActive && hasRecognisiKP(user.nim);
 
-  /* ═══ Tentukan menu ═══ */
-  let menu: M;
-  if (role === 'kaprodi' || role === 'sekprodi') {
-    menu = MENU_PRODI;
-  } else if (mod === 'ta' && k === 'd') {
-    const roles = user.roles ?? [role];
-    const isPembimbing = roles.includes('dosen_pembimbing');
-    const isPenguji = roles.includes('dosen_penguji');
-    menu = getMenuTaDosen(isPembimbing, isPenguji);
-  } else if (mod === 'ta') {
-    menu = MENU_TA[k];
-  } else {
-    menu = MENU_KP[k];
-  }
+  const menuKpMahasiswa: M = [
+    [kpPath(''), 'Dashboard', LayoutDashboard],
+    [kpPath('pendaftaran'), 'Pendaftaran', FilePlus2],
+    [kpPath('logbook'), 'Logbook & BA', BookOpen],
+    [kpPath('perpanjangan'), 'Perpanjangan', CalendarPlus],
+    [kpPath('penyelesaian'), 'Penyelesaian', CheckCircle2],
+    [kpPath('nilai'), 'Nilai', Award],
+  ];
 
-  /* ═══ Tentukan judul header ═══ */
+  const baseMenu: M =
+    role === 'kaprodi' || role === 'sekprodi'
+      ? MENU_PRODI
+      : role === 'mahasiswa' && mod === 'kp'
+      ? menuKpMahasiswa
+      : mod === 'ta'
+      ? MENU_TA[k]
+      : MENU_KP[k] || MENU_KP_S;
+
+  const menu: M =
+    role === 'mahasiswa' && mod === 'kp' && !showLogbook
+      ? baseMenu.filter(([to]) => !to.endsWith('/logbook'))
+      : baseMenu;
+
+  const isProdiTaMenu = (role === 'kaprodi' || role === 'sekprodi') && isTaActive;
+
   const title =
     role === 'kaprodi' || role === 'sekprodi'
-      ? 'Prodi Informatika'
+      ? isTaActive
+        ? 'Tugas Akhir'
+        : 'Prodi Informatika'
       : mod === 'kp'
       ? 'Kerja Praktek'
       : 'Tugas Akhir';
 
-  /* ═══ Notifikasi ═══ */
-  const notifs = role === 'mahasiswa' ? db.notifs : [];
-  const unread = notifs.filter((n) => !n.read).length;
+  const dbNotifs = !isTaActive && Array.isArray(db?.notifs) ? db.notifs : [];
+  const mergedNotifs = [
+    ...kpNotifs.map((n) => ({
+      id: n.id,
+      source: 'module' as const,
+      title: n.title,
+      text: n.body,
+      to: n.to,
+      nim: n.nim,
+      read: n.read,
+    })),
+    ...dbNotifs.map((n) => ({
+      id: String(n.id),
+      source: 'db' as const,
+      title: 'Notifikasi',
+      text: n.text,
+      to: undefined as string | undefined,
+      nim: undefined as string | undefined,
+      read: n.read,
+    })),
+  ];
+
+  const unread = mergedNotifs.filter((n) => !n.read).length;
 
   const bell = () => {
     setDd(dd === 'n' ? '' : 'n');
-    if (unread) upd((d) => ({ ...d, notifs: d.notifs.map((n) => ({ ...n, read: true })) }));
   };
+
+  const handleClickNotif = (n: (typeof mergedNotifs)[number]) => {
+    if (!n.read) {
+      if (n.source === 'module') {
+        if (isTaActive) markTaNotificationReadById(n.id);
+        else markKpNotificationReadById(n.id);
+      } else {
+        upd((prev) => ({
+          ...prev,
+          notifs: (prev.notifs || []).map((item) =>
+            String(item.id) === n.id ? { ...item, read: true } : item,
+          ),
+        }));
+      }
+      syncNotifs();
+    }
+    go(resolveNotifTarget(`${n.title} ${n.text}`, n.to, n.nim));
+  };
+
   const go = (p: string) => {
     setDd('');
     nav(p);
   };
 
-  return (
-    <div className="min-h-screen flex flex-col">
-      {/* Overlay mobile */}
-      {open && <div className="fixed inset-0 bg-black/40 z-30" onClick={() => setOpen(false)} />}
+  const resolveNotifTarget = (combinedText: string, explicitTo?: string, nim?: string) => {
+    if (isTaActive) {
+      if (role === 'kaprodi' || role === 'sekprodi') {
+        const lowerTa = combinedText.toLowerCase();
+        if (lowerTa.includes('penguji') || lowerTa.includes('sidang')) {
+          return '/app/ta/prodi/plotting-penguji';
+        }
+        if (lowerTa.includes('pembimbing') || lowerTa.includes('pendaftaran')) {
+          return '/app/ta/prodi/plotting-pembimbing';
+        }
+      }
+      return notifPagePath;
+    }
 
-      {/* ═══ SIDEBAR ═══ */}
+    const extractedNim = nim || combinedText.match(/\((\d{5,})\)/)?.[1];
+    const lower = combinedText.toLowerCase();
+    const isProdi = role === 'kaprodi' || role === 'sekprodi';
+    const isDosen = role.startsWith('dosen');
+
+    if (explicitTo) {
+      if (isProdi) {
+        if (explicitTo.startsWith('/app/prodi')) return explicitTo;
+        if (lower.includes('pembimbing') || lower.includes('daftar')) {
+          return '/app/prodi/penetapan-dosen';
+        }
+        return '/app/prodi/rekap-kp';
+      }
+      if (isDosen) {
+        if (explicitTo === '/app/logbook') return '/app/bimbingan';
+        if (explicitTo === '/app/nilai') return '/app/nilai-kp';
+        return explicitTo;
+      }
+      if (role !== 'mahasiswa') {
+        if (explicitTo === '/app/logbook' || explicitTo === '/app/nilai') {
+          return '/app/rekap-kp';
+        }
+        if (
+          (explicitTo.startsWith('/app/verifikasi') ||
+            explicitTo.startsWith('/app/perpanjangan-kp') ||
+            explicitTo.startsWith('/app/penyelesaian-kp')) &&
+          extractedNim &&
+          !explicitTo.includes('nim=')
+        ) {
+          const sep = explicitTo.includes('?') ? '&' : '?';
+          return `${explicitTo}${sep}nim=${encodeURIComponent(extractedNim)}`;
+        }
+      }
+      return explicitTo;
+    }
+
+    if (lower.includes('perpanjangan')) {
+      if (role === 'mahasiswa') return kpPath('perpanjangan');
+      if (isProdi) return '/app/prodi/rekap-kp';
+      if (isDosen) return '/app/bimbingan';
+      return extractedNim
+        ? `/app/perpanjangan-kp?nim=${encodeURIComponent(extractedNim)}`
+        : '/app/perpanjangan-kp';
+    }
+    if (lower.includes('penyelesaian') || lower.includes('selesai')) {
+      if (role === 'mahasiswa') return kpPath('penyelesaian');
+      if (isProdi) return '/app/prodi/rekap-kp';
+      if (isDosen) return '/app/bimbingan';
+      return extractedNim
+        ? `/app/penyelesaian-kp?nim=${encodeURIComponent(extractedNim)}`
+        : '/app/penyelesaian-kp';
+    }
+    if (lower.includes('pendaftaran') || lower.includes('daftar')) {
+      if (role === 'mahasiswa') return kpPath('pendaftaran');
+      if (isProdi) return '/app/prodi/penetapan-dosen';
+      if (isDosen) return '/app/bimbingan';
+      return extractedNim
+        ? `/app/verifikasi?nim=${encodeURIComponent(extractedNim)}`
+        : '/app/verifikasi';
+    }
+    if (lower.includes('logbook')) {
+      if (role === 'mahasiswa') return showLogbook ? kpPath('logbook') : '/app';
+      if (isDosen) return '/app/bimbingan';
+      if (isProdi) return '/app/prodi/rekap-kp';
+      return '/app/rekap-kp';
+    }
+    if (lower.includes('nilai')) {
+      if (role === 'mahasiswa') return kpPath('nilai');
+      if (isDosen) return '/app/nilai-kp';
+      if (isProdi) return '/app/prodi/rekap-kp';
+      return '/app/rekap-kp';
+    }
+    return notifPagePath;
+  };
+
+  return (
+    <div className="min-h-screen flex bg-slate-50">
+      {open && (
+        <div className="fixed inset-0 bg-black/40 z-30 md:hidden" onClick={() => setOpen(false)} />
+      )}
+
       <aside
-        className={`fixed inset-y-0 left-0 z-40 w-72 max-w-[85vw] bg-primary-700 text-white flex flex-col shadow-2xl transition-transform duration-200 ${
-          open ? 'translate-x-0' : '-translate-x-full'
+        className={`fixed md:sticky md:top-0 inset-y-0 left-0 z-40 h-screen bg-[#25489e] text-white flex flex-col shrink-0 transition-all duration-200 overflow-hidden ${
+          open
+            ? 'w-72 max-w-[85vw] translate-x-0 shadow-2xl md:shadow-none'
+            : 'w-0 -translate-x-full md:w-0 md:translate-x-0'
         }`}
       >
-        {/* Logo */}
-        <div className="p-5 flex items-center justify-between border-b border-white/10">
-          <div className="flex gap-2 w-fit bg-white rounded-xl px-3 py-2 shadow-md">
-            <img src="/images/logowidit.jpg" alt="Widyatama" className="h-9 object-contain" />
-            <img src="/images/logoif.jpg" alt="IF" className="h-9 object-contain" />
-          </div>
-          <button
-            className="rounded-lg p-1.5 text-white/80 hover:bg-white/10 hover:text-white transition"
-            aria-label="Tutup"
-            onClick={() => setOpen(false)}
-          >
-            <X className="w-6 h-6" />
-          </button>
-        </div>
+        <div className="w-72 max-w-[85vw] h-full flex flex-col">
+          <div className="h-16 px-4 flex items-center justify-between border-b border-white/15 shrink-0">
+            <div className="flex items-center gap-2 w-fit bg-white rounded-lg px-2.5 py-1 shadow-xs">
+              <img src="/images/logowidit.jpg" alt="Widyatama" className="h-7 object-contain" />
+              <div className="w-px h-5 bg-slate-200" />
+              <img src="/images/logoif.jpg" alt="IF" className="h-7 object-contain" />
+            </div>
 
-        {/* Menu */}
-        <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-          {menu.map(([to, l]) => {
-            const isActive = location.pathname === to;
-            return (
-              <NavLink
-                key={to}
-                to={to}
-                onClick={() => setOpen(false)}
-                className={`flex items-center rounded-lg px-3 py-2.5 text-sm transition ${
-                  isActive
-                    ? 'bg-accent-500 text-white font-semibold shadow-sm'
-                    : 'text-blue-100 hover:bg-white/10 hover:text-white'
-                }`}
-              >
-                {l}
-              </NavLink>
-            );
-          })}
-        </nav>
+            <button
+              type="button"
+              className="rounded-lg p-1.5 text-white/90 hover:bg-white/10 hover:text-white transition cursor-pointer"
+              aria-label="Sembunyikan menu"
+              onClick={() => setOpen(false)}
+            >
+              <Menu className="w-6 h-6" />
+            </button>
+          </div>
+
+          <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
+            {isProdiTaMenu
+              ? MENU_PRODI_TA.map((entry) => {
+                  if (entry.kind === 'link') {
+                    const Icon = entry.Icon;
+                    return (
+                      <NavLink
+                        key={entry.to}
+                        to={entry.to}
+                        end={entry.to === '/app/ta'}
+                        className={({ isActive }) =>
+                          `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors ${
+                            isActive
+                              ? 'bg-[#e07016] text-white font-semibold'
+                              : 'text-blue-100 hover:bg-white/10 hover:text-white'
+                          }`
+                        }
+                      >
+                        <Icon className="w-4 h-4 shrink-0" />
+                        <span className="truncate">{entry.label}</span>
+                      </NavLink>
+                    );
+                  }
+
+                  const GroupIcon = entry.Icon;
+                  const groupActive = location.pathname.startsWith('/app/ta/prodi/plotting');
+                  return (
+                    <div key={entry.key} className="space-y-1">
+                      <button
+                        type="button"
+                        onClick={() => setPlottingOpen((prev) => !prev)}
+                        aria-expanded={plottingOpen}
+                        className={`w-full flex items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-sm transition-colors cursor-pointer ${
+                          groupActive
+                            ? 'bg-white/15 text-white font-semibold'
+                            : 'text-blue-100 hover:bg-white/10 hover:text-white'
+                        }`}
+                      >
+                        <span className="flex items-center gap-3 min-w-0">
+                          <GroupIcon className="w-4 h-4 shrink-0" />
+                          <span className="truncate">{entry.label}</span>
+                        </span>
+                        <ChevronDown
+                          className={`w-4 h-4 shrink-0 transition-transform ${
+                            plottingOpen ? 'rotate-180' : ''
+                          }`}
+                        />
+                      </button>
+
+                      {plottingOpen && (
+                        <div className="ml-4 pl-2.5 border-l border-white/20 space-y-1">
+                          {entry.children.map((sub) => {
+                            const SubIcon = sub.Icon;
+                            return (
+                              <NavLink
+                                key={sub.to}
+                                to={sub.to}
+                                className={({ isActive }) =>
+                                  `flex items-center gap-2.5 rounded-lg px-3 py-2 text-xs sm:text-sm transition-colors ${
+                                    isActive
+                                      ? 'bg-[#e07016] text-white font-semibold'
+                                      : 'text-blue-100 hover:bg-white/10 hover:text-white'
+                                  }`
+                                }
+                              >
+                                <SubIcon className="w-3.5 h-3.5 shrink-0" />
+                                <span className="truncate">{sub.label}</span>
+                              </NavLink>
+                            );
+                          })}
+                        </div>
+                      )}
+                    </div>
+                  );
+                })
+              : menu.map(([to, label, Icon]) => (
+                  <NavLink
+                    key={to}
+                    to={to}
+                    end={
+                      to === '/app' ||
+                      to === '/app/ta' ||
+                      to === '/app/prodi' ||
+                      to.endsWith('/kp/mahasiswa')
+                    }
+                    className={({ isActive }) =>
+                      `flex items-center gap-3 rounded-lg px-3 py-2.5 text-sm transition-colors ${
+                        isActive
+                          ? 'bg-[#e07016] text-white font-semibold'
+                          : 'text-blue-100 hover:bg-white/10 hover:text-white'
+                      }`
+                    }
+                  >
+                    <Icon className="w-4 h-4 shrink-0" />
+                    <span className="truncate">{label}</span>
+                  </NavLink>
+                ))}
+          </nav>
+        </div>
       </aside>
 
-      {/* ═══ MAIN CONTENT ═══ */}
       <div className="flex-1 min-w-0 flex flex-col">
-        {/* Header */}
-        <header className="sticky top-0 z-20 bg-primary-700 text-white min-h-16 px-3 sm:px-6 py-2 flex items-center gap-2 sm:gap-3">
-          <button
-            className="shrink-0 rounded-lg p-1.5 sm:p-2 hover:bg-white/10 transition"
-            aria-label="Menu"
-            onClick={() => setOpen(true)}
-          >
-            <Menu className="w-6 h-6" />
-          </button>
+        <header className="sticky top-0 z-20 bg-white text-slate-800 h-16 px-3 sm:px-6 flex items-center gap-2 sm:gap-3 border-b border-slate-200/90 shadow-2xs">
+          {!open && (
+            <button
+              type="button"
+              className="shrink-0 rounded-lg p-1.5 sm:p-2 text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+              aria-label="Tampilkan menu"
+              onClick={() => setOpen(true)}
+            >
+              <Menu className="w-6 h-6" />
+            </button>
+          )}
 
           <div className="flex-1 min-w-0">
-            <h1 className="font-bold text-sm sm:text-base leading-tight">{title}</h1>
-            <p className="text-[10px] sm:text-xs text-blue-200 leading-tight">
+            <h1 className="font-bold text-sm sm:text-base text-[#1e3b82] leading-tight truncate">
+              {title}
+            </h1>
+            <p className="text-[10px] sm:text-xs text-slate-500 leading-tight truncate">
               Teknik Informatika Universitas Widyatama
             </p>
           </div>
 
           <div ref={menuRef} className="flex items-center gap-2 sm:gap-3 shrink-0">
-            {/* Notifikasi */}
+            {dd && (
+              <div
+                className="fixed inset-0 bg-slate-900/20 backdrop-blur-[2px] z-10"
+                onClick={() => setDd('')}
+              />
+            )}
+
             <div className="relative">
               <button
+                type="button"
                 onClick={bell}
-                aria-label="Notifikasi"
-                className="relative rounded-full p-2 hover:bg-white/10 transition"
+                aria-label={`Notifikasi${unread > 0 ? ` (${unread} belum dibaca)` : ''}`}
+                className="relative z-30 h-9 w-9 rounded-full bg-orange-50 text-[#e07016] hover:bg-orange-100 grid place-items-center transition cursor-pointer"
               >
-                <Bell className="w-5 h-5" />
+                <Bell className="w-4 h-4" />
                 {unread > 0 && (
-                  <span className="absolute top-1 right-1.5 h-2.5 w-2.5 bg-red-500 rounded-full" />
+                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center shadow-xs">
+                    {unread > 99 ? '99+' : unread}
+                  </span>
                 )}
               </button>
+
               {dd === 'n' && (
-                <div className="absolute right-0 mt-3 w-72 max-w-[85vw] bg-white text-slate-800 rounded-xl shadow-lg overflow-hidden">
-                  <div className="max-h-72 overflow-y-auto p-2">
-                    {notifs.length ? (
-                      notifs.slice(0, 5).map((n) => (
-                        <p key={n.id} className="text-sm p-2 border-b last:border-0">
-                          {n.text}
-                        </p>
-                      ))
-                    ) : (
-                      <p className="text-sm p-2 text-slate-500">Belum ada notifikasi.</p>
-                    )}
+                <div className="relative z-30">
+                  <div className="absolute right-0 mt-3 w-80 max-w-[85vw] bg-white text-slate-800 rounded-xl shadow-xl border border-slate-200 ring-4 ring-slate-900/5 overflow-hidden">
+                    <div className="flex items-center justify-between px-3 py-2 border-b border-slate-100 bg-slate-50/80 text-xs">
+                      <span className="font-bold text-[#1d399c]">Notifikasi</span>
+                      <span className="font-semibold text-[#e07016]">
+                        {unread} belum dibaca
+                      </span>
+                    </div>
+                    <div className="max-h-80 overflow-y-auto p-2.5 space-y-2">
+                      {mergedNotifs.length ? (
+                        mergedNotifs.slice(0, 5).map((n) => (
+                          <button
+                            key={n.id}
+                            type="button"
+                            onClick={() => handleClickNotif(n)}
+                            className={`w-full text-left rounded-lg border p-2.5 transition cursor-pointer ${
+                              n.read
+                                ? 'border-slate-200 bg-slate-50/50 text-slate-500 hover:bg-slate-100'
+                                : 'border-orange-300 bg-orange-50/70 hover:bg-blue-50 hover:border-blue-400 shadow-2xs'
+                            }`}
+                          >
+                            <div className="flex items-center justify-between gap-2">
+                              <p
+                                className={`text-xs font-bold ${
+                                  n.read ? 'text-slate-600' : 'text-[#1d399c]'
+                                }`}
+                              >
+                                {n.title}
+                              </p>
+                              {!n.read && (
+                                <span className="rounded-full bg-[#e07016] px-1.5 py-0.5 text-[10px] font-bold text-white shrink-0">
+                                  Baru
+                                </span>
+                              )}
+                            </div>
+                            <p
+                              className={`text-xs mt-0.5 leading-relaxed ${
+                                n.read ? 'text-slate-500' : 'text-slate-800 font-medium'
+                              }`}
+                            >
+                              {n.text}
+                            </p>
+                          </button>
+                        ))
+                      ) : (
+                        <p className="text-sm p-3 text-slate-500">Belum ada notifikasi.</p>
+                      )}
+                    </div>
+                    <button
+                      type="button"
+                      onClick={() => go(notifPagePath)}
+                      className="w-full border-t border-slate-200 bg-slate-50 py-2.5 text-center text-sm font-semibold text-[#25489e] hover:bg-blue-50 transition cursor-pointer"
+                    >
+                      Lihat semua notifikasi
+                    </button>
                   </div>
-                  <button
-                    onClick={() => go('/app/notifikasi')}
-                    className="w-full border-t border-slate-100 bg-slate-50 py-2.5 text-center text-sm font-semibold text-primary-700 hover:bg-primary-50 transition"
-                  >
-                    Lihat semua notifikasi
-                  </button>
                 </div>
               )}
             </div>
 
-            {/* Profil */}
             <div className="relative">
               <button
+                type="button"
                 onClick={() => setDd(dd === 'u' ? '' : 'u')}
                 aria-label="Profil"
-                className="flex items-center gap-2 rounded-full bg-white/10 hover:bg-white/20 ring-1 ring-white/30 pl-1 pr-2 py-1 cursor-pointer transition"
+                className="relative z-30 flex items-center gap-2 rounded-full bg-slate-100 hover:bg-slate-200/80 border border-slate-200 pl-1 pr-2.5 py-1 cursor-pointer transition"
               >
-                <span className="h-8 w-8 rounded-full bg-accent-500 font-bold grid place-items-center">
-                  {user.name[0]}
+                <span className="h-8 w-8 rounded-full bg-[#25489e] text-white font-bold text-xs grid place-items-center">
+                  {user.name?.[0] || 'U'}
                 </span>
-                <span className="hidden sm:inline text-sm font-medium max-w-[8rem] truncate">
+                <span className="hidden sm:inline text-sm font-semibold text-slate-800 max-w-32 truncate">
                   {user.name.split(',')[0]}
                 </span>
                 <ChevronDown
-                  className={`w-4 h-4 transition-transform ${dd === 'u' ? 'rotate-180' : ''}`}
+                  className={`w-4 h-4 text-slate-500 transition-transform ${
+                    dd === 'u' ? 'rotate-180' : ''
+                  }`}
                 />
               </button>
+
               {dd === 'u' && (
-                <div className="absolute right-0 mt-3 w-60 bg-white text-slate-800 rounded-xl shadow-lg py-2 text-sm">
-                  <div className="px-4 pb-2 border-b">
-                    <p className="font-semibold">{user.name}</p>
-                    <p className="text-xs text-slate-500">{ROLE_LABEL[role]}</p>
+                <div className="relative z-30">
+                  <div className="absolute right-0 mt-3 w-60 max-w-[85vw] bg-white text-slate-800 rounded-xl shadow-xl border border-slate-200 ring-4 ring-slate-900/5 py-2 text-sm overflow-hidden">
+                      <div className="px-4 pb-2 border-b border-slate-100">
+                        <p className="font-semibold text-slate-900">{user.name}</p>
+                        <p className="text-xs text-slate-500">{ROLE_LABEL[role]}</p>
+                      </div>
+                      {user.roles.length > 1 && (
+                        <button
+                          type="button"
+                          className="w-full text-left px-4 py-2 hover:bg-slate-100 transition cursor-pointer"
+                          onClick={() => go('/modules')}
+                        >
+                          Ganti Role
+                        </button>
+                      )}
+                      <button
+                        type="button"
+                        className="w-full text-left px-4 py-2 hover:bg-slate-100 transition cursor-pointer"
+                        onClick={() => go('/modules')}
+                      >
+                        Ganti Modul
+                      </button>
+                      <button
+                        type="button"
+                        className="w-full flex items-center gap-2 text-left px-4 py-2 text-red-600 hover:bg-red-50 transition cursor-pointer"
+                        onClick={signOut}
+                      >
+                        <LogOut className="w-4 h-4" />
+                        Keluar
+                      </button>
+                    </div>
                   </div>
-                  {user.roles.length > 1 && (
-                    <button
-                      className="w-full text-left px-4 py-2 hover:bg-slate-100"
-                      onClick={() => go('/modules')}
-                    >
-                      Ganti Role
-                    </button>
-                  )}
-                  <button
-                    className="w-full text-left px-4 py-2 hover:bg-slate-100"
-                    onClick={() => go('/modules')}
-                  >
-                    Ganti Modul
-                  </button>
-                  <button
-                    className="w-full flex items-center gap-2 text-left px-4 py-2 text-red-600 hover:bg-slate-100"
-                    onClick={signOut}
-                  >
-                    <LogOut className="w-4 h-4" />
-                    Keluar
-                  </button>
-                </div>
               )}
             </div>
           </div>
         </header>
 
-        {/* Main */}
-        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-5xl w-full mx-auto">
+        <main className="flex-1 p-4 sm:p-6 lg:p-8 max-w-6xl w-full mx-auto">
           <Outlet />
         </main>
 
-        {/* Footer */}
-        <footer className="bg-primary-700 text-white text-center text-xs py-3">
-          © Made with love in Informatika
-        </footer>
+        <Footer highlightBrand />
       </div>
     </div>
   );
