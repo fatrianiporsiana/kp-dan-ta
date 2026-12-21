@@ -21,13 +21,13 @@ class User extends Authenticatable
         'nomor_induk',
         'email',
         'password',
-        'role',
         'is_active',
     ];
 
     protected $hidden = [
         'password',
         'remember_token',
+        'google_id',
     ];
 
     protected function casts(): array
@@ -100,5 +100,13 @@ class User extends Authenticatable
         $role = Role::where('name', $roleName)->firstOrFail();
 
         $this->roles()->detach($role->id);
+    }
+
+    public function roleNames(): array
+    {
+        return $this->roles()
+            ->pluck('name')
+            ->values()
+            ->all();
     }
 }

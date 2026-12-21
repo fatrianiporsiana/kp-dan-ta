@@ -35,4 +35,15 @@ return [
         ],
     ],
 
+    // Login dengan Google (gratis). Lihat docs/GOOGLE_LOGIN.md.
+    'google' => [
+        'client_id' => env('GOOGLE_CLIENT_ID'),
+
+        // Daftar domain email yang boleh login, dipisah koma. Kosong = semua domain.
+        'allowed_domains' => array_values(array_filter(array_map(
+            fn ($domain) => strtolower(trim($domain)),
+            explode(',', (string) env('GOOGLE_ALLOWED_DOMAINS', ''))
+        ))),
+    ],
+
 ];

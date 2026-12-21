@@ -18,7 +18,6 @@ class AuthController extends Controller
             'nomor_induk' => ['required', 'string', 'max:50', 'unique:users,nomor_induk'],
             'email' => ['required', 'email', 'max:255', 'unique:users,email'],
             'password' => ['required', 'string', 'min:8'],
-            'role' => ['nullable', 'in:mahasiswa,dosen,admin'],
         ]);
 
         $user = User::create([
@@ -26,7 +25,6 @@ class AuthController extends Controller
             'nomor_induk' => $validated['nomor_induk'],
             'email' => $validated['email'],
             'password' => $validated['password'],
-            'role' => $validated['role'],
             'is_active' => true,
         ]);
 
@@ -36,7 +34,7 @@ class AuthController extends Controller
             'success' => true,
             'message' => 'Registrasi berhasil.',
             'data' => [
-                'user' => $user,
+                'user' => $this->userData($user),
                 'token' => $token,
                 'token_type' => 'Bearer',
             ],
@@ -75,7 +73,7 @@ class AuthController extends Controller
             'success' => true,
             'message' => 'Login berhasil.',
             'data' => [
-                'user' => $user,
+                'user' => $this->userData($user),
                 'token' => $token,
                 'token_type' => 'Bearer',
             ],
@@ -88,7 +86,7 @@ class AuthController extends Controller
             'success' => true,
             'message' => 'Data user berhasil diambil.',
             'data' => [
-                'user' => $request->user(),
+                'user' => $this->userData($request->user()),
             ],
         ]);
     }
@@ -101,6 +99,18 @@ class AuthController extends Controller
             'success' => true,
             'message' => 'Logout berhasil.',
         ]);
+    }
+
+    private function userData(User $user): array
+    {
+        return [
+            'id' => $user->id,
+            'name' => $user->name,
+            'nomor_induk' => $user->nomor_induk,
+            'email' => $user->email,
+            'is_active' => $user->is_active,
+            'roles' => $user->roleNames(),
+        ];
     }
 
     
