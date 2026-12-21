@@ -393,7 +393,6 @@ export const prodiApi = {
       name: student.name,
       title: student.title,
       track: student.track,
-      regular: student.regular,
       supervisor: student.mainSupervisor ?? { id: '-', name: '-', nidn: '-' },
       coSupervisor: student.coSupervisor,
       examiners: opts.examiners,
@@ -411,6 +410,7 @@ export const prodiApi = {
       : opts.signerName;
     return openSuratPermohonanPreviewPdf(examinee, {
       nomorSurat: opts.nomorSurat?.trim() || (opts.isDraft ? 'DRAF / Belum Diterbitkan' : ''),
+      digitalSigned: !opts.isDraft,
       issuedAt: opts.schedule.date || new Date().toISOString().slice(0, 10),
       prodiSignerName: signer,
     });

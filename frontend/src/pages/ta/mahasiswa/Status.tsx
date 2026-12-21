@@ -210,7 +210,7 @@ export default function Status() {
       </DsSectionCard>
 
       <TaFormPreviewModal doc={previewDoc} onClose={() => setPreviewDoc(null)} />
-      <TaKartuBimbinganPreviewModal doc={previewKartu} onClose={() => setPreviewKartu(null)} />
+      <TaKartuBimbinganPreviewModal data={previewKartu} onClose={() => setPreviewKartu(null)} />
       <ActionPopup popup={popup} onClose={closePopup} />
     </div>
   );
