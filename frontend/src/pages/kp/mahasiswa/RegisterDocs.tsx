@@ -1,8 +1,9 @@
 import { useState } from 'react';
 import { FileCheck2 } from 'lucide-react';
+import { useAuth } from '../../../Auth';
 import { Card, Badge } from '../../../components/ui';
 import { ActionPopup, useActionPopup } from '../../../components/ActionPopup';
-import { type KPFormDocument } from './api';
+import { kpApi, type KPFormDocument } from './api';
 import {
   type Form,
   type PreviewTarget,
@@ -22,6 +23,7 @@ export const DOC_FIELDS: [string, string][] = [
 export function StatusCard({
   st,
   regData,
+  regFormDoc,
   company,
   nim,
   name,
@@ -35,12 +37,16 @@ export function StatusCard({
   nim?: string;
   name?: string;
 }) {
+  const { user } = useAuth();
   const isApproved = st === 'APPROVED' || st === 'COMPLETED';
   const [preview, setPreview] = useState<PreviewTarget | null>(null);
   const { popup, showError, closePopup } = useActionPopup();
 
+  const resolvedName = user?.name || name || regFormDoc?.nama || '-';
+  const resolvedNim = user?.nim || nim || regFormDoc?.nim || '-';
+
   const infoRows: [string, string][] = [
-    ['Nama / NPM', `${name || '-'} (${nim || '-'})`],
+    ['Nama / NPM', `${resolvedName} (${resolvedNim})`],
     ['Jalur KP', regData.jalurKp || 'Magang'],
     ['Semester / IPK', `${regData.semester || '-'} / ${regData.ipk || '-'}`],
     ['Email', regData.email || '-'],
@@ -54,6 +60,17 @@ export function StatusCard({
   ];
 
   const handleView = async (key: string, label: string, fileName: string) => {
+    const docId = regData[`${key}DocId`];
+    if (docId) {
+      try {
+        const url = await kpApi.fetchDocumentBlobUrl(docId);
+        setPreview({ label, fileName, url });
+        return;
+      } catch {
+        showError('Pratinjau Gagal', `Berkas "${label}" tidak dapat dimuat dari server.`);
+        return;
+      }
+    }
     const target = await resolveFilePreview(key, label, fileName, regData);
     if (!target) {
       showError('Pratinjau Gagal', `Berkas "${label}" tidak dapat dimuat.`);

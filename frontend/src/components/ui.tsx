@@ -269,7 +269,9 @@ const BC: Record<Status, [string, string]> = {
 };
 
 export const Badge = ({ s }: { s: Status }) => (
-  <span className={`px-2 py-1 rounded-full text-xs font-semibold ${BC[s][1]}`}>{BC[s][0]}</span>
+  <span className={`inline-block whitespace-nowrap px-2.5 py-1 rounded-full text-xs font-semibold ${BC[s][1]}`}>
+    {BC[s][0]}
+  </span>
 );
 
 /* ═══════════ Alert ═══════════ */

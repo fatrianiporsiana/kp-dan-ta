@@ -33,7 +33,7 @@ export default function RekapKP() {
   return (
     <Page>
       <PageHeader
-        title="Rekap Kerja Praktek"
+        title="Rekap"
         subtitle="Daftar seluruh mahasiswa KP beserta instansi, dosen pembimbing, dan status penyelesaian."
       />
 

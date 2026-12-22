@@ -1,5 +1,5 @@
 import React from 'react';
-import { Check } from 'lucide-react';
+import { AlertCircle, Check } from 'lucide-react';
 
 export function DsSectionCard({
   children,
@@ -32,7 +32,7 @@ export function DsGreetingBanner({
 }) {
   return (
     <section
-      className={`rounded-2xl bg-[#25489e] p-5 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${className}`}
+      className={`rounded-2xl bg-[#0038BC] p-5 text-white flex flex-col sm:flex-row sm:items-center justify-between gap-4 ${className}`}
     >
       <div className="space-y-1">
         {eyebrow && (
@@ -66,7 +66,7 @@ export function DsPrimaryButton({
       type={type}
       onClick={onClick}
       disabled={disabled || loading}
-      className={`inline-flex items-center justify-center gap-2 rounded-xl bg-[#1d399c] hover:bg-[#162c7a] disabled:opacity-50 disabled:cursor-not-allowed px-5 py-2.5 text-xs sm:text-sm font-bold text-white transition cursor-pointer ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-xl bg-[#0038BC] hover:bg-[#002a8f] disabled:opacity-50 disabled:cursor-not-allowed px-5 py-2.5 text-xs sm:text-sm font-bold text-white transition cursor-pointer ${className}`}
     >
       {loading ? 'Memproses...' : children}
     </button>
@@ -93,7 +93,7 @@ export function DsAccentButton({
       type={type}
       onClick={onClick}
       disabled={disabled || loading}
-      className={`inline-flex items-center justify-center gap-2 rounded-xl bg-[#e07016] hover:bg-[#c66010] disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 text-xs sm:text-sm font-bold text-white transition cursor-pointer ${className}`}
+      className={`inline-flex items-center justify-center gap-2 rounded-xl bg-[#EF8F00] hover:bg-[#d67f00] disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 text-xs sm:text-sm font-bold text-white transition cursor-pointer ${className}`}
     >
       {loading ? 'Memproses...' : children}
     </button>
@@ -128,32 +128,67 @@ export function DsOutlineButton({
 export function DsStepIndicator({
   steps,
   currentIndex,
+  started = true,
+  error = false,
 }: {
   steps: string[];
   currentIndex: number;
+  started?: boolean;
+  error?: boolean;
 }) {
+  const colWidthPct = steps.length > 0 ? 100 / steps.length : 100;
+
   return (
-    <ol className="flex items-center justify-between gap-2">
-      {steps.map((label, idx) => {
-        const done = idx < currentIndex;
-        const active = idx === currentIndex;
-        return (
-          <li key={label} className="flex-1 flex flex-col items-center text-center gap-1.5">
-            <div
-              className={`w-9 h-9 rounded-full grid place-items-center text-xs sm:text-sm font-bold transition ${
-                done
-                  ? 'bg-emerald-600 text-white'
-                  : active
-                  ? 'bg-[#e07016] text-white ring-4 ring-orange-100'
-                  : 'bg-slate-200 text-slate-600'
-              }`}
-            >
-              {done ? <Check className="w-4 h-4" /> : idx + 1}
-            </div>
-            <span className="text-xs font-semibold text-slate-700">{label}</span>
-          </li>
-        );
-      })}
-    </ol>
+    <div className="relative">
+      {steps.length > 1 && (
+        <div
+          aria-hidden="true"
+          style={{
+            top: '18px',
+            left: `${colWidthPct / 2}%`,
+            right: `${colWidthPct / 2}%`,
+          }}
+          className="absolute z-0 h-0.5 bg-slate-200 pointer-events-none"
+        />
+      )}
+      <ol className="relative z-10 flex items-start">
+        {steps.map((label, idx) => {
+          const done = started && idx < currentIndex;
+          const active = started && idx === currentIndex;
+          const isError = active && error;
+
+          const dotCls = done
+            ? 'bg-emerald-600 text-white'
+            : isError
+            ? 'bg-red-600 text-white ring-4 ring-red-100'
+            : active
+            ? 'bg-[#EF8F00] text-white ring-4 ring-[#EF8F00]/20'
+            : 'bg-slate-200 text-slate-600';
+
+          return (
+            <li key={label} className="flex-1 text-center px-1">
+              <div
+                className={`mx-auto w-9 h-9 rounded-full grid place-items-center text-xs sm:text-sm font-bold transition ${dotCls}`}
+              >
+                {done ? (
+                  <Check className="w-4 h-4" />
+                ) : isError ? (
+                  <AlertCircle className="w-4 h-4" />
+                ) : (
+                  idx + 1
+                )}
+              </div>
+              <p
+                className={`mt-2 text-xs font-semibold ${
+                  active ? 'text-[#0038BC]' : done ? 'text-slate-800' : 'text-slate-500'
+                }`}
+              >
+                {label}
+              </p>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
   );
 }

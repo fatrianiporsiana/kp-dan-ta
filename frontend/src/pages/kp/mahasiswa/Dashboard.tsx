@@ -1,10 +1,8 @@
 import { useEffect, useState } from 'react';
 import { Link } from 'react-router-dom';
 import {
-  Check,
   TrendingUp,
   Building2,
-  AlertCircle,
   ArrowRight,
   FileText,
   CalendarDays,
@@ -18,7 +16,10 @@ import {
 } from 'lucide-react';
 import { useAuth } from '../../../Auth';
 import { Badge, Alert } from '../../../components/ui';
-import { DsSectionCard, DsGreetingBanner } from '../../../components/DesignSystem';
+import {
+  DsSectionCard,
+  DsGreetingBanner,
+} from '../../../components/DesignSystem';
 import { Status } from '../../../types';
 import { isKpRekognisi } from './api';
 import {
@@ -30,6 +31,7 @@ import {
   kpPath,
   getBatasWaktuKp,
   LoadingCard,
+  KpStepper,
 } from './shared';
 
 const DAYS = ['Sen', 'Sel', 'Rab', 'Kam', 'Jum', 'Sab', 'Min'];
@@ -156,7 +158,10 @@ export function Dashboard() {
   const supervisorName = isApproved ? data.fieldSupervisor || d.fieldSupervisor || '-' : '-';
 
   const showGrade = canShowGradeMenu(data);
-  const showLogbook = isKpRekognisi(data.regData, data.regStatus, nim);
+  const showLogbook =
+    isApproved &&
+    Boolean(data.assignedDosen) &&
+    isKpRekognisi(data.regData, data.regStatus, nim);
 
   const menus = [
     { to: kpPath('pendaftaran'), title: 'Pendaftaran', Icon: ClipboardList },
@@ -185,8 +190,6 @@ export function Dashboard() {
       )}
     </DsSectionCard>
   );
-
-  const colWidthPct = 100 / stages.length;
 
   return (
     <div className="rounded-3xl overflow-hidden border border-slate-200 bg-[#EEEEEE]/70 shadow-lg grid grid-cols-1 lg:grid-cols-12">
@@ -217,50 +220,12 @@ export function Dashboard() {
             </span>
           </div>
 
-          <div className="relative">
-            {stages.length > 1 && (
-              <div
-                aria-hidden="true"
-                style={{
-                  top: '18px',
-                  left: `${colWidthPct / 2}%`,
-                  right: `${colWidthPct / 2}%`,
-                }}
-                className="absolute z-0 h-0.5 bg-slate-200 pointer-events-none"
-              />
-            )}
-            <ol className="relative z-10 flex items-start">
-              {stages.map((s, i) => {
-                const done = i < cur;
-                const act = i === cur && started;
-                const errStage = act && blocked;
-                const dot = done
-                  ? 'bg-emerald-600 text-white'
-                  : errStage
-                  ? 'bg-red-600 text-white ring-4 ring-red-100'
-                  : act
-                  ? 'bg-[#EF8F00] text-white ring-4 ring-[#EF8F00]/20'
-                  : 'bg-slate-200 text-slate-600';
-
-                return (
-                  <li key={s} className="flex-1 text-center px-1">
-                    <div
-                      className={`mx-auto w-9 h-9 rounded-full grid place-items-center text-sm font-bold ${dot}`}
-                    >
-                      {done ? (
-                        <Check className="w-5 h-5" />
-                      ) : errStage ? (
-                        <AlertCircle className="w-5 h-5" />
-                      ) : (
-                        i + 1
-                      )}
-                    </div>
-                    <p className="mt-2 text-xs font-semibold text-slate-800">{s}</p>
-                  </li>
-                );
-              })}
-            </ol>
-          </div>
+          <KpStepper
+            steps={stages}
+            currentIndex={cur}
+            started={started}
+            error={blocked}
+          />
         </DsSectionCard>
 
         <div className="flex gap-2">

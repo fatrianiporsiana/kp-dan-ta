@@ -85,12 +85,16 @@ export function Extension() {
     setErr('');
     setSubmitting(true);
     try {
-      await kpApi.submitExtension(nim, {
-        alasan: alasan.trim(),
-        kartuBimbingan: kartuBimbingan.trim(),
-        frsSemesterDepan: frsSemesterDepan.trim(),
-        buktiPembayaran: buktiPembayaran.trim(),
-      });
+      await kpApi.submitExtension(
+        nim,
+        {
+          alasan: alasan.trim(),
+          kartuBimbingan: kartuBimbingan.trim(),
+          frsSemesterDepan: frsSemesterDepan.trim(),
+          buktiPembayaran: buktiPembayaran.trim(),
+        },
+        filesMap,
+      );
 
       setAlasan('');
       setKartuBimbingan('');
@@ -102,8 +106,8 @@ export function Extension() {
         'Perpanjangan KP Berhasil Dikirim',
         'Pengajuan perpanjangan Kerja Praktek Anda telah dikirim ke Staff untuk diverifikasi.',
       );
-    } catch {
-      const msg = 'Gagal mengajukan perpanjangan KP.';
+    } catch (e) {
+      const msg = e instanceof Error && e.message ? e.message : 'Gagal mengajukan perpanjangan KP.';
       setErr(msg);
       showError('Pengajuan Perpanjangan Gagal', msg);
     } finally {
@@ -112,16 +116,21 @@ export function Extension() {
   };
 
   return (
-    <div className="space-y-5">
-      <DsSectionCard className="space-y-4">
+    <div className="max-w-3xl mx-auto">
+      <DsSectionCard className="space-y-5">
         <div className="flex items-center justify-between gap-3 border-b border-slate-200 pb-3">
           <div className="flex items-center gap-3">
-            <span className="rounded-xl bg-orange-50 text-[#e07016] p-2.5">
+            <span className="rounded-xl bg-orange-50 text-[#EF8F00] p-2.5">
               <CalendarPlus className="w-5 h-5" />
             </span>
-            <h2 className="font-bold text-base sm:text-lg text-[#1d399c]">
-              Perpanjangan Kerja Praktek
-            </h2>
+            <div>
+              <h2 className="font-bold text-base sm:text-lg text-[#0038BC]">
+                Perpanjangan Kerja Praktek
+              </h2>
+              <p className="text-xs text-slate-500">
+                Ajukan perpanjangan masa KP dan unggah berkas persyaratan.
+              </p>
+            </div>
           </div>
           {data.extStatus && <Badge s={data.extStatus} />}
         </div>

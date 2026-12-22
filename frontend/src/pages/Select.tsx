@@ -2,6 +2,7 @@ import React from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth, ROLE_LABEL } from '../Auth';
 import { Mod } from '../types';
+import { Footer } from '../components/Footer';
 import {
   HiBriefcase,
   HiAcademicCap,
@@ -21,15 +22,9 @@ const LOGOS = [
 ];
 
 const BADGES = [
-  { label: 'Teknik Informatika', cls: 'bg-[#e07016] text-white' },
-  { label: 'Universitas Widyatama', cls: 'bg-[#25489e] text-white' },
+  { label: 'Teknik Informatika', cls: 'bg-[#EF8F00] text-white' },
+  { label: 'Universitas Widyatama', cls: 'bg-white/15 border border-white/25 text-white' },
 ];
-
-const HEADER_BG = {
-  backgroundColor: '#1d399c',
-  backgroundImage:
-    'radial-gradient(at 14% 20%, #e07016 0px, transparent 52%), radial-gradient(at 88% 18%, #25489e 0px, transparent 55%), radial-gradient(at 76% 84%, #e07016 0px, transparent 50%), radial-gradient(at 22% 86%, #1e3b82 0px, transparent 58%)',
-};
 
 export function Modules() {
   const { user, mod, setMod, setRole, signOut } = useAuth();
@@ -49,11 +44,8 @@ export function Modules() {
       />
       <div aria-hidden="true" className="fixed inset-0 bg-slate-950/55" />
 
-      <div className="relative z-10 w-full max-w-md sm:max-w-2xl md:max-w-3xl lg:max-w-5xl rounded-3xl sm:rounded-32px overflow-hidden bg-white/95 backdrop-blur-xl border border-white/80 shadow-[0_25px_70px_-15px_rgba(0,0,0,0.65)] ring-1 ring-black/10 flex flex-col my-auto">
-        <header
-          style={HEADER_BG}
-          className="text-white px-5 py-5 sm:px-6 lg:px-8 lg:py-6 flex items-center gap-3 sm:gap-4 shrink-0"
-        >
+      <div className="relative z-10 w-full max-w-md sm:max-w-2xl md:max-w-3xl lg:max-w-5xl rounded-3xl sm:rounded-4xl overflow-hidden bg-white/95 backdrop-blur-xl border border-white/80 shadow-[0_25px_70px_-15px_rgba(0,0,0,0.65)] ring-1 ring-black/10 flex flex-col my-auto">
+        <header className="bg-[#0038BC] text-white px-5 py-5 sm:px-6 lg:px-8 lg:py-6 flex items-center gap-3 sm:gap-4 shrink-0">
           <div className="flex items-center gap-2 lg:gap-3 bg-white rounded-xl lg:rounded-2xl px-2.5 lg:px-3.5 py-1.5 lg:py-2.5 shadow-sm shrink-0">
             {LOGOS.map((l, idx) => (
               <React.Fragment key={l.src}>
@@ -63,7 +55,7 @@ export function Modules() {
             ))}
           </div>
 
-          <div className="flex-1 min-w-0 drop-shadow-[0_2px_8px_rgba(15,23,42,0.35)]">
+          <div className="flex-1 min-w-0">
             <h1 className="text-base sm:text-xl lg:text-2xl font-extrabold tracking-tight leading-snug text-white">
               Sistem Informasi Kerja Praktek &amp; Tugas Akhir
             </h1>
@@ -77,8 +69,8 @@ export function Modules() {
           </div>
 
           <div className="hidden lg:flex items-center gap-2.5 text-sm shrink-0">
-            <span className="flex items-center gap-2 bg-[#1e3b82]/90 border border-white/20 rounded-xl px-3.5 py-2 font-medium text-white">
-              <HiUserCircle className="w-5 h-5 text-[#e07016]" />
+            <span className="flex items-center gap-2 bg-white/15 border border-white/25 rounded-xl px-3.5 py-2 font-medium text-white">
+              <HiUserCircle className="w-5 h-5 text-[#EF8F00]" />
               {user?.name?.split(',')[0]}
             </span>
             <button
@@ -95,9 +87,9 @@ export function Modules() {
         <div className="flex-1 flex flex-col lg:grid lg:grid-cols-2">
           {cur && (
             <section className="order-1 lg:order-2 p-5 sm:p-6 lg:p-8 bg-slate-50/90 border-b lg:border-b-0 lg:border-l border-slate-200/80">
-              <h2 className="font-bold text-lg text-[#1e3b82] mb-1">Daftar Role</h2>
+              <h2 className="font-bold text-lg text-[#25489e] mb-1">Daftar Role</h2>
               <p className="text-sm text-slate-500 mb-4 flex items-center gap-2">
-                <span className="inline-block w-2.5 h-2.5 rounded-full bg-[#25489e]" />
+                <span className="inline-block w-2.5 h-2.5 rounded-full bg-[#EF8F00]" />
                 Modul: <span className="font-semibold text-[#25489e]">{cur[1]}</span>
               </p>
 
@@ -110,14 +102,14 @@ export function Modules() {
                       setRole(r);
                       nav('/app');
                     }}
-                    className="group w-full text-left bg-white rounded-xl border border-slate-200 p-4 shadow-2xs hover:-translate-y-0.5 hover:shadow-md hover:border-[#25489e] hover:bg-blue-50/50 transition-all duration-200 flex items-center justify-between cursor-pointer"
+                    className="group w-full text-left bg-white rounded-xl border border-slate-200 p-4 shadow-2xs hover:-translate-y-0.5 hover:shadow-md hover:border-[#25489e] hover:bg-[#25489e]/5 transition-all duration-200 flex items-center justify-between cursor-pointer"
                   >
                     <div className="flex items-center gap-3">
-                      <div className="w-9 h-9 rounded-lg bg-orange-50 text-[#e07016] group-hover:bg-[#25489e] group-hover:text-white flex items-center justify-center transition-colors shrink-0">
+                      <div className="w-9 h-9 rounded-lg bg-[#EF8F00]/10 text-[#EF8F00] group-hover:bg-[#25489e] group-hover:text-white flex items-center justify-center transition-colors shrink-0">
                         <HiUserCircle className="w-5 h-5" />
                       </div>
                       <div>
-                        <p className="font-bold text-[#1e3b82] group-hover:text-[#25489e] transition-colors">
+                        <p className="font-bold text-[#25489e] transition-colors">
                           {ROLE_LABEL[r]}
                         </p>
                         <p className="text-xs text-slate-400 mt-0.5">
@@ -125,7 +117,7 @@ export function Modules() {
                         </p>
                       </div>
                     </div>
-                    <HiChevronRight className="w-5 h-5 text-[#e07016] group-hover:text-[#25489e] group-hover:translate-x-1 transition-all" />
+                    <HiChevronRight className="w-5 h-5 text-[#EF8F00] group-hover:text-[#25489e] group-hover:translate-x-1 transition-all" />
                   </button>
                 ))}
               </div>
@@ -133,7 +125,7 @@ export function Modules() {
           )}
 
           <section className="order-2 lg:order-1 p-5 sm:p-6 lg:p-8 bg-white">
-            <h2 className="font-bold text-lg text-[#1e3b82] mb-4">Daftar Modul</h2>
+            <h2 className="font-bold text-lg text-[#25489e] mb-4">Daftar Modul</h2>
 
             <div className="grid gap-4 sm:grid-cols-2">
               {MODS.map(([m, label, Icon]) => {
@@ -145,26 +137,20 @@ export function Modules() {
                     onClick={() => setMod(m)}
                     className={`group rounded-2xl border-2 p-6 flex flex-col items-center gap-3 transition-all duration-200 cursor-pointer hover:-translate-y-0.5 hover:shadow-md ${
                       isActive
-                        ? 'bg-blue-50/90 border-[#25489e] shadow-xs'
-                        : 'bg-white border-slate-200 hover:border-[#25489e] hover:bg-blue-50/40'
+                        ? 'bg-[#25489e]/10 border-[#25489e] shadow-xs'
+                        : 'bg-white border-slate-200 hover:border-[#25489e] hover:bg-[#25489e]/5'
                     }`}
                   >
                     <div
                       className={`rounded-2xl p-3.5 transition-colors ${
                         isActive
                           ? 'bg-[#25489e] text-white'
-                          : 'bg-orange-50 text-[#e07016] group-hover:bg-[#25489e] group-hover:text-white'
+                          : 'bg-[#EF8F00]/10 text-[#EF8F00] group-hover:bg-[#25489e] group-hover:text-white'
                       }`}
                     >
                       <Icon className="w-8 h-8" />
                     </div>
-                    <span
-                      className={`text-sm transition-colors ${
-                        isActive
-                          ? 'text-[#1e3b82] font-bold'
-                          : 'text-[#1e3b82] font-semibold group-hover:text-[#25489e]'
-                      }`}
-                    >
+                    <span className="text-sm text-[#25489e] font-bold transition-colors">
                       {label}
                     </span>
                   </button>
@@ -185,9 +171,7 @@ export function Modules() {
           </button>
         </div>
 
-        <footer className="text-center text-xs text-slate-400 py-3.5 bg-white border-t border-slate-100 shrink-0">
-          © Made with love in Informatika
-        </footer>
+        <Footer highlightBrand className="bg-white border-t border-slate-100 shrink-0" />
       </div>
     </div>
   );

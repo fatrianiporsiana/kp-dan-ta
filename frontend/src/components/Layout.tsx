@@ -23,8 +23,8 @@ import { useAuth, ROLE_LABEL } from '../Auth';
 import { useDb } from '../store';
 import { Footer } from './Footer';
 import {
-  loadKpStudents,
-  loadKpDraft,
+  isKpRekognisi,
+  kpApi,
   loadKpNotifications,
   markKpNotificationReadById,
   type KpNotification,
@@ -43,7 +43,7 @@ const MENU_KP_S: M = [
   ['/app/verifikasi', 'Pendaftaran', FilePlus2],
   ['/app/perpanjangan-kp', 'Perpanjangan', CalendarPlus],
   ['/app/penyelesaian-kp', 'Penyelesaian', CheckCircle2],
-  ['/app/rekap-kp', 'Rekap KP', BarChart3],
+  ['/app/rekap-kp', 'Rekap', BarChart3],
   ['/app/pengaturan-kp', 'Pengaturan KP', Settings],
 ];
 
@@ -90,8 +90,8 @@ const MENU_TA: Record<string, M> = { m: MENU_TA_M, s: MENU_TA_S, d: MENU_TA_D };
 
 const MENU_PRODI: M = [
   ['/app/prodi', 'Dashboard', LayoutDashboard],
-  ['/app/prodi/penetapan-dosen', 'Plotting Pembimbing', UserCheck],
-  ['/app/prodi/rekap-kp', 'Rekap KP', BarChart3],
+  ['/app/prodi/penetapan-dosen', 'Plotting', UserCheck],
+  ['/app/prodi/rekap-kp', 'Rekap', BarChart3],
 ];
 
 type ProdiTaNavEntry =
@@ -119,28 +119,6 @@ const MENU_PRODI_TA: ProdiTaNavEntry[] = [
   { kind: 'link', to: '/app/ta/prodi/rekap', label: 'Rekap', Icon: BarChart3 },
 ];
 
-function hasRecognisiKP(nim?: string): boolean {
-  if (!nim) return false;
-  const students = loadKpStudents();
-  const me = students.find((s) => s.nim === nim);
-  const regFields = me?.regData
-    ? [
-        me.regData.jalurKp,
-        me.regData.jenisKp,
-        me.regData.jalur,
-        me.regData.tipe,
-        me.regData.program,
-      ]
-    : [];
-  const draft = !me || me.regStatus === 'NONE' ? loadKpDraft() : {};
-  const draftMatchesUser = !draft.nim || draft.nim === nim;
-  const draftFields = draftMatchesUser
-    ? [draft.jalurKp, draft.jenisKp, draft.jalur, draft.tipe, draft.program]
-    : [];
-  const combined = [...regFields, ...draftFields].filter(Boolean).join(' ').toLowerCase();
-  return combined.includes('rekognisi') || combined.includes('pengakuan');
-}
-
 export default function Layout() {
   const { user, mod, role, signOut } = useAuth();
   const nav = useNavigate();
@@ -157,6 +135,7 @@ export default function Layout() {
       : true,
   );
   const [kpNotifs, setKpNotifs] = useState<Array<KpNotification | TaNotification>>([]);
+  const [kpLogbookAllowed, setKpLogbookAllowed] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
   const isTaActive = mod === 'ta' || location.pathname.startsWith('/app/ta');
@@ -213,10 +192,34 @@ export default function Layout() {
     }
   }, [location.pathname]);
 
+  useEffect(() => {
+    if (!user?.nim || role !== 'mahasiswa' || isTaActive) {
+      setKpLogbookAllowed(false);
+      return;
+    }
+    let active = true;
+    kpApi
+      .getSnapshot(user.nim)
+      .then((snap) => {
+        if (!active) return;
+        const isApproved =
+          snap.regStatus === 'APPROVED' || snap.regStatus === 'COMPLETED';
+        const hasDosen = Boolean(snap.assignedDosen?.trim());
+        const isRekognisi = isKpRekognisi(snap.regData, snap.regStatus, user.nim);
+        setKpLogbookAllowed(isApproved && hasDosen && isRekognisi);
+      })
+      .catch(() => {
+        if (active) setKpLogbookAllowed(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [user?.nim, role, isTaActive, location.pathname]);
+
   if (!user || !role) return null;
 
   const k = role === 'mahasiswa' ? 'm' : role.startsWith('dosen') ? 'd' : 's';
-  const showLogbook = role === 'mahasiswa' && !isTaActive && hasRecognisiKP(user.nim);
+  const showLogbook = role === 'mahasiswa' && !isTaActive && kpLogbookAllowed;
 
   const menuKpMahasiswa: M = [
     [kpPath(''), 'Dashboard', LayoutDashboard],
@@ -563,7 +566,7 @@ export default function Layout() {
               >
                 <Bell className="w-4 h-4" />
                 {unread > 0 && (
-                  <span className="absolute -top-1 -right-1 min-w-[18px] h-[18px] px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center shadow-xs">
+                  <span className="absolute -top-1 -right-1 min-w-4.5 h-4.5 px-1 rounded-full bg-red-600 text-white text-[10px] font-bold flex items-center justify-center shadow-xs">
                     {unread > 99 ? '99+' : unread}
                   </span>
                 )}
@@ -657,6 +660,21 @@ export default function Layout() {
                         <p className="font-semibold text-slate-900">{user.name}</p>
                         <p className="text-xs text-slate-500">{ROLE_LABEL[role]}</p>
                       </div>
+                      <button
+                        type="button"
+                        className="w-full text-left px-4 py-2 hover:bg-slate-100 transition cursor-pointer"
+                        onClick={() =>
+                          go(
+                            isTaActive
+                              ? '/app/ta/profil'
+                              : isProdiRoute
+                              ? '/app/prodi/profil'
+                              : '/app/profil',
+                          )
+                        }
+                      >
+                        Profil Saya
+                      </button>
                       {user.roles.length > 1 && (
                         <button
                           type="button"

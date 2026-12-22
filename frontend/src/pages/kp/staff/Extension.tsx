@@ -3,6 +3,7 @@ import { useSearchParams } from 'react-router-dom';
 import { CalendarClock, Check, Eye, FileCheck2, Search, X } from 'lucide-react';
 import { Badge, Alert } from '../../../components/ui';
 import { DsSectionCard } from '../../../components/DesignSystem';
+import { ActionPopup, useActionPopup } from '../../../components/ActionPopup';
 import { kpStaffApi, type StudentKP } from './api';
 import {
   LoadError,
@@ -38,6 +39,7 @@ export default function Extension() {
   const [notes, setNotes] = useState<Record<string, string>>({});
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'error'; msg: string } | null>(null);
   const [preview, setPreview] = useState<StaffPreviewTarget | null>(null);
+  const { popup, showSuccess, showError, closePopup } = useActionPopup();
 
   useEffect(() => {
     if (targetNim) {
@@ -114,6 +116,27 @@ export default function Extension() {
   ) => {
     const fileName = student.extData?.[key] || student.extFiles?.[key]?.name || '';
     if (!fileName) return;
+    const docId = student.extData?.[`${key}DocId`];
+    if (docId) {
+      try {
+        const url = await kpStaffApi.fetchDocumentBlobUrl(docId);
+        const kind = /\.(png|jpe?g|webp|gif)$/i.test(fileName) ? 'image' : 'pdf';
+        setPreview({
+          label,
+          fileName,
+          url,
+          kind,
+          size: student.extFiles?.[key]?.size,
+        });
+        return;
+      } catch (err) {
+        const msg =
+          err instanceof Error ? err.message : `Berkas "${label}" gagal dimuat dari server.`;
+        setFeedback({ type: 'error', msg });
+        showError('Pratinjau Gagal', msg);
+        return;
+      }
+    }
     setPreview(
       await resolveStaffFilePreview(key, label, fileName, student.extData, {
         size: student.extFiles?.[key]?.size,
@@ -124,20 +147,28 @@ export default function Extension() {
   const decide = async (nim: string, approved: boolean) => {
     setFeedback(null);
     setBusyNim(nim);
+    const target = data.students.find((s) => s.nim === nim);
+    const extId = target?.extData?.extId;
     try {
       if (approved) {
-        await kpStaffApi.approveExtension(nim);
-        setFeedback({ type: 'ok', msg: `Perpanjangan KP untuk NIM ${nim} telah disetujui.` });
+        await kpStaffApi.approveExtension(nim, extId);
+        const msg = `Perpanjangan KP untuk NIM ${nim} telah disetujui.`;
+        setFeedback({ type: 'ok', msg });
+        showSuccess('Perpanjangan KP Disetujui', msg);
       } else {
-        await kpStaffApi.rejectExtension(nim, notes[nim]?.trim() || 'Perlu dilengkapi');
-        setFeedback({ type: 'ok', msg: `Pengajuan perpanjangan KP untuk NIM ${nim} ditolak.` });
+        await kpStaffApi.rejectExtension(nim, notes[nim]?.trim() || 'Perlu dilengkapi', extId);
+        const msg = `Pengajuan perpanjangan KP untuk NIM ${nim} ditolak.`;
+        setFeedback({ type: 'ok', msg });
+        showSuccess('Perpanjangan KP Ditolak', msg);
       }
       await reload();
     } catch (err) {
+      const msg = err instanceof Error ? err.message : 'Gagal memproses perpanjangan KP.';
       setFeedback({
         type: 'error',
-        msg: err instanceof Error ? err.message : 'Gagal memproses perpanjangan KP.',
+        msg,
       });
+      showError('Proses Perpanjangan Gagal', msg);
     } finally {
       setBusyNim(null);
     }
@@ -364,6 +395,7 @@ export default function Extension() {
       )}
 
       <StaffFileReaderModal preview={preview} onClose={() => setPreview(null)} />
+      <ActionPopup popup={popup} onClose={closePopup} />
     </div>
   );
 }

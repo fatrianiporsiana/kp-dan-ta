@@ -46,13 +46,17 @@ class DokumenKPController extends Controller
             ], 409);
         }
 
+        $fileRule = $request->input('jenis') === 'bayar'
+            ? AturanBerkas::pdfAtauGambar(5120)
+            : AturanBerkas::pdf(5120);
+
         $validated = $request->validate([
             'jenis' => [
                 'required',
                 'in:' . implode(',', self::JENIS_WAJIB),
             ],
 
-            'file' => AturanBerkas::pdf(5120),
+            'file' => $fileRule,
         ]);
 
         $file = $request->file('file');

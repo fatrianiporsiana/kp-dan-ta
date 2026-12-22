@@ -38,3 +38,7 @@ Thumbs.db
 /frontend/.env.local
 /frontend/.env.development
 /frontend/.env.production
+
+# Agent tooling
+.agents/
+.agents/skills/

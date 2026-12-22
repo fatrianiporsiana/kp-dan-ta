@@ -66,6 +66,26 @@ export async function fetchMe(): Promise<User> {
   return mapBackendUser(res.data.user);
 }
 
+export async function updateProfile(payload: { name?: string; email?: string }): Promise<User> {
+  const res = await http<{ data: { user: BackendUser } }>('/auth/profile', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+  return mapBackendUser(res.data.user);
+}
+
+export async function changePassword(payload: {
+  current_password: string;
+  password: string;
+  password_confirmation: string;
+}): Promise<string> {
+  const res = await http<{ message?: string }>('/auth/password', {
+    method: 'PUT',
+    body: JSON.stringify(payload),
+  });
+  return res.message || 'Password berhasil diganti.';
+}
+
 export async function logoutApi(): Promise<void> {
   try {
     await http('/auth/logout', { method: 'POST' });

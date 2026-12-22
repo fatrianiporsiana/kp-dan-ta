@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useId, useRef, useState } from 'react';
-import { ChevronDown, Download, ExternalLink, FileCheck2, Upload, X } from 'lucide-react';
+import { AlertCircle, Check, ChevronDown, Download, ExternalLink, FileCheck2, Upload, X } from 'lucide-react';
 import { Card, btnCls } from '../../../components/ui';
 import { DsSectionCard } from '../../../components/DesignSystem';
 import { type Status } from '../../../types';
@@ -338,8 +338,9 @@ export function createDemoPdfBlob(docLabel: string, fileName: string): Blob {
   });
 }
 
-const IMAGE_EXT_RE = /\.(png|jpe?g|webp|gif)$/i;
-const IMAGE_OR_PDF_KEYS = new Set(['krs', 'bayar']);
+const IMAGE_EXT_RE = /\.(png|jpe?g)$/i;
+const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png']);
+const IMAGE_OR_PDF_KEYS = new Set(['bayar']);
 
 export const JALUR_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
   { value: 'Magang', label: 'Magang' },
@@ -348,13 +349,13 @@ export const JALUR_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
 
 export const DOC_INFO: Record<string, { accept: string; badge: string; helper?: string }> = {
   krs: {
-    accept: '.pdf,image/*',
-    badge: 'PDF / Gambar • Maks 2 MB',
+    accept: '.pdf,application/pdf',
+    badge: 'PDF • Maks 2 MB',
     helper: 'KRS semester berjalan yang mencantumkan mata kuliah Kerja Praktek.',
   },
   bayar: {
-    accept: '.pdf,image/*',
-    badge: 'PDF / Gambar • Maks 2 MB',
+    accept: '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png',
+    badge: 'PDF / JPG / PNG • Maks 2 MB',
     helper: 'Histori pembayaran terbaru dari Portal atau PUPD.',
   },
 };
@@ -389,17 +390,85 @@ export function LoadingCard({ text = 'Memuat data…' }: { text?: string }) {
   );
 }
 
+export function KpStepper({
+  steps,
+  currentIndex,
+  started = true,
+  error = false,
+}: {
+  steps: string[];
+  currentIndex: number;
+  started?: boolean;
+  error?: boolean;
+}) {
+  const colWidthPct = steps.length > 0 ? 100 / steps.length : 100;
+
+  return (
+    <div className="relative">
+      {steps.length > 1 && (
+        <div
+          aria-hidden="true"
+          style={{
+            top: '18px',
+            left: `${colWidthPct / 2}%`,
+            right: `${colWidthPct / 2}%`,
+          }}
+          className="absolute z-0 h-0.5 bg-slate-200 pointer-events-none"
+        />
+      )}
+      <ol className="relative z-10 flex items-start">
+        {steps.map((label, idx) => {
+          const done = started && idx < currentIndex;
+          const active = started && idx === currentIndex;
+          const isError = active && error;
+
+          const dotCls = done
+            ? 'bg-emerald-600 text-white'
+            : isError
+            ? 'bg-red-600 text-white ring-4 ring-red-100'
+            : active
+            ? 'bg-[#EF8F00] text-white ring-4 ring-[#EF8F00]/20'
+            : 'bg-slate-200 text-slate-600';
+
+          return (
+            <li key={label} className="flex-1 text-center px-1">
+              <div
+                className={`mx-auto w-9 h-9 rounded-full grid place-items-center text-xs sm:text-sm font-bold transition ${dotCls}`}
+              >
+                {done ? (
+                  <Check className="w-4 h-4" />
+                ) : isError ? (
+                  <AlertCircle className="w-4 h-4" />
+                ) : (
+                  idx + 1
+                )}
+              </div>
+              <p
+                className={`mt-2 text-xs font-semibold ${
+                  active || done ? 'text-[#0038BC]' : 'text-slate-500'
+                }`}
+              >
+                {label}
+              </p>
+            </li>
+          );
+        })}
+      </ol>
+    </div>
+  );
+}
+
 /* ───────────────────────── Form & Autocomplete ───────────────────────── */
 
 export const getInputCls = (val: string | undefined, isAuto = false) => {
   if (isAuto) {
-    return 'w-full h-[42px] rounded-lg border border-[#1d399c]/40 bg-blue-50/70 px-3.5 text-sm font-medium text-[#1d399c] cursor-default focus:outline-none focus:border-[#e07016] focus:ring-2 focus:ring-[#e07016]/25 transition-all';
+    return 'w-full h-[42px] rounded-lg border border-[#0038BC]/50 bg-[#eef2fa] px-3.5 text-sm font-medium text-[#0038BC] cursor-default hover:border-[#0038BC] focus:outline-none focus:border-[#0038BC] focus:ring-0 focus:shadow-none transition-colors';
   }
   const filled = Boolean(val?.trim());
-  return `w-full h-[42px] rounded-lg border px-3.5 text-sm text-slate-800 focus:outline-none transition-all ${
+  return `w-full h-[42px] rounded-lg border px-3.5 text-sm text-slate-800 focus:outline-none focus:ring-0 focus:shadow-none transition-colors ${
     filled
-      ? 'border-[#1d399c] bg-blue-50/30 hover:border-[#1d399c] focus:border-[#e07016] focus:ring-2 focus:ring-[#e07016]/25'
-      : 'border-slate-300 bg-white hover:border-[#e07016] focus:border-[#e07016] focus:ring-2 focus:ring-[#e07016]/25'
+      ? 'border-[#0038BC] bg-[#eef2fa] hover:border-[#0038BC] focus:border-[#0038BC]'
+      : 'border-slate-300 bg-white hover:border-[#0038BC] focus:border-[#0038BC]'
   }`;
 };
 
@@ -529,10 +598,10 @@ export function ComboInput({
             setOpen((p) => !p);
             setActiveIdx(-1);
           }}
-          className="absolute inset-y-0 right-0 px-2.5 flex items-center text-slate-400 hover:text-[#e07016] cursor-pointer"
+          className="absolute inset-y-0 right-0 px-2.5 flex items-center text-slate-400 hover:text-[#0038BC] cursor-pointer"
         >
           <ChevronDown
-            className={`w-4 h-4 transition-transform ${open ? 'rotate-180 text-[#e07016]' : ''}`}
+            className={`w-4 h-4 transition-transform ${open ? 'rotate-180 text-[#0038BC]' : ''}`}
           />
         </button>
       </div>
@@ -541,7 +610,7 @@ export function ComboInput({
         <ul
           id={listboxId}
           role="listbox"
-          className="absolute z-20 mt-1 max-h-48 w-full overflow-y-auto rounded-xl border border-slate-200 bg-white py-1 shadow-lg text-sm"
+          className="absolute z-20 mt-1 max-h-48 w-full overflow-y-auto rounded-xl border border-[#0038BC]/25 bg-white py-1 shadow-lg text-sm"
         >
           {filtered.map((opt, idx) => {
             const selected = value.trim().toLowerCase() === opt.toLowerCase();
@@ -556,10 +625,10 @@ export function ComboInput({
                   }}
                   className={`w-full text-left px-3.5 py-2 transition-colors cursor-pointer ${
                     selected
-                      ? 'bg-[#1d399c] text-white font-medium'
+                      ? 'bg-[#0038BC] text-white font-medium'
                       : highlighted
-                      ? 'bg-orange-50 text-[#e07016] font-medium'
-                      : 'text-slate-700 hover:bg-orange-50 hover:text-[#e07016]'
+                      ? 'bg-[#e9effb] text-[#0038BC] font-medium'
+                      : 'text-slate-700 hover:bg-[#e9effb] hover:text-[#0038BC]'
                   }`}
                 >
                   {opt}
@@ -578,10 +647,38 @@ export function CityAutocomplete(
     placeholder?: string;
   },
 ) {
+  const [options, setOptions] = useState<string[]>(CITY_OPTIONS);
+
+  useEffect(() => {
+    const q = props.value.trim();
+    if (!q) {
+      setOptions(CITY_OPTIONS);
+      return;
+    }
+
+    let active = true;
+    const timer = window.setTimeout(() => {
+      kpApi
+        .getCityOptions(q)
+        .then((list) => {
+          if (!active) return;
+          setOptions(list.length > 0 ? list : CITY_OPTIONS);
+        })
+        .catch(() => {
+          if (active) setOptions(CITY_OPTIONS);
+        });
+    }, 250);
+
+    return () => {
+      active = false;
+      window.clearTimeout(timer);
+    };
+  }, [props.value]);
+
   return (
     <ComboInput
       {...props}
-      options={CITY_OPTIONS}
+      options={options}
       placeholder={props.placeholder || 'Ketik atau pilih kota/kabupaten...'}
     />
   );
@@ -617,7 +714,7 @@ export async function validateUploadFile(
 
   if (!pdfName && !(allowImage && imgName)) {
     return allowImage
-      ? `Berkas "${label}" harus berformat PDF atau gambar (.pdf, .jpg, .jpeg, .png, .webp).`
+      ? `Berkas "${label}" harus berformat PDF atau gambar (.pdf, .jpg, .jpeg, .png).`
       : `Berkas "${label}" harus berformat PDF (.pdf).`;
   }
 
@@ -634,8 +731,8 @@ export async function validateUploadFile(
     return null;
   }
 
-  if (allowImage && imgName && file.type && !file.type.startsWith('image/')) {
-    return `MIME type berkas gambar "${label}" tidak valid.`;
+  if (allowImage && imgName && (!file.type || !ALLOWED_IMAGE_MIMES.has(file.type))) {
+    return `MIME type berkas gambar "${label}" harus image/jpeg atau image/png.`;
   }
 
   return null;
@@ -685,8 +782,10 @@ export function UploadFileCard({
   }, [hasFile, thumbUrl]);
 
   const resolvedBadge =
-    badgeText || (allowImage ? `PDF / Gambar • Maks ${maxMb} MB` : `PDF • Maks ${maxMb} MB`);
-  const accept = allowImage ? '.pdf,application/pdf,image/*' : '.pdf,application/pdf';
+    badgeText || (allowImage ? `PDF / JPG / PNG • Maks ${maxMb} MB` : `PDF • Maks ${maxMb} MB`);
+  const accept = allowImage
+    ? '.pdf,.jpg,.jpeg,.png,application/pdf,image/jpeg,image/png'
+    : '.pdf,application/pdf';
 
   const handlePicked = async (file: File | null) => {
     if (!file) {
@@ -732,12 +831,12 @@ export function UploadFileCard({
         const dropped = e.dataTransfer.files?.[0] || null;
         void handlePicked(dropped);
       }}
-      className={`rounded-2xl border p-4 transition-all space-y-2.5 ${
+      className={`h-full min-h-37 flex flex-col justify-between rounded-2xl border p-4 transition-colors gap-2.5 ${
         dragging
-          ? 'border-[#e07016] bg-orange-50/70 ring-2 ring-orange-200'
+          ? 'border-[#0038BC] bg-[#e9effb]'
           : hasFile
-          ? 'border-[#1d399c] bg-blue-50/40 shadow-xs hover:bg-blue-50/70 cursor-pointer'
-          : 'border-slate-300 bg-slate-50/80 hover:border-[#e07016]'
+          ? 'border-[#0038BC] bg-[#eef2fa] hover:bg-[#e9effb] cursor-pointer'
+          : 'border-slate-300 bg-slate-50/80 hover:border-[#0038BC] hover:bg-[#eef2fa]/60'
       }`}
     >
       <div className="flex items-start justify-between gap-2">
@@ -747,7 +846,7 @@ export function UploadFileCard({
           </span>
           {helperText && <p className="text-xs text-slate-500">{helperText}</p>}
         </div>
-        <span className="rounded-md bg-white border border-slate-200 px-2 py-0.5 text-[11px] font-semibold text-[#1d399c] shrink-0">
+        <span className="rounded-md bg-white border border-slate-200 px-2 py-0.5 text-[11px] font-semibold text-[#0038BC] shrink-0">
           {resolvedBadge}
         </span>
       </div>
@@ -770,7 +869,7 @@ export function UploadFileCard({
             e.stopPropagation();
             inputRef.current?.click();
           }}
-          className="inline-flex items-center gap-1.5 rounded-lg bg-[#1d399c] hover:bg-[#162b78] disabled:opacity-50 px-3 py-1.5 text-xs font-semibold text-white shrink-0 transition cursor-pointer"
+          className="inline-flex items-center gap-1.5 rounded-lg bg-[#0038BC] hover:bg-[#002a8f] disabled:opacity-50 px-3 py-1.5 text-xs font-semibold text-white shrink-0 transition cursor-pointer"
         >
           <Upload className="w-3.5 h-3.5" />
           <span>{checking ? 'Memeriksa...' : 'Choose File'}</span>
@@ -778,7 +877,7 @@ export function UploadFileCard({
         <span
           className={`text-xs truncate ${
             hasFile
-              ? 'font-bold text-[#1d399c] underline decoration-blue-200'
+              ? 'font-bold text-[#0038BC] underline decoration-blue-200'
               : 'text-slate-500'
           }`}
           title={cleanName || 'Seret & lepas atau pilih berkas'}
@@ -786,7 +885,7 @@ export function UploadFileCard({
           {hasFile ? cleanName : 'Seret & lepas berkas atau pilih file'}
         </span>
         <div className="ml-auto flex items-center gap-1.5 shrink-0">
-          {hasFile && <FileCheck2 className="w-4 h-4 text-[#e07016]" />}
+          {hasFile && <FileCheck2 className="w-4 h-4 text-[#0038BC]" />}
           {hasFile && onClear && (
             <button
               type="button"
@@ -813,7 +912,7 @@ export function UploadFileCard({
             className="h-16 w-16 rounded-lg object-cover border border-slate-200 shrink-0"
           />
           <div className="min-w-0 text-xs">
-            <p className="font-semibold text-[#1d399c] truncate">Pratinjau Gambar</p>
+            <p className="font-semibold text-[#0038BC] truncate">Pratinjau Gambar</p>
             <p className="text-[11px] text-slate-500">Klik kartu ini untuk memperbesar gambar.</p>
           </div>
         </div>
@@ -929,7 +1028,7 @@ export function FileReaderModal({
       >
         <div className="flex items-center justify-between gap-3 border-b border-slate-200 px-4 py-3">
           <div className="min-w-0">
-            <p className="text-sm font-bold text-[#1d399c] truncate">{preview.label}</p>
+            <p className="text-sm font-bold text-[#0038BC] truncate">{preview.label}</p>
             <p className="text-xs text-slate-500 truncate">
               {preview.fileName}
               {preview.isDemo ? ' (Pratinjau contoh lokal)' : ''}
@@ -940,7 +1039,7 @@ export function FileReaderModal({
               href={preview.url}
               target="_blank"
               rel="noopener noreferrer"
-              className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-[#1d399c] hover:bg-blue-100 transition"
+              className="inline-flex items-center gap-1 rounded-lg border border-blue-200 bg-blue-50 px-2.5 py-1.5 text-xs font-semibold text-[#0038BC] hover:bg-blue-100 transition"
             >
               <ExternalLink className="w-3.5 h-3.5" />
               <span>Buka Tab</span>
@@ -961,14 +1060,14 @@ export function FileReaderModal({
               <img
                 src={preview.url}
                 alt={preview.fileName}
-                className="max-h-[72vh] w-auto max-w-full rounded-lg object-contain shadow-xs"
+                className="max-h-[70vh] w-auto object-contain rounded-lg"
               />
             </div>
           ) : (
             <iframe
               src={preview.url}
               title={preview.fileName}
-              className="h-[65vh] w-full rounded-lg border border-slate-200 bg-white"
+              className="h-[70vh] w-full rounded-xl border border-slate-200 bg-white"
             />
           )}
         </div>

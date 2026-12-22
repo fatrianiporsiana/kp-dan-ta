@@ -1,11 +1,10 @@
+import { http } from '../../lib/http';
 import {
   DOSEN_QUOTAS,
-  countAssignedDosenStudents,
-  loadKpStudents,
-  pushKpNotification,
-  saveKpStudents,
+  type DosenOption,
   type StudentKP,
 } from '../kp/mahasiswa/api';
+import { kpStaffApi } from '../kp/staff/api';
 import {
   TA_LECTURERS,
   findDefenseScheduleConflicts,
@@ -47,9 +46,11 @@ export interface RekapKP {
 export interface PendingKpSupervisorAcc {
   nim: string;
   name: string;
+  jalurKp: string;
   company: string;
   title: string;
   proposedDosen: string;
+  proposedDosen2: string;
   assignedDosen?: string;
   prodiApprovalStatus: 'NONE' | 'PENDING' | 'APPROVED' | 'REJECTED';
   student: StudentKP;
@@ -189,21 +190,32 @@ export const prodiApi = {
     role?: string | null,
     authUser?: { name?: string | null; email?: string | null } | null,
   ): Promise<Snapshot> {
-    await delay(250);
-    const students = loadKpStudents();
+    let students: StudentKP[] = [];
+    try {
+      const kpSnap = await kpStaffApi.getSnapshot();
+      students = kpSnap.students;
+    } catch {
+      students = [];
+    }
+
     const rekapKP = buildMergedRekapKP(students);
 
     const isSekprodi = role === 'sekprodi';
     const isKaprodi = !isSekprodi;
 
     const pendingKpAcc: PendingKpSupervisorAcc[] = students
-      .filter((s) => s.prodiApprovalStatus === 'PENDING')
+      .filter((s) => s.regStatus && s.regStatus !== 'NONE' && s.regStatus !== 'PENDING')
       .map((s) => ({
         nim: s.nim,
         name: s.name,
+        jalurKp:
+          (s.regData?.jalurKp || '').toLowerCase().includes('rekognisi')
+            ? 'Rekognisi'
+            : 'Non-Rekognisi',
         company: s.company || '-',
         title: s.regData?.judul || '-',
         proposedDosen: s.regData?.dosen || '',
+        proposedDosen2: s.regData?.dosen2 || '',
         assignedDosen: s.assignedDosen,
         prodiApprovalStatus: s.prodiApprovalStatus || 'PENDING',
         student: s,
@@ -242,15 +254,35 @@ export const prodiApi = {
       scheduledDefense: scheduledTaSidang.length,
     };
 
-    const dosenQuotas: DosenQuotaSummary[] = DOSEN_QUOTAS.map((q) => {
-      const used = countAssignedDosenStudents(students, q.name);
-      return {
-        name: q.name,
-        used,
-        maxQuota: q.maxQuota,
-        isFull: used >= q.maxQuota,
-      };
-    });
+    let backendDosens: Array<DosenOption & { jumlah_bimbingan_kp?: number }> = [];
+    try {
+      const res = await http<{
+        success: boolean;
+        data: Array<DosenOption & { jumlah_bimbingan_kp?: number }>;
+      }>('/dosen');
+      if (Array.isArray(res.data)) backendDosens = res.data;
+    } catch {
+      backendDosens = [];
+    }
+
+    const dosenQuotas: DosenQuotaSummary[] =
+      backendDosens.length > 0
+        ? backendDosens.map((d) => {
+            const used = Number(d.jumlah_bimbingan_kp ?? 0);
+            const maxQuota = 4;
+            return {
+              name: d.name,
+              used,
+              maxQuota,
+              isFull: used >= maxQuota,
+            };
+          })
+        : DOSEN_QUOTAS.map((q) => ({
+            name: q.name,
+            used: 0,
+            maxQuota: q.maxQuota,
+            isFull: false,
+          }));
 
     return clone({
       user: {
@@ -281,48 +313,60 @@ export const prodiApi = {
     });
   },
 
-  async approveKpSupervisor(nim: string, dosenName: string, approverName: string): Promise<void> {
-    await delay(250);
+  async approveKpSupervisor(nim: string, dosenName: string, _approverName: string): Promise<void> {
     const trimmedDosen = dosenName.trim();
     if (!trimmedDosen) {
       throw new Error('Pilih dosen pembimbing terlebih dahulu.');
     }
 
-    const students = loadKpStudents();
-    const idx = students.findIndex((s) => s.nim === nim);
-    if (idx === -1) return;
+    const [kpSnap, dosenRes] = await Promise.all([
+      kpStaffApi.getSnapshot(),
+      http<{
+        success: boolean;
+        data: Array<DosenOption & { jumlah_bimbingan_kp?: number }>;
+      }>('/dosen'),
+    ]);
 
-    const quotaCfg = DOSEN_QUOTAS.find(
-      (q) => q.name.toLowerCase() === trimmedDosen.toLowerCase(),
-    );
-    const used = countAssignedDosenStudents(students, trimmedDosen);
-    if (quotaCfg && used >= quotaCfg.maxQuota) {
-      throw new Error(`Kuota ${trimmedDosen} sudah penuh (${used}/${quotaCfg.maxQuota}).`);
+    const student = kpSnap.students.find((s) => s.nim === nim);
+    const pendaftaranId = student?.regData?.pendaftaranId;
+    if (!pendaftaranId) {
+      throw new Error('Data pendaftaran KP mahasiswa tidak ditemukan.');
     }
 
-    students[idx] = {
-      ...students[idx],
-      assignedDosen: trimmedDosen,
-      regData: { ...students[idx].regData, dosen: trimmedDosen },
-      prodiApprovalStatus: 'APPROVED',
-      regStatus: 'APPROVED',
-    };
-    saveKpStudents(students);
+    const targetDosen = (dosenRes.data ?? []).find(
+      (d) => d.name.trim().toLowerCase() === trimmedDosen.toLowerCase(),
+    );
+    if (!targetDosen) {
+      throw new Error(`Dosen "${trimmedDosen}" tidak ditemukan di server.`);
+    }
 
-    pushKpNotification({
-      target: 'mahasiswa',
-      nim,
-      title: 'Dosen Pembimbing KP Di-ACC',
-      body: `Dosen pembimbing (${trimmedDosen}) telah di-ACC oleh ${approverName}.`,
-      to: '/app/pendaftaran',
+    const isAlreadyAssignedSameDosen =
+      student.assignedDosen?.trim().toLowerCase() === trimmedDosen.toLowerCase();
+    const used = Number(targetDosen.jumlah_bimbingan_kp ?? 0);
+    if (!isAlreadyAssignedSameDosen && used >= 4) {
+      throw new Error(`Kuota ${trimmedDosen} sudah penuh (${used}/4).`);
+    }
+
+    await http(`/kp/staff/pendaftaran/${pendaftaranId}/pembimbing`, {
+      method: 'POST',
+      body: JSON.stringify({ dosen_id: targetDosen.id }),
     });
+  },
 
-    pushKpNotification({
-      target: 'staff',
-      nim,
-      title: 'ACC Dosen Pembimbing Selesai',
-      body: `Dosen pembimbing ${students[idx].name} (${nim}) sudah di-ACC (${trimmedDosen}) oleh ${approverName}.`,
-      to: '/app/verifikasi',
+  async rejectKpSupervisor(nim: string, note: string): Promise<void> {
+    const cleanNote = note.trim();
+    if (!cleanNote) {
+      throw new Error('Tuliskan alasan penolakan terlebih dahulu.');
+    }
+    const kpSnap = await kpStaffApi.getSnapshot();
+    const student = kpSnap.students.find((s) => s.nim === nim);
+    const pendaftaranId = student?.regData?.pendaftaranId;
+    if (!pendaftaranId) {
+      throw new Error('Data pendaftaran KP mahasiswa tidak ditemukan.');
+    }
+    await http(`/kp/staff/pendaftaran/${pendaftaranId}/pembimbing/reject`, {
+      method: 'PATCH',
+      body: JSON.stringify({ catatan: cleanNote }),
     });
   },
 

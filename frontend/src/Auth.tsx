@@ -12,6 +12,7 @@ interface S {
 interface C extends S {
   checking: boolean;
   signIn: (u: User) => void;
+  updateUser: (u: User) => void;
   setMod: (m: Mod) => void;
   setRole: (r: Role) => void;
   signOut: () => void;
@@ -92,6 +93,7 @@ export function AuthProvider({ children }: { children: ReactNode }) {
     ...s,
     checking,
     signIn: (u) => up({ user: u, mod: null, role: null }),
+    updateUser: (u) => up({ user: u }),
     setMod: (m) => up({ mod: m, role: null }),
     setRole: (r) => up({ role: r }),
     signOut: () => {

@@ -3,6 +3,7 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './Auth';
 import Layout from './components/Layout';
 import Login from './pages/Login';
+import Profile from './pages/Profile';
 import { Modules } from './pages/Select';
 import {
   Dashboard,
@@ -73,6 +74,7 @@ import {
   ProdiDashboard,
   ProdiRekapKP,
   ProdiPenetapanDosen,
+  ProdiPlottingDetail,
   TaProdiDashboard,
   TaProdiPlottingPembimbing,
   TaProdiPlottingPenguji,
@@ -103,7 +105,14 @@ function Guard({ need, children }: { need: 'user' | 'mod' | 'role'; children: Re
 
 function Only({ r, children }: { r: 'm' | 's' | 'd'; children: ReactElement }) {
   const { role } = useAuth();
-  const k = role === 'mahasiswa' ? 'm' : role?.startsWith('dosen') ? 'd' : 's';
+  const k =
+    role === 'mahasiswa'
+      ? 'm'
+      : role?.startsWith('dosen')
+      ? 'd'
+      : role === 'staff'
+      ? 's'
+      : 'p';
   return k === r ? children : <Navigate to="/app" replace />;
 }
 
@@ -217,6 +226,7 @@ export default function App() {
             </Route>
 
             <Route path="notifikasi" element={<Notifications />} />
+            <Route path="profil" element={<Profile />} />
           </Route>
 
           {/* ═══ Modul TA ═══ */}
@@ -295,6 +305,7 @@ export default function App() {
             </Route>
 
             <Route path="notifikasi" element={<Notifications />} />
+            <Route path="profil" element={<Profile />} />
           </Route>
 
           {/* ═══ Modul Prodi (Kaprodi + Sekprodi) ═══ */}
@@ -302,14 +313,18 @@ export default function App() {
             path="/app/prodi"
             element={
               <Guard need="role">
-                <Layout />
+                <ProdiOnly>
+                  <Layout />
+                </ProdiOnly>
               </Guard>
             }
           >
             <Route index element={<ProdiDashboard />} />
             <Route path="penetapan-dosen" element={<ProdiPenetapanDosen />} />
+            <Route path="penetapan-dosen/:nim" element={<ProdiPlottingDetail />} />
             <Route path="rekap-kp" element={<ProdiRekapKP />} />
             <Route path="notifikasi" element={<Notifications />} />
+            <Route path="profil" element={<Profile />} />
           </Route>
 
           <Route path="*" element={<Navigate to="/login" replace />} />

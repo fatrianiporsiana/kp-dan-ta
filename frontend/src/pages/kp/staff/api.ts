@@ -1,3 +1,4 @@
+import { API, getAuthToken, http } from '../../../lib/http';
 import {
   DOSEN_QUOTAS,
   countAssignedDosenStudents,
@@ -569,10 +570,260 @@ export function getStudentLogbooksForStaff(student: StudentKP): LogbookDetailIte
 
 const delay = (ms = 200) => new Promise<void>((resolve) => setTimeout(resolve, ms));
 
+interface BackendStaffDosen {
+  id: number;
+  nomor_induk?: string | null;
+  name?: string | null;
+  email?: string | null;
+}
+
+interface BackendStaffDokumen {
+  id: number;
+  jenis: string;
+  nama_file: string;
+  ukuran?: number;
+  mime_type?: string;
+}
+
+interface BackendStaffPendaftaran {
+  id: number;
+  status: string;
+  catatan?: string | null;
+  submitted_at?: string | null;
+  mahasiswa?: {
+    id: number;
+    nomor_induk?: string | null;
+    name?: string | null;
+    email?: string | null;
+  } | null;
+  data_pribadi?: {
+    alamat?: string | null;
+    tempat_lahir?: string | null;
+    tanggal_lahir?: string | null;
+    email_widyatama?: string | null;
+    nomor_telepon?: string | null;
+    ipk?: string | number | null;
+  } | null;
+  data_kp?: {
+    judul_kp?: string | null;
+    jenis_kp?: string | null;
+    angkatan?: number | null;
+  } | null;
+  perusahaan?: {
+    nama?: string | null;
+    bidang_usaha?: string | null;
+    alamat?: string | null;
+    kota?: string | null;
+    kontak?: string | null;
+    pembimbing_lapangan?: string | null;
+  } | null;
+  dosen_usulan?: {
+    dosen_1?: BackendStaffDosen | null;
+    dosen_2?: BackendStaffDosen | null;
+  } | null;
+  dosen_pembimbing?: BackendStaffDosen | null;
+  dokumen?: BackendStaffDokumen[];
+  penyelesaian?: Array<{
+    id: number;
+    tahap: number;
+    status: string;
+    catatan?: string | null;
+    submitted_at?: string | null;
+    dokumen?: BackendStaffDokumen[];
+  }>;
+  perpanjangan?: Array<{
+    id: number;
+    alasan?: string | null;
+    durasi_bulan?: number | null;
+    status: string;
+    catatan?: string | null;
+    submitted_at?: string | null;
+    dokumen?: BackendStaffDokumen[];
+  }>;
+}
+
+function mapStaffPendaftaranToStudent(item: BackendStaffPendaftaran): StudentKP {
+  const nim = item.mahasiswa?.nomor_induk || '';
+  const name = item.mahasiswa?.name || '';
+  const email = item.data_pribadi?.email_widyatama || item.mahasiswa?.email || '';
+  const phone = item.data_pribadi?.nomor_telepon || '';
+  const company = item.perusahaan?.nama || '';
+  const field = item.perusahaan?.bidang_usaha || '';
+  const companyAddress = item.perusahaan?.alamat || '';
+  const city = item.perusahaan?.kota || '';
+  const companyContact = item.perusahaan?.kontak || '';
+  const fieldSupervisor = item.perusahaan?.pembimbing_lapangan || '';
+  const dosen1 = item.dosen_usulan?.dosen_1?.name || '';
+  const dosen2 = item.dosen_usulan?.dosen_2?.name || '';
+  const jalurKp = item.data_kp?.jenis_kp === 'rekognisi' ? 'Magang Rekognisi' : 'Magang';
+
+  const regData: Record<string, string> = {
+    pendaftaranId: String(item.id),
+    nama: name,
+    jalurKp,
+    ipk: item.data_pribadi?.ipk != null ? String(item.data_pribadi.ipk) : '',
+    ttl: item.data_pribadi?.tempat_lahir || '',
+    tgl: item.data_pribadi?.tanggal_lahir || '',
+    alamat: item.data_pribadi?.alamat || '',
+    telp: phone,
+    email,
+    judul: item.data_kp?.judul_kp || '',
+    dosen: dosen1,
+    dosen2,
+    company,
+    field,
+    companyAddress,
+    city,
+    companyContact,
+    fieldSupervisor,
+  };
+
+  const regFiles: Record<string, UploadedFile> = {};
+  for (const doc of item.dokumen ?? []) {
+    if (doc.jenis) {
+      regData[doc.jenis] = doc.nama_file;
+      regData[`${doc.jenis}DocId`] = String(doc.id);
+      regFiles[doc.jenis] = { name: doc.nama_file, size: doc.ukuran ?? 0 };
+    }
+  }
+
+  const c1 = item.penyelesaian?.find((p) => p.tahap === 1);
+  const c2 = item.penyelesaian?.find((p) => p.tahap === 2);
+  const ext = item.perpanjangan?.[item.perpanjangan.length - 1];
+
+  const c1Data: Record<string, string> = {};
+  const c1Files: Record<string, UploadedFile> = {};
+  for (const doc of c1?.dokumen ?? []) {
+    if (doc.jenis) {
+      c1Data[doc.jenis] = doc.nama_file;
+      c1Data[`${doc.jenis}DocId`] = String(doc.id);
+      c1Files[doc.jenis] = { name: doc.nama_file, size: doc.ukuran ?? 0 };
+    }
+  }
+
+  const c2Data: Record<string, string> = {};
+  const c2Files: Record<string, UploadedFile> = {};
+  for (const doc of c2?.dokumen ?? []) {
+    if (doc.jenis) {
+      c2Data[doc.jenis] = doc.nama_file;
+      c2Data[`${doc.jenis}DocId`] = String(doc.id);
+      c2Files[doc.jenis] = { name: doc.nama_file, size: doc.ukuran ?? 0 };
+    }
+  }
+
+  const extData: Record<string, string> = ext
+    ? {
+        extId: String(ext.id),
+        alasan: ext.alasan || '',
+        durasi: ext.durasi_bulan != null ? String(ext.durasi_bulan) : '',
+      }
+    : {};
+  const extFiles: Record<string, UploadedFile> = {};
+  for (const doc of ext?.dokumen ?? []) {
+    if (doc.jenis) {
+      extData[doc.jenis] = doc.nama_file;
+      extData[`${doc.jenis}DocId`] = String(doc.id);
+      extFiles[doc.jenis] = { name: doc.nama_file, size: doc.ukuran ?? 0 };
+    }
+  }
+
+  const rawStatus = item.status || 'NONE';
+  const regStatus = (rawStatus === 'STAFF_APPROVED' ? 'APPROVED' : rawStatus) as ReviewStatus;
+
+  return {
+    nim,
+    name,
+    email,
+    phone,
+    company,
+    field,
+    companyAddress,
+    city,
+    companyContact,
+    fieldSupervisor,
+    regStatus,
+    regData,
+    regFormDoc: {
+      nama: name,
+      nim,
+      semester: '',
+      alamat: item.data_pribadi?.alamat || '',
+      telp: phone,
+      email,
+      topik: item.data_kp?.judul_kp || '',
+      dosen1,
+      dosen2: dosen2 || '-',
+      company,
+      companyAddress,
+      city,
+      companyContact,
+      fieldSupervisor,
+      tanggalPengajuan: item.submitted_at ? item.submitted_at.slice(0, 10) : '',
+    },
+    regFiles,
+    regSubmittedAt: item.submitted_at ?? undefined,
+    regNote: item.catatan ?? undefined,
+    prodiApprovalStatus:
+      rawStatus === 'REJECTED'
+        ? 'REJECTED'
+        : item.dosen_pembimbing && rawStatus === 'APPROVED'
+        ? 'APPROVED'
+        : rawStatus === 'STAFF_APPROVED' || rawStatus === 'APPROVED'
+        ? 'PENDING'
+        : 'NONE',
+    assignedDosen: item.dosen_pembimbing?.name ?? undefined,
+    c1Status: c1?.status as ReviewStatus | undefined,
+    c1Data: c1 ? c1Data : undefined,
+    c1Files: c1 ? c1Files : undefined,
+    c1SubmittedAt: c1?.submitted_at ?? undefined,
+    c1Note: c1?.catatan ?? undefined,
+    c2Status: c2?.status as ReviewStatus | undefined,
+    c2Data: c2 ? c2Data : undefined,
+    c2Files: c2 ? c2Files : undefined,
+    c2SubmittedAt: c2?.submitted_at ?? undefined,
+    c2Note: c2?.catatan ?? undefined,
+    extStatus: ext?.status as ReviewStatus | undefined,
+    extData: ext ? extData : undefined,
+    extFiles: ext ? extFiles : undefined,
+    extSubmittedAt: ext?.submitted_at ?? undefined,
+    extNote: ext?.catatan ?? undefined,
+    logbookEntries: [],
+  };
+}
+
+async function resolvePendaftaranIdByNim(nim: string, explicitId?: string): Promise<string> {
+  if (explicitId) return explicitId;
+  const res = await http<{ success: boolean; data: BackendStaffPendaftaran[] }>(
+    '/kp/staff/pendaftaran',
+  );
+  const found = (res.data ?? []).find((item) => item.mahasiswa?.nomor_induk === nim);
+  if (!found) throw new Error('Pendaftaran KP mahasiswa tidak ditemukan.');
+  return String(found.id);
+}
+
 export const kpStaffApi = {
+  async fetchDocumentBlobUrl(docId: string | number): Promise<string> {
+    const token = getAuthToken();
+    const res = await fetch(`${API}/kp/dokumen/${docId}/download`, {
+      headers: {
+        Accept: 'application/pdf,image/jpeg,image/png,application/octet-stream,*/*',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    });
+    if (!res.ok) {
+      throw new Error(`Gagal mengunduh dokumen (${res.status}).`);
+    }
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
+  },
+
   async getSnapshot(): Promise<StaffSnapshot> {
-    await delay(150);
-    const students = readStudents();
+    const res = await http<{ success: boolean; data: BackendStaffPendaftaran[] }>(
+      '/kp/staff/pendaftaran',
+    );
+    const students = Array.isArray(res.data)
+      ? res.data.map(mapStaffPendaftaranToStudent)
+      : [];
     const notifications = loadKpNotifications().filter((n) => n.target === 'staff');
 
     return {
@@ -597,60 +848,19 @@ export const kpStaffApi = {
     };
   },
 
-  async approveRegistration(nim: string): Promise<void> {
-    await delay();
-    const students = readStudents();
-    const idx = students.findIndex((s) => s.nim === nim);
-    if (idx === -1) throw new Error('Mahasiswa tidak ditemukan.');
-
-    students[idx] = {
-      ...students[idx],
-      regStatus: 'APPROVED',
-      prodiApprovalStatus: 'PENDING',
-      regNote: undefined,
-    };
-    writeStudents(students);
-
-    pushKpNotification({
-      target: 'prodi',
-      nim,
-      title: 'Penetapan Dosen Pembimbing KP',
-      body: `Berkas KP ${students[idx].name} (${nim}) sudah divalidasi Staff. Silakan tetapkan dosen pembimbing.`,
-      to: '/app/prodi/penetapan-dosen',
-    });
-
-    pushKpNotification({
-      target: 'mahasiswa',
-      nim,
-      title: 'Berkas KP Divalidasi Staff',
-      body: `Berkas pendaftaran KP Anda${
-        students[idx].company ? ` di ${students[idx].company}` : ''
-      } telah divalidasi Staff dan diteruskan ke Kaprodi/Sekprodi untuk penetapan dosen pembimbing.`,
-      to: '/app/pendaftaran',
+  async approveRegistration(nim: string, pendaftaranId?: string): Promise<void> {
+    const id = await resolvePendaftaranIdByNim(nim, pendaftaranId);
+    await http(`/kp/staff/pendaftaran/${id}/approve`, {
+      method: 'PATCH',
     });
   },
 
-  async rejectRegistration(nim: string, note: string): Promise<void> {
-    await delay();
-    const students = readStudents();
-    const idx = students.findIndex((s) => s.nim === nim);
-    if (idx === -1) throw new Error('Mahasiswa tidak ditemukan.');
-
+  async rejectRegistration(nim: string, note: string, pendaftaranId?: string): Promise<void> {
+    const id = await resolvePendaftaranIdByNim(nim, pendaftaranId);
     const cleanNote = note.trim() || 'Pendaftaran KP memerlukan perbaikan.';
-    students[idx] = {
-      ...students[idx],
-      regStatus: 'REJECTED',
-      prodiApprovalStatus: 'NONE',
-      regNote: cleanNote,
-    };
-    writeStudents(students);
-
-    pushKpNotification({
-      target: 'mahasiswa',
-      nim,
-      title: 'Pendaftaran KP Ditolak',
-      body: cleanNote,
-      to: '/app/pendaftaran',
+    await http(`/kp/staff/pendaftaran/${id}/reject`, {
+      method: 'PATCH',
+      body: JSON.stringify({ catatan: cleanNote }),
     });
   },
 
@@ -682,48 +892,37 @@ export const kpStaffApi = {
     return savedPeriod;
   },
 
-  async approveExtension(nim: string): Promise<void> {
-    await delay();
-    const students = readStudents();
-    const idx = students.findIndex((s) => s.nim === nim);
-    if (idx === -1) throw new Error('Mahasiswa tidak ditemukan.');
-
-    students[idx] = {
-      ...students[idx],
-      extStatus: 'APPROVED',
-      extNote: undefined,
-    };
-    writeStudents(students);
-
-    pushKpNotification({
-      target: 'mahasiswa',
-      nim,
-      title: 'Perpanjangan KP Disetujui',
-      body: 'Pengajuan perpanjangan Kerja Praktek Anda telah disetujui.',
-      to: '/app/perpanjangan',
+  async approveExtension(nim: string, extId?: string): Promise<void> {
+    let targetId = extId;
+    if (!targetId) {
+      const res = await http<{ success: boolean; data: BackendStaffPendaftaran[] }>(
+        '/kp/staff/pendaftaran',
+      );
+      const found = (res.data ?? []).find((item) => item.mahasiswa?.nomor_induk === nim);
+      const latestExt = found?.perpanjangan?.[found.perpanjangan.length - 1];
+      targetId = latestExt ? String(latestExt.id) : undefined;
+    }
+    if (!targetId) throw new Error('Pengajuan perpanjangan tidak ditemukan.');
+    await http(`/kp/staff/perpanjangan/${targetId}/approve`, {
+      method: 'PATCH',
     });
   },
 
-  async rejectExtension(nim: string, note: string): Promise<void> {
-    await delay();
-    const students = readStudents();
-    const idx = students.findIndex((s) => s.nim === nim);
-    if (idx === -1) throw new Error('Mahasiswa tidak ditemukan.');
-
+  async rejectExtension(nim: string, note: string, extId?: string): Promise<void> {
+    let targetId = extId;
+    if (!targetId) {
+      const res = await http<{ success: boolean; data: BackendStaffPendaftaran[] }>(
+        '/kp/staff/pendaftaran',
+      );
+      const found = (res.data ?? []).find((item) => item.mahasiswa?.nomor_induk === nim);
+      const latestExt = found?.perpanjangan?.[found.perpanjangan.length - 1];
+      targetId = latestExt ? String(latestExt.id) : undefined;
+    }
+    if (!targetId) throw new Error('Pengajuan perpanjangan tidak ditemukan.');
     const cleanNote = note.trim() || 'Pengajuan perpanjangan KP ditolak.';
-    students[idx] = {
-      ...students[idx],
-      extStatus: 'REJECTED',
-      extNote: cleanNote,
-    };
-    writeStudents(students);
-
-    pushKpNotification({
-      target: 'mahasiswa',
-      nim,
-      title: 'Perpanjangan KP Ditolak',
-      body: cleanNote,
-      to: '/app/perpanjangan',
+    await http(`/kp/staff/perpanjangan/${targetId}/reject`, {
+      method: 'PATCH',
+      body: JSON.stringify({ catatan: cleanNote }),
     });
   },
 

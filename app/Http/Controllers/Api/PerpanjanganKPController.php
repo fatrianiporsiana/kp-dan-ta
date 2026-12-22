@@ -84,7 +84,9 @@ class PerpanjanganKPController extends Controller
 
         $validated = $this->validateForm($request);
 
-        $perpanjangan = $pendaftaran->perpanjangan()->create($validated + [
+        $perpanjangan = $pendaftaran->perpanjangan()->create([
+            'alasan' => $validated['alasan'],
+            'durasi_bulan' => $validated['durasi_bulan'] ?? 1,
             'status' => 'DRAFT',
         ]);
 
@@ -173,14 +175,26 @@ class PerpanjanganKPController extends Controller
             ], 409);
         }
 
+        $jenis = (string) $request->input('jenis', 'scan_perpanjangan');
+        if (!in_array($jenis, ['scan_perpanjangan', 'kartuBimbingan', 'frsSemesterDepan', 'buktiPembayaran'], true)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Jenis dokumen perpanjangan tidak valid.',
+            ], 422);
+        }
+
+        $fileRule = in_array($jenis, ['frsSemesterDepan', 'buktiPembayaran'], true)
+            ? AturanBerkas::pdfAtauGambar(5120)
+            : AturanBerkas::pdf(5120);
+
         $request->validate([
-            'file' => AturanBerkas::pdf(5120),
+            'file' => $fileRule,
         ]);
 
         $file = $request->file('file');
 
-        // Simpan file baru dulu; scan lama dihapus setelah yang baru berhasil dibuat.
-        $scanLama = $perpanjangan->dokumen()->get();
+        // Simpan file baru dulu; scan lama dengan jenis yang sama dihapus setelah yang baru berhasil dibuat.
+        $scanLama = $perpanjangan->dokumen()->where('jenis', $jenis)->get();
 
         $path = $file->store(
             'dokumen-kp/perpanjangan/' . $perpanjangan->id,
@@ -188,7 +202,7 @@ class PerpanjanganKPController extends Controller
         );
 
         $perpanjangan->dokumen()->create([
-            'jenis' => 'scan_perpanjangan',
+            'jenis' => $jenis,
             'nama_file' => $file->getClientOriginalName(),
             'path' => $path,
             'ukuran' => $file->getSize(),
@@ -340,7 +354,7 @@ class PerpanjanganKPController extends Controller
         return $request->validate([
             'alasan' => ['required', 'string', 'max:2000'],
             'durasi_bulan' => [
-                'required',
+                'nullable',
                 'integer',
                 'min:1',
                 'max:' . self::MAKS_DURASI_BULAN,

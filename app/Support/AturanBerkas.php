@@ -51,6 +51,20 @@ final class AturanBerkas
     }
 
     /**
+     * @return list<string>
+     */
+    public static function pdfAtauGambar(int $maksKb = 5120): array
+    {
+        return [
+            'required',
+            'file',
+            'mimes:pdf,jpg,jpeg,png',
+            'mimetypes:' . implode(',', [...self::MIME_PDF, ...self::MIME_GAMBAR]),
+            'max:' . $maksKb,
+        ];
+    }
+
+    /**
      * Template dokumen: PDF, Word, atau Excel.
      *
      * @return list<string>

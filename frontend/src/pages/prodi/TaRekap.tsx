@@ -214,8 +214,8 @@ export default function TaRekap() {
             Ubah kata kunci pencarian atau filter peran/status untuk melihat data.
           </EmptyState>
         ) : (
-          <div className="overflow-x-auto rounded-xl border border-slate-200">
-            <table className="w-full text-left border-collapse text-xs">
+          <div className="w-full overflow-x-auto rounded-xl border border-slate-200">
+            <table className="w-full min-w-[1040px] text-left border-collapse text-xs">
               <thead>
                 <tr className="bg-slate-50 border-b border-slate-200 text-[#0038BC]">
                   <th className="py-3 px-3 font-bold">Mahasiswa</th>
@@ -289,7 +289,7 @@ export default function TaRekap() {
                           <span className="text-slate-400">-</span>
                         )}
                       </td>
-                      <td className="py-3 px-3">
+                      <td className="py-3 px-3 min-w-[180px] whitespace-normal break-words">
                         {examinerNames.length > 0 ? (
                           <div className="space-y-0.5">
                             {examinerNames.map((nm, idx) => (
@@ -308,7 +308,7 @@ export default function TaRekap() {
                           <span className="text-slate-400">-</span>
                         )}
                       </td>
-                      <td className="py-3 px-3">
+                      <td className="py-3 px-3 min-w-[170px] whitespace-normal break-words">
                         {sched ? (
                           <div className="space-y-0.5">
                             <p className="font-semibold text-slate-800">{fmtDate(sched.date)}</p>

@@ -231,6 +231,11 @@ Route::prefix('kp')
             [PendaftaranKPController::class, 'assignPembimbing']
         );
 
+        Route::patch(
+            '/staff/pendaftaran/{pendaftaran}/pembimbing/reject',
+            [PendaftaranKPController::class, 'rejectByProdi']
+        );
+
         // Membuka kunci nilai KP yang sudah final untuk koreksi
         Route::patch('/staff/penilaian/{pendaftaran}/buka', [PenilaianKPController::class, 'bukaKunci']);
     });

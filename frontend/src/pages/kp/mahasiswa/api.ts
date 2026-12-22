@@ -1,4 +1,5 @@
 import { type Status } from '../../../types';
+import { API, getAuthToken, http } from '../../../lib/http';
 import {
   getDetailedKpGrade,
   type StoredKpGradePayload,
@@ -81,6 +82,13 @@ export interface KartuBimbinganPeriod {
 export interface LecturerQuotaInfo {
   name: string;
   maxQuota: number;
+}
+
+export interface DosenOption {
+  id: number;
+  nomor_induk?: string;
+  name: string;
+  email?: string;
 }
 
 export interface StudentKP {
@@ -441,7 +449,6 @@ function makeStudent(nim: string, name: string, phoneSuffix: string): StudentKP 
 }
 
 const SEED_STUDENTS: StudentKP[] = [
-  makeStudent('2210001', 'Budi Santoso', '90'),
   makeStudent('2210002', 'Siti Nurhaliza', '91'),
   makeStudent('2210003', 'Andi Wijaya', '92'),
   makeStudent('2210004', 'Dewi Lestari', '93'),
@@ -557,11 +564,202 @@ function isAnnouncementList(
   );
 }
 
+interface BackendDosenRef {
+  id: number;
+  nomor_induk?: string | null;
+  name?: string | null;
+  email?: string | null;
+}
+
+interface BackendDokumenItem {
+  id: number;
+  jenis: string;
+  nama_file: string;
+  ukuran?: number;
+  mime_type?: string;
+}
+
+interface BackendPendaftaranKP {
+  id: number;
+  status: string;
+  catatan?: string | null;
+  submitted_at?: string | null;
+  mahasiswa?: {
+    id: number;
+    nomor_induk?: string | null;
+    name?: string | null;
+    email?: string | null;
+  } | null;
+  data_pribadi?: {
+    alamat?: string | null;
+    tempat_lahir?: string | null;
+    tanggal_lahir?: string | null;
+    email_widyatama?: string | null;
+    nomor_telepon?: string | null;
+    ipk?: string | number | null;
+  } | null;
+  data_kp?: {
+    judul_kp?: string | null;
+    jenis_kp?: string | null;
+    angkatan?: number | null;
+  } | null;
+  perusahaan?: {
+    nama?: string | null;
+    bidang_usaha?: string | null;
+    alamat?: string | null;
+    kota?: string | null;
+    kontak?: string | null;
+    pembimbing_lapangan?: string | null;
+  } | null;
+  dosen_usulan?: {
+    dosen_1?: BackendDosenRef | null;
+    dosen_2?: BackendDosenRef | null;
+  } | null;
+  dosen_pembimbing?: BackendDosenRef | null;
+  dokumen?: BackendDokumenItem[];
+  penyelesaian?: Array<{ status?: string; tahap?: number }>;
+  perpanjangan?: Array<{ status?: string; catatan?: string | null }>;
+}
+
+function deriveAngkatan(nim: string): number {
+  const currentYear = new Date().getFullYear();
+  const match = nim.trim().match(/^(\d{2})/);
+  if (match) {
+    const year = 2000 + Number(match[1]);
+    if (year >= 2000 && year <= currentYear + 1) return year;
+  }
+  return currentYear;
+}
+
+function mapBackendPendaftaranToSnapshot(
+  nim: string,
+  p: BackendPendaftaranKP | null,
+  notifications: KpNotification[],
+  announcements: { id: string; title: string; body: string; at: string }[],
+): Snapshot {
+  if (!p) {
+    return {
+      nim,
+      name: '',
+      email: '',
+      company: '',
+      fieldSupervisor: '',
+      regStatus: 'NONE',
+      regData: {},
+      logbookEntries: [],
+      logbookDetails: loadKpLogbookDetails(nim),
+      notifications,
+      announcements,
+    };
+  }
+
+  const mhsName = p.mahasiswa?.name || '';
+  const mhsNim = p.mahasiswa?.nomor_induk || nim;
+  const email = p.data_pribadi?.email_widyatama || p.mahasiswa?.email || '';
+  const company = p.perusahaan?.nama || '';
+  const fieldSupervisor = p.perusahaan?.pembimbing_lapangan || '';
+  const dosen1 = p.dosen_usulan?.dosen_1?.name || '';
+  const dosen2 = p.dosen_usulan?.dosen_2?.name || '';
+
+  const regData: Record<string, string> = {
+    jalurKp: p.data_kp?.jenis_kp === 'rekognisi' ? 'Magang Rekognisi' : 'Magang',
+    ipk: p.data_pribadi?.ipk != null ? String(p.data_pribadi.ipk) : '',
+    ttl: p.data_pribadi?.tempat_lahir || '',
+    tgl: p.data_pribadi?.tanggal_lahir || '',
+    email,
+    telp: p.data_pribadi?.nomor_telepon || '',
+    alamat: p.data_pribadi?.alamat || '',
+    judul: p.data_kp?.judul_kp || '',
+    dosen: dosen1,
+    dosen2,
+    company,
+    field: p.perusahaan?.bidang_usaha || '',
+    companyAddress: p.perusahaan?.alamat || '',
+    city: p.perusahaan?.kota || '',
+    companyContact: p.perusahaan?.kontak || '',
+    fieldSupervisor,
+  };
+
+  for (const doc of p.dokumen ?? []) {
+    if (doc.jenis) {
+      regData[doc.jenis] = doc.nama_file;
+      regData[`${doc.jenis}DocId`] = String(doc.id);
+    }
+  }
+
+  const regFormDoc: KPFormDocument = {
+    nama: mhsName,
+    nim: mhsNim,
+    semester: '',
+    alamat: p.data_pribadi?.alamat || '',
+    telp: p.data_pribadi?.nomor_telepon || '',
+    email,
+    topik: p.data_kp?.judul_kp || '',
+    dosen1,
+    dosen2: dosen2 || '-',
+    company,
+    companyAddress: p.perusahaan?.alamat || '',
+    city: p.perusahaan?.kota || '',
+    companyContact: p.perusahaan?.kontak || '',
+    fieldSupervisor,
+    tanggalPengajuan: p.submitted_at ? p.submitted_at.slice(0, 10) : '',
+  };
+
+  const latestExt = p.perpanjangan?.[p.perpanjangan.length - 1];
+
+  return {
+    nim: mhsNim,
+    name: mhsName,
+    email,
+    company,
+    fieldSupervisor,
+    regStatus: (p.status as Status) || 'NONE',
+    regData,
+    regFormDoc,
+    regSubmittedAt: p.submitted_at ?? undefined,
+    regNote: p.catatan ?? undefined,
+    prodiApprovalStatus: p.dosen_pembimbing ? 'APPROVED' : 'NONE',
+    assignedDosen: p.dosen_pembimbing?.name ?? undefined,
+    extStatus: latestExt?.status as Status | undefined,
+    extNote: latestExt?.catatan ?? undefined,
+    logbookEntries: [],
+    logbookDetails: loadKpLogbookDetails(mhsNim),
+    notifications,
+    announcements,
+  };
+}
+
 export const kpApi = {
+  async getDosenOptions(): Promise<DosenOption[]> {
+    const res = await http<{ success: boolean; data: DosenOption[] }>('/dosen');
+    return Array.isArray(res.data) ? res.data : [];
+  },
+
+  async getCityOptions(query: string): Promise<string[]> {
+    const q = query.trim();
+    if (!q) return CITY_OPTIONS;
+    const res = await http<{ success: boolean; data: string[] }>(
+      `/kota?q=${encodeURIComponent(q)}&limit=15`,
+    );
+    return Array.isArray(res.data) ? res.data : [];
+  },
+
+  async fetchDocumentBlobUrl(docId: string | number): Promise<string> {
+    const token = getAuthToken();
+    const res = await fetch(`${API}/kp/dokumen/${docId}/download`, {
+      headers: {
+        Accept: 'application/pdf,application/octet-stream,*/*',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    });
+    if (!res.ok) {
+      throw new Error(`Gagal mengunduh dokumen (${res.status}).`);
+    }
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
+  },
+
   async getSnapshot(nim: string): Promise<Snapshot> {
-    await delay(200);
-    const students = loadKpStudents();
-    const me = students.find((s) => s.nim === nim);
     const notifications = loadKpNotifications().filter(
       (n) => n.target === 'mahasiswa' && (!n.nim || n.nim === nim),
     );
@@ -571,103 +769,79 @@ export const kpApi = {
       isAnnouncementList,
     );
 
-    return {
-      nim,
-      name: me?.name ?? 'Mahasiswa',
-      email: me?.email ?? '',
-      company: me?.company ?? '',
-      fieldSupervisor: me?.fieldSupervisor ?? '',
-      regStatus: me?.regStatus ?? 'NONE',
-      regData: me?.regData ?? {},
-      regFormDoc: me?.regFormDoc,
-      regSubmittedAt: me?.regSubmittedAt,
-      regNote: me?.regNote,
-      prodiApprovalStatus: me?.prodiApprovalStatus ?? 'NONE',
-      assignedDosen: me?.assignedDosen,
-      c1Status: me?.c1Status,
-      c1Data: me?.c1Data,
-      c1SubmittedAt: me?.c1SubmittedAt,
-      c1Note: me?.c1Note,
-      c2Status: me?.c2Status,
-      c2Data: me?.c2Data,
-      c2SubmittedAt: me?.c2SubmittedAt,
-      c2Note: me?.c2Note,
-      extStatus: me?.extStatus,
-      extNote: me?.extNote,
-      logbookEntries: me?.logbookEntries ?? [],
-      logbookDetails: loadKpLogbookDetails(nim),
-      grade: me?.grade,
-      gradeDetail: me ? getDetailedKpGrade(me.nim) : null,
-      notifications,
-      announcements,
-    };
+    const res = await http<{ success: boolean; data: BackendPendaftaranKP | null }>(
+      '/kp/pendaftaran',
+    );
+    return mapBackendPendaftaranToSnapshot(nim, res.data ?? null, notifications, announcements);
   },
 
-  async submitRegistration(nim: string, data: Record<string, string>) {
-    await delay();
-    const students = loadKpStudents();
-    const idx = findOrCreateStudentIndex(students, nim, data.nama);
+  async submitRegistration(
+    nim: string,
+    data: Record<string, string>,
+    files?: Record<string, File>,
+    dosenOptions?: DosenOption[],
+  ) {
+    const list = dosenOptions && dosenOptions.length > 0
+      ? dosenOptions
+      : await kpApi.getDosenOptions();
 
-    const {
-      company = '',
-      field = '',
-      companyAddress = '',
-      city = '',
-      companyContact = '',
-      fieldSupervisor = '',
-      ...regData
-    } = data;
+    const findDosenId = (name?: string): number | null => {
+      const target = (name || '').trim().toLowerCase();
+      if (!target) return null;
+      const found = list.find((d) => d.name.trim().toLowerCase() === target);
+      return found ? found.id : null;
+    };
 
-    const regFormDoc: KPFormDocument = {
-      nama: students[idx].name,
-      nim: students[idx].nim,
-      semester: regData.semester || '',
-      alamat: regData.alamat || '',
-      telp: regData.telp || '',
-      email: regData.email || students[idx].email,
-      topik: regData.judul || '',
-      dosen1: regData.dosen || '',
-      dosen2: regData.dosen2 || '-',
-      company,
-      companyAddress,
-      city,
-      companyContact,
-      fieldSupervisor,
-      tanggalPengajuan:
-        regData.tanggalPengajuan ||
-        new Date().toLocaleDateString('id-ID', {
-          day: 'numeric',
-          month: 'long',
-          year: 'numeric',
+    const dosen1Id = findDosenId(data.dosen);
+    if (!dosen1Id) {
+      throw new Error('Usulan Dosen Pembimbing 1 tidak ditemukan di daftar dosen.');
+    }
+    const dosen2Id = findDosenId(data.dosen2);
+
+    const jenisKp = (data.jalurKp || '').toLowerCase().includes('rekognisi')
+      ? 'rekognisi'
+      : 'non_rekognisi';
+
+    const created = await http<{ success: boolean; data: { id: number } }>(
+      '/kp/pendaftaran',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          alamat: data.alamat || '',
+          tempat_lahir: data.ttl || '',
+          tanggal_lahir: data.tgl || '',
+          email_widyatama: data.email || '',
+          nomor_telepon: data.telp || '',
+          ipk: Number(data.ipk),
+          judul_kp: data.judul || '',
+          jenis_kp: jenisKp,
+          angkatan: deriveAngkatan(nim),
+          dosen_usulan_1_id: dosen1Id,
+          dosen_usulan_2_id: dosen2Id && dosen2Id !== dosen1Id ? dosen2Id : null,
+          nama_perusahaan: data.company || '',
+          bidang_usaha: data.field || '',
+          alamat_perusahaan: data.companyAddress || '',
+          kota: data.city || '',
+          kontak_perusahaan: data.companyContact || '',
+          pembimbing_lapangan: data.fieldSupervisor || '',
         }),
-    };
+      },
+    );
 
-    students[idx] = {
-      ...students[idx],
-      company,
-      field,
-      companyAddress,
-      city,
-      companyContact,
-      fieldSupervisor,
-      regStatus: 'PENDING',
-      prodiApprovalStatus: 'NONE',
-      regData: { ...regData, company, field, companyAddress, city, companyContact, fieldSupervisor },
-      regFormDoc,
-      regSubmittedAt: now(),
-      regNote: undefined,
-    };
-    saveKpStudents(students);
-
-    pushKpNotification({
-      target: 'staff',
-      nim,
-      title: 'Pengajuan Pendaftaran KP',
-      body: `${students[idx].name} (${nim}) mengajukan pendaftaran KP${
-        company ? ` di ${company}` : ''
-      }.`,
-      to: `/app/verifikasi?nim=${encodeURIComponent(nim)}`,
-    });
+    const pendaftaranId = created.data?.id;
+    if (pendaftaranId && files) {
+      for (const jenis of ['transkrip', 'krs', 'bayar'] as const) {
+        const file = files[jenis];
+        if (!file) continue;
+        const formData = new FormData();
+        formData.append('jenis', jenis);
+        formData.append('file', file);
+        await http(`/kp/pendaftaran/${pendaftaranId}/dokumen`, {
+          method: 'POST',
+          body: formData,
+        });
+      }
+    }
   },
 
   async submitCompletionStage1(nim: string, data: Record<string, string>) {
@@ -777,27 +951,36 @@ export const kpApi = {
     });
   },
 
-  async submitExtension(nim: string, data: Record<string, string>) {
-    await delay();
-    const students = loadKpStudents();
-    const idx = findOrCreateStudentIndex(students, nim);
+  async submitExtension(
+    _nim: string,
+    data: Record<string, string>,
+    files?: Record<string, File>,
+  ) {
+    const created = await http<{ success: boolean; data: { id: number } }>(
+      '/kp/perpanjangan',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          alasan: data.alasan || '',
+          durasi_bulan: data.durasi_bulan ? Number(data.durasi_bulan) : 1,
+        }),
+      },
+    );
 
-    students[idx] = {
-      ...students[idx],
-      extStatus: 'PENDING',
-      extData: data,
-      extSubmittedAt: now(),
-      extNote: undefined,
-    };
-    saveKpStudents(students);
-
-    pushKpNotification({
-      target: 'staff',
-      nim,
-      title: 'Pengajuan Perpanjangan KP',
-      body: `${students[idx].name} (${nim}) mengajukan perpanjangan KP: ${data.alasan || '-'}`,
-      to: `/app/perpanjangan-kp?nim=${encodeURIComponent(nim)}`,
-    });
+    const perpanjanganId = created.data?.id;
+    if (perpanjanganId && files) {
+      for (const jenis of ['kartuBimbingan', 'frsSemesterDepan', 'buktiPembayaran'] as const) {
+        const file = files[jenis];
+        if (!file) continue;
+        const formData = new FormData();
+        formData.append('jenis', jenis);
+        formData.append('file', file);
+        await http(`/kp/perpanjangan/${perpanjanganId}/dokumen`, {
+          method: 'POST',
+          body: formData,
+        });
+      }
+    }
   },
 
   async decideExtensionByStaff(nim: string, approved: boolean, note = '') {

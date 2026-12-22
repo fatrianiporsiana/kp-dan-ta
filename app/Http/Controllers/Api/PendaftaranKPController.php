@@ -55,7 +55,8 @@ class PendaftaranKPController extends Controller
             'data' => [
                 'id' => $pendaftaran->id,
 
-                'status' => $pendaftaran->status,
+                'status' => $pendaftaran->status === 'STAFF_APPROVED' ? 'PENDING' : $pendaftaran->status,
+                'status_tahap' => $pendaftaran->status,
                 'catatan' => $pendaftaran->catatan,
                 'submitted_at' => $pendaftaran->submitted_at,
 
@@ -193,6 +194,7 @@ class PendaftaranKPController extends Controller
         $existing = PendaftaranKP::where('mahasiswa_id', $mahasiswa->id)
             ->whereIn('status', [
                 'PENDING',
+                'STAFF_APPROVED',
                 'APPROVED',
             ])
             ->exists();
@@ -651,7 +653,7 @@ class PendaftaranKPController extends Controller
         }
 
         $pendaftaran->update([
-            'status' => 'APPROVED',
+            'status' => 'STAFF_APPROVED',
             'catatan' => null,
         ]);
 
@@ -827,7 +829,7 @@ class PendaftaranKPController extends Controller
 
 
     /*
-     * Menentukan dosen pembimbing KP.
+     * Menentukan atau mengubah dosen pembimbing KP oleh Kaprodi/Sekprodi.
      */
     public function assignPembimbing(
         Request $request,
@@ -841,22 +843,34 @@ class PendaftaranKPController extends Controller
             ],
         ]);
 
-        if ($pendaftaran->status !== 'APPROVED') {
+        if (!in_array($pendaftaran->status, ['STAFF_APPROVED', 'APPROVED', 'REJECTED'], true)) {
             return response()->json([
                 'success' => false,
-                'message' => 'Dosen pembimbing hanya dapat ditentukan untuk pendaftaran yang sudah disetujui.',
+                'message' => 'Dosen pembimbing hanya dapat ditentukan setelah berkas disetujui Staff.',
             ], 409);
         }
 
-        if ($pendaftaran->pembimbing) {
+        $kuotaMaksimal = 4;
+        $jumlahBimbinganAktif = \App\Models\PembimbingKP::where('dosen_id', $validated['dosen_id'])
+            ->where('pendaftaran_kp_id', '!=', $pendaftaran->id)
+            ->whereHas('pendaftaranKP', fn ($q) => $q->where('status', 'APPROVED'))
+            ->count();
+
+        if ($jumlahBimbinganAktif >= $kuotaMaksimal) {
             return response()->json([
                 'success' => false,
-                'message' => 'Pendaftaran KP ini sudah memiliki dosen pembimbing.',
+                'message' => "Kuota dosen pembimbing KP sudah penuh ({$jumlahBimbinganAktif}/{$kuotaMaksimal}).",
             ], 409);
         }
 
-        $pendaftaran->pembimbing()->create([
-            'dosen_id' => $validated['dosen_id'],
+        $pendaftaran->pembimbing()->updateOrCreate(
+            ['pendaftaran_kp_id' => $pendaftaran->id],
+            ['dosen_id' => $validated['dosen_id']]
+        );
+
+        $pendaftaran->update([
+            'status' => 'APPROVED',
+            'catatan' => null,
         ]);
 
         $pendaftaran->load([
@@ -931,6 +945,42 @@ class PendaftaranKPController extends Controller
                 'dosen_pembimbing' => $formatDosen(
                     $pendaftaran->pembimbing?->dosen
                 ),
+            ],
+        ]);
+    }
+
+    /**
+     * Menolak penetapan/pendaftaran KP oleh Kaprodi/Sekprodi.
+     */
+    public function rejectByProdi(
+        Request $request,
+        PendaftaranKP $pendaftaran
+    ): JsonResponse {
+        if (!in_array($pendaftaran->status, ['STAFF_APPROVED', 'APPROVED', 'REJECTED'], true)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pendaftaran KP ini belum disetujui Staff.',
+            ], 409);
+        }
+
+        $validated = $request->validate([
+            'catatan' => ['required', 'string', 'max:1000'],
+        ]);
+
+        $pendaftaran->pembimbing()?->delete();
+
+        $pendaftaran->update([
+            'status' => 'REJECTED',
+            'catatan' => $validated['catatan'],
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Pendaftaran KP ditolak oleh Kaprodi/Sekprodi.',
+            'data' => [
+                'id' => $pendaftaran->id,
+                'status' => $pendaftaran->status,
+                'catatan' => $pendaftaran->catatan,
             ],
         ]);
     }

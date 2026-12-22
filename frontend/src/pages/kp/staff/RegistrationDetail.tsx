@@ -167,8 +167,8 @@ export function RegistrationDetail({
   const alamat = doc?.alamat || reg.alamat || '-';
   const telp = doc?.telp || student.phone || reg.telp || '-';
   const email = doc?.email || student.email || reg.email || '-';
-  const topik = doc?.topik || reg.judul || student.field || '-';
-  const dosen1 = doc?.dosen1 || student.assignedDosen || reg.dosen || '-';
+  const topik = doc?.topik || reg.judul || '-';
+  const dosen1 = doc?.dosen1 || reg.dosen || '-';
   const dosen2 = doc?.dosen2 || reg.dosen2 || '-';
   const company = doc?.company || student.company || reg.company || '-';
   const companyAddress = doc?.companyAddress || student.companyAddress || reg.companyAddress || '-';
@@ -244,6 +244,27 @@ export function RegistrationDetail({
   ) => {
     const fileName = sourceData?.[key] || sourceFiles?.[key]?.name || '';
     if (!fileName) return;
+    const docId = sourceData?.[`${key}DocId`];
+    if (docId) {
+      try {
+        const url = await kpStaffApi.fetchDocumentBlobUrl(docId);
+        const kind = /\.(png|jpe?g|webp|gif)$/i.test(fileName) ? 'image' : 'pdf';
+        setPreview({
+          label,
+          fileName,
+          url,
+          kind,
+          size: sourceFiles?.[key]?.size,
+        });
+        return;
+      } catch (err) {
+        setFeedback({
+          type: 'error',
+          msg: err instanceof Error ? err.message : `Berkas "${label}" gagal dimuat dari server.`,
+        });
+        return;
+      }
+    }
     setPreview(
       await resolveStaffFilePreview(key, label, fileName, sourceData, {
         size: sourceFiles?.[key]?.size,
@@ -260,18 +281,25 @@ export function RegistrationDetail({
     setBusy(true);
     try {
       if (approved) {
-        await kpStaffApi.approveRegistration(student.nim);
+        await kpStaffApi.approveRegistration(student.nim, reg.pendaftaranId);
         setFeedback({
           type: 'ok',
           msg: 'Pendaftaran KP disetujui oleh Staf dan diteruskan ke Kaprodi/Sekprodi untuk penetapan dosen pembimbing.',
         });
       } else {
-        await kpStaffApi.rejectRegistration(student.nim, note.trim() || 'Perlu dilengkapi');
+        await kpStaffApi.rejectRegistration(
+          student.nim,
+          note.trim() || 'Perlu dilengkapi',
+          reg.pendaftaranId,
+        );
         setFeedback({ type: 'ok', msg: 'Catatan penolakan/revisi telah dikirim.' });
       }
       await onReload();
-    } catch {
-      setFeedback({ type: 'error', msg: 'Gagal memproses verifikasi pendaftaran.' });
+    } catch (err) {
+      setFeedback({
+        type: 'error',
+        msg: err instanceof Error ? err.message : 'Gagal memproses verifikasi pendaftaran.',
+      });
     } finally {
       setBusy(false);
     }

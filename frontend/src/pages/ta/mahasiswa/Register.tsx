@@ -295,29 +295,29 @@ export default function Register() {
     });
 
   return (
-    <div className="max-w-3xl mx-auto space-y-5">
-      <DsSectionCard className="p-4 sm:p-5">
-        <DsStepIndicator steps={REG_STEPS} currentIndex={step} />
-      </DsSectionCard>
-
-      {rejected && <RejectionNote note={existing?.staffNote} title="Pendaftaran ditolak" />}
-
-      {/* ═══ STEP 1: DATA DIRI ═══ */}
-      {step === 0 && (
-        <DsSectionCard className="space-y-5">
-          <div className="flex items-center gap-3 border-b border-slate-200 pb-3">
-            <span className="rounded-xl bg-orange-50 text-[#e07016] p-2.5">
-              <FilePlus2 className="w-5 h-5" />
-            </span>
-            <div>
-              <h2 className="font-bold text-base sm:text-lg text-[#1d399c]">
-                Pendaftaran Tugas Akhir
-              </h2>
-              <p className="text-xs text-slate-500">
-                Data pribadi dari KP terisi otomatis bila tersedia dan tetap dapat diedit.
-              </p>
-            </div>
+    <div className="max-w-3xl mx-auto">
+      <DsSectionCard className="space-y-5">
+        <div className="flex items-center gap-3 border-b border-slate-200 pb-3">
+          <span className="rounded-xl bg-orange-50 text-[#EF8F00] p-2.5">
+            <FilePlus2 className="w-5 h-5" />
+          </span>
+          <div>
+            <h2 className="font-bold text-base sm:text-lg text-[#0038BC]">
+              Pendaftaran Tugas Akhir
+            </h2>
+            <p className="text-xs text-slate-500">
+              Data pribadi dari KP terisi otomatis bila tersedia dan tetap dapat diedit.
+            </p>
           </div>
+        </div>
+
+        <DsStepIndicator steps={REG_STEPS} currentIndex={step} />
+
+        {rejected && <RejectionNote note={existing?.staffNote} title="Pendaftaran ditolak" />}
+
+        {/* ═══ STEP 1: DATA DIRI ═══ */}
+        {step === 0 && (
+          <div className="border-t border-slate-200 pt-5 space-y-5">
 
           <div className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50/50 p-4 divide-y divide-slate-200">
             <div className="pb-2">
@@ -453,26 +453,18 @@ export default function Register() {
             </Field>
           </div>
 
-          <div className="flex justify-end pt-2">
+          <div className="flex justify-end border-t border-slate-200 pt-4">
             <DsPrimaryButton onClick={next}>
               <span>Selanjutnya</span>
               <ArrowRight className="w-4 h-4" />
             </DsPrimaryButton>
           </div>
-        </DsSectionCard>
+        </div>
       )}
 
       {/* ═══ STEP 2: LAMPIRAN + SUBMIT ═══ */}
       {step === 1 && (
-        <DsSectionCard className="space-y-5">
-          <div className="flex items-center gap-3 border-b border-slate-200 pb-3">
-            <span className="rounded-xl bg-orange-50 text-[#e07016] p-2.5">
-              <FilePlus2 className="w-5 h-5" />
-            </span>
-            <h2 className="font-bold text-base sm:text-lg text-[#1d399c]">
-              Form Tugas Akhir — Unggah Lampiran
-            </h2>
-          </div>
+        <div className="border-t border-slate-200 pt-5 space-y-5">
 
           <div className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-blue-100 bg-blue-50/40 p-3 text-sm font-medium">
             <span>
@@ -553,7 +545,7 @@ export default function Register() {
 
           {submitError && <Alert tone="danger">{submitError}</Alert>}
 
-          <div className="flex items-center justify-between gap-3 pt-2">
+          <div className="flex items-center justify-between gap-3 border-t border-slate-200 pt-4">
             <DsOutlineButton onClick={() => setStep(0)}>
               <ArrowLeft className="w-4 h-4" />
               Sebelumnya
@@ -563,8 +555,9 @@ export default function Register() {
               Kirim Permohonan TA
             </DsPrimaryButton>
           </div>
-        </DsSectionCard>
+        </div>
       )}
+      </DsSectionCard>
 
       <TaFormPreviewModal doc={livePreviewDoc} onClose={() => setLivePreviewDoc(null)} />
       <FileReaderModal preview={filePreview} onClose={() => setFilePreview(null)} />
