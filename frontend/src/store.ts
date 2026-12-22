@@ -1,23 +1,81 @@
-import {useState} from 'react';
-import {Db,User} from './types';
-/* MOCK DATA LAYER. Saat integrasi Laravel: ganti login/loginGoogle dengan
-   POST `${API}/auth/login` | `${API}/auth/google`, dan loadDb/saveDb dengan GET/PUT `${API}/kp/...`.
-   Komponen UI tidak perlu diubah. */
-export const API=process.env.REACT_APP_API_URL||'http://localhost:8000/api';
-type U=User&{password:string};
-const USERS:U[]=[
-{id:1,name:'Budi Santoso',email:'budi@student.widyatama.ac.id',nim:'2210001',password:'password',roles:['mahasiswa']},
-{id:2,name:'Siti Rahma, S.Kom.',email:'staff@widyatama.ac.id',password:'password',roles:['staff']},
-{id:3,name:'Dr. Andi Wijaya, M.T.',email:'kaprodi@widyatama.ac.id',password:'password',roles:['kaprodi','dosen_pembimbing','dosen_penguji']},
-{id:4,name:'Ir. Dewi Lestari, M.Kom.',email:'sekprodi@widyatama.ac.id',password:'password',roles:['sekprodi','dosen_pembimbing','dosen_penguji']},
-{id:5,name:'Rudi Hartono, M.T.',email:'dosen@widyatama.ac.id',password:'password',roles:['dosen_pembimbing','dosen_penguji']}];
-const strip=({password,...u}:U):User=>u;
-export async function login(email:string,pw:string):Promise<User>{
-  const u=USERS.find(x=>x.email===email.trim().toLowerCase()&&x.password===pw);
-  if(!u)throw new Error('Email atau kata sandi salah.');return strip(u)}
-export async function loginGoogle(email:string):Promise<User>{
-  const u=USERS.find(x=>x.email===email.trim().toLowerCase());
-  if(!u)throw new Error('Akun Google tidak terdaftar di sistem.');return strip(u)}
+import { useState } from 'react';
+import { clearAuthToken, http, setAuthToken } from './lib/http';
+import { Db, Role, User } from './types';
+
+export { API } from './lib/http';
+
+interface BackendUser {
+  id: number;
+  name: string;
+  email: string;
+  nim?: string;
+  nomor_induk?: string;
+  roles?: string[];
+}
+
+function normalizeRoles(rawRoles: string[] = []): Role[] {
+  const out = new Set<Role>();
+  for (const r of rawRoles) {
+    if (r === 'dosen') {
+      out.add('dosen_pembimbing');
+      out.add('dosen_penguji');
+    } else if (
+      r === 'mahasiswa' ||
+      r === 'dosen_pembimbing' ||
+      r === 'dosen_penguji' ||
+      r === 'kaprodi' ||
+      r === 'sekprodi' ||
+      r === 'staff'
+    ) {
+      out.add(r);
+    }
+  }
+  return Array.from(out);
+}
+
+export function mapBackendUser(raw: BackendUser): User {
+  return {
+    id: raw.id,
+    name: raw.name,
+    email: raw.email,
+    nim: raw.nim ?? raw.nomor_induk,
+    roles: normalizeRoles(raw.roles),
+  };
+}
+
+export async function login(loginInput: string, pw: string): Promise<User> {
+  const res = await http<{ data: { user: BackendUser; token: string } }>('/auth/login', {
+    method: 'POST',
+    body: JSON.stringify({ login: loginInput.trim(), password: pw }),
+  });
+  setAuthToken(res.data.token);
+  return mapBackendUser(res.data.user);
+}
+
+export async function loginGoogle(credential: string): Promise<User> {
+  const res = await http<{ data: { user: BackendUser; token: string } }>('/auth/google', {
+    method: 'POST',
+    body: JSON.stringify({ credential }),
+  });
+  setAuthToken(res.data.token);
+  return mapBackendUser(res.data.user);
+}
+
+export async function fetchMe(): Promise<User> {
+  const res = await http<{ data: { user: BackendUser } }>('/auth/me');
+  return mapBackendUser(res.data.user);
+}
+
+export async function logoutApi(): Promise<void> {
+  try {
+    await http('/auth/logout', { method: 'POST' });
+  } catch {
+    // Best-effort logout
+  } finally {
+    clearAuthToken();
+  }
+}
+
 const K='kp_db';const I={status:'NONE'} as const;
 const init=():Db=>({reg:{...I},c1:{...I},c2:{...I},ext:{...I},notifs:[]});
 export const loadDb=():Db=>{try{return JSON.parse(localStorage.getItem(K)||'')}catch{return init()}};

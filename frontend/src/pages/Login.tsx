@@ -158,7 +158,7 @@ export default function Login() {
               label="Email / Akun Pengguna"
               Icon={FiUser}
               hasError={Boolean(err)}
-              type="email"
+              type="text"
               placeholder="Masukkan email/NPM/NIP/username yang terdaftar"
               value={email}
               onChange={(e) => setE(e.target.value)}

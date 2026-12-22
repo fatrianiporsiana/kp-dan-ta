@@ -88,6 +88,13 @@ import {
 
 function Guard({ need, children }: { need: 'user' | 'mod' | 'role'; children: ReactElement }) {
   const a = useAuth();
+  if (a.checking) {
+    return (
+      <div className="min-h-screen flex items-center justify-center bg-slate-50 text-sm text-slate-500">
+        Memeriksa sesi…
+      </div>
+    );
+  }
   if (!a.user) return <Navigate to="/login" replace />;
   if (need !== 'user' && !a.mod) return <Navigate to="/modules" replace />;
   if (need === 'role' && !a.role) return <Navigate to="/roles" replace />;
