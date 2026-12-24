@@ -19,13 +19,10 @@ import { Alert } from '../../../components/ui';
 import { DsSectionCard } from '../../../components/DesignSystem';
 import { ActionPopup, useActionPopup } from '../../../components/ActionPopup';
 import {
-  KP_ANNOUNCEMENTS_UPDATED_EVENT,
-  KP_DOC_SETTINGS_UPDATED_EVENT,
+  DEFAULT_KP_DOC_SETTINGS,
   MAX_WORD_TEMPLATE_MB,
   formatRentangTanggalIndo,
   formatTanggalIndo,
-  getKpAnnouncements,
-  getKpDocumentSettings,
   isValidDateRange,
   isWordTemplateFile,
   kpStaffApi,
@@ -176,12 +173,19 @@ function SettingsMenuHome({
 
 /* ───────────────────────── 2. Sub-Halaman Template Dokumen KP ───────────────────────── */
 
-function TemplateSettingsView({ settings }: { settings: KpDocumentSettings }) {
+function TemplateSettingsView({
+  settings,
+  onReload,
+}: {
+  settings: KpDocumentSettings;
+  onReload: () => Promise<void>;
+}) {
   const nav = useNavigate();
   const { popup, showSuccess, showError, closePopup } = useActionPopup();
 
   const [stagedKp, setStagedKp] = useState<UploadedTemplateMeta | null>(null);
   const [stagedKuesioner, setStagedKuesioner] = useState<UploadedTemplateMeta | null>(null);
+  const [stagedFiles, setStagedFiles] = useState<{ kp?: File; kuesioner?: File }>({});
   const [uploadingSlot, setUploadingSlot] = useState<'kp' | 'kuesioner' | null>(null);
   const [savingSlot, setSavingSlot] = useState<'kp' | 'kuesioner' | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<'kp' | 'kuesioner' | null>(null);
@@ -211,6 +215,7 @@ function TemplateSettingsView({ settings }: { settings: KpDocumentSettings }) {
       }
 
       const meta = await readFileAsTemplateMeta(file);
+      setStagedFiles((prev) => ({ ...prev, [slot]: file }));
       if (slot === 'kp') {
         setStagedKp(meta);
       } else {
@@ -228,14 +233,17 @@ function TemplateSettingsView({ settings }: { settings: KpDocumentSettings }) {
 
   const handleSaveSlot = async (slot: 'kp' | 'kuesioner') => {
     const staged = slot === 'kp' ? stagedKp : stagedKuesioner;
-    if (!staged) return;
+    const rawFile = stagedFiles[slot];
+    if (!staged || !rawFile) return;
 
     setSavingSlot(slot);
     try {
-      const latest = getKpDocumentSettings();
-      await kpStaffApi.saveDocumentSettings({
-        ...latest,
-        ...(slot === 'kp' ? { templateFormKp: staged } : { templateKuesioner: staged }),
+      await kpStaffApi.uploadKpTemplate(slot, rawFile);
+      await onReload();
+      setStagedFiles((prev) => {
+        const next = { ...prev };
+        delete next[slot];
+        return next;
       });
       if (slot === 'kp') {
         setStagedKp(null);
@@ -245,8 +253,8 @@ function TemplateSettingsView({ settings }: { settings: KpDocumentSettings }) {
       showSuccess(
         'Template Berhasil Disimpan',
         slot === 'kp'
-          ? `Template Laporan KP (${staged.name}) berhasil diunggah dan disimpan.`
-          : `Template Kuesioner KP (${staged.name}) berhasil diunggah dan disimpan.`,
+          ? `Template Laporan KP (${staged.name}) berhasil diunggah dan disimpan ke server.`
+          : `Template Kuesioner KP (${staged.name}) berhasil diunggah dan disimpan ke server.`,
       );
     } catch (err) {
       showError(
@@ -260,6 +268,26 @@ function TemplateSettingsView({ settings }: { settings: KpDocumentSettings }) {
 
   const handlePreviewMeta = async (slot: 'kp' | 'kuesioner', meta: UploadedTemplateMeta) => {
     const label = slot === 'kp' ? 'Template Laporan KP' : 'Template Kuesioner KP';
+    if (meta.kode && !meta.dataUrl) {
+      try {
+        const url = await kpStaffApi.fetchTemplateBlobUrl(meta.kode);
+        setPreview({
+          label,
+          fileName: meta.name,
+          url,
+          kind: meta.name.toLowerCase().endsWith('.pdf') ? 'pdf' : 'word',
+          size: meta.size,
+          updatedAt: meta.updatedAt,
+        });
+        return;
+      } catch (err) {
+        showError(
+          'Pratinjau Gagal',
+          err instanceof Error ? err.message : `Template "${label}" tidak dapat dimuat.`,
+        );
+        return;
+      }
+    }
     setPreview(
       await resolveStaffFilePreview(slot, label, meta.name, undefined, {
         size: meta.size,
@@ -273,13 +301,8 @@ function TemplateSettingsView({ settings }: { settings: KpDocumentSettings }) {
     if (!deleteTarget) return;
     setDeleting(true);
     try {
-      const latest = getKpDocumentSettings();
-      await kpStaffApi.saveDocumentSettings({
-        ...latest,
-        ...(deleteTarget === 'kp'
-          ? { templateFormKp: undefined }
-          : { templateKuesioner: undefined }),
-      });
+      await kpStaffApi.deleteKpTemplate(deleteTarget);
+      await onReload();
       const label =
         deleteTarget === 'kp' ? 'Template Laporan KP' : 'Template Kuesioner KP';
       setDeleteTarget(null);
@@ -496,9 +519,8 @@ function PeriodeKartuSettingsView({ settings }: { settings: KpDocumentSettings }
 
     setSaving(true);
     try {
-      const latest = getKpDocumentSettings();
       await kpStaffApi.saveDocumentSettings({
-        ...latest,
+        ...settings,
         tanggalMulaiBimbingan: startDate,
         tanggalSelesaiBimbingan: endDate,
         batasWaktuBimbingan: endDate,
@@ -512,8 +534,8 @@ function PeriodeKartuSettingsView({ settings }: { settings: KpDocumentSettings }
       );
     } catch (err) {
       showError(
-        'Gagal Menyimpan Periode',
-        err instanceof Error ? err.message : 'Terjadi kesalahan saat menyimpan periode.',
+        'Belum Tersedia di Server',
+        err instanceof Error ? err.message : 'Penyimpanan periode di server belum tersedia.',
       );
     } finally {
       setSaving(false);
@@ -947,37 +969,63 @@ export function KpDocumentSettingsPanel({
 }: {
   section?: KpSettingsSection;
 }) {
-  const [settings, setSettings] = useState<KpDocumentSettings>(() => getKpDocumentSettings());
-  const [announcements, setAnnouncements] = useState<KpAnnouncement[]>(() => getKpAnnouncements());
+  const [settings, setSettings] = useState<KpDocumentSettings>(DEFAULT_KP_DOC_SETTINGS);
+  const [announcements] = useState<KpAnnouncement[]>([]);
+
+  const reloadTemplates = async () => {
+    const next = await kpStaffApi.getDocumentSettings();
+    setSettings(next);
+  };
 
   useEffect(() => {
-    const syncDoc = () => setSettings(getKpDocumentSettings());
-    const syncAnn = () => setAnnouncements(getKpAnnouncements());
-    window.addEventListener(KP_DOC_SETTINGS_UPDATED_EVENT, syncDoc);
-    window.addEventListener(KP_ANNOUNCEMENTS_UPDATED_EVENT, syncAnn);
-    return () => {
-      window.removeEventListener(KP_DOC_SETTINGS_UPDATED_EVENT, syncDoc);
-      window.removeEventListener(KP_ANNOUNCEMENTS_UPDATED_EVENT, syncAnn);
-    };
+    void reloadTemplates();
   }, []);
 
   if (section === 'template') {
-    return <TemplateSettingsView settings={settings} />;
+    return <TemplateSettingsView settings={settings} onReload={reloadTemplates} />;
   }
   if (section === 'periode') {
-    return <PeriodeKartuSettingsView settings={settings} />;
+    return (
+      <div className="space-y-4">
+        <Alert t="info">
+          Pengaturan periode Kartu Bimbingan KP belum tersedia di server.
+        </Alert>
+        <PeriodeKartuSettingsView settings={settings} />
+      </div>
+    );
   }
   if (section === 'pengumuman') {
-    return <AnnouncementsListView announcements={announcements} />;
+    return (
+      <div className="space-y-4">
+        <Alert t="info">
+          Fitur pengumuman KP belum tersedia di server.
+        </Alert>
+        <AnnouncementsListView announcements={announcements} />
+      </div>
+    );
   }
   if (section === 'pengumuman-tambah') {
-    return <AnnouncementFormView mode="create" announcements={announcements} />;
+    return (
+      <div className="space-y-4">
+        <Alert t="info">
+          Fitur pengumuman KP belum tersedia di server.
+        </Alert>
+        <AnnouncementFormView mode="create" announcements={announcements} />
+      </div>
+    );
   }
   if (section === 'pengumuman-detail') {
     return <AnnouncementDetailView announcements={announcements} />;
   }
   if (section === 'pengumuman-edit') {
-    return <AnnouncementFormView mode="edit" announcements={announcements} />;
+    return (
+      <div className="space-y-4">
+        <Alert t="info">
+          Fitur pengumuman KP belum tersedia di server.
+        </Alert>
+        <AnnouncementFormView mode="edit" announcements={announcements} />
+      </div>
+    );
   }
 
   return <SettingsMenuHome settings={settings} announcements={announcements} />;

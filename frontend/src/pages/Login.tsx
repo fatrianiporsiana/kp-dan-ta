@@ -74,9 +74,11 @@ export default function Login() {
     setB(true);
     setErr('');
     try {
-      signIn(await fn());
+      const loggedInUser = await fn();
+      signIn(loggedInUser);
     } catch (e) {
-      setErr((e as Error).message);
+      setErr(e instanceof Error ? e.message : 'Terjadi kesalahan saat masuk.');
+    } finally {
       setB(false);
     }
   };

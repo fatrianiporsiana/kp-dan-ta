@@ -2,14 +2,11 @@ import { API, getAuthToken, http } from '../../../lib/http';
 import {
   DOSEN_QUOTAS,
   countAssignedDosenStudents,
-  loadKpLogbookDetails,
-  loadKpNotifications,
-  loadKpStudents,
-  pushKpNotification,
-  saveKpStudents,
+  kpApi,
   type KartuBimbinganPeriod,
   type KpNotification,
   type LogbookDetailItem,
+  type LogbookEntry,
   type ReviewStatus,
   type StudentKP,
   type UploadedFile,
@@ -19,11 +16,12 @@ export type {
   KartuBimbinganPeriod,
   KpNotification,
   LogbookDetailItem,
+  LogbookEntry,
   ReviewStatus,
   StudentKP,
   UploadedFile,
 };
-export { DOSEN_QUOTAS, countAssignedDosenStudents, loadKpNotifications };
+export { DOSEN_QUOTAS, countAssignedDosenStudents };
 export {
   buildPenilaianDocumentHtml,
   downloadPenilaianPdf,
@@ -31,7 +29,7 @@ export {
   type StoredKpGradePayload,
 } from '../dosen/penilaianKp';
 
-/* ───────────────────────── Konstanta Storage & Event ───────────────────────── */
+/* ───────────────────────── Konstanta Pengaturan & Event ───────────────────────── */
 
 export const KP_DOC_SETTINGS_STORAGE_KEY = 'kp_document_settings_v1';
 export const KP_DOC_SETTINGS_UPDATED_EVENT = 'kp-doc-settings-updated';
@@ -44,6 +42,8 @@ export const MAX_WORD_TEMPLATE_MB = 2;
 /* ───────────────────────── Tipe Data Staff ───────────────────────── */
 
 export interface UploadedTemplateMeta {
+  id?: number;
+  kode?: string;
   name: string;
   size: number;
   type: string;
@@ -105,25 +105,7 @@ export const DEFAULT_KP_DOC_SETTINGS: KpDocumentSettings = {
   batasWaktuPenyelesaian: '2027-06-30',
 };
 
-export const DEFAULT_KP_ANNOUNCEMENTS: KpAnnouncement[] = [
-  {
-    id: 'kp-a1',
-    title: 'Batas pengumpulan laporan KP',
-    body: 'Laporan KP hardcover diterima paling lambat 20 Desember 2026.',
-    at: '2026-09-28',
-  },
-];
-
-/* ───────────────────────── Helper Storage Aman & Validasi ───────────────────────── */
-
-const VALID_STATUSES: ReadonlySet<ReviewStatus> = new Set([
-  'NONE',
-  'PENDING',
-  'IN_REVIEW',
-  'REJECTED',
-  'APPROVED',
-  'COMPLETED',
-]);
+/* ───────────────────────── Helper Validasi & Normalisasi ───────────────────────── */
 
 function isPlainObject(value: unknown): value is Record<string, unknown> {
   return Boolean(value) && typeof value === 'object' && !Array.isArray(value);
@@ -131,147 +113,6 @@ function isPlainObject(value: unknown): value is Record<string, unknown> {
 
 function isNonEmptyString(value: unknown): value is string {
   return typeof value === 'string' && value.trim().length > 0;
-}
-
-function isValidStatus(value: unknown): value is ReviewStatus {
-  return typeof value === 'string' && VALID_STATUSES.has(value as ReviewStatus);
-}
-
-type StorageWriteResult = { ok: true } | { ok: false; error: string };
-
-function isQuotaExceededError(err: unknown): boolean {
-  if (typeof DOMException !== 'undefined' && err instanceof DOMException) {
-    return (
-      err.name === 'QuotaExceededError' ||
-      err.name === 'NS_ERROR_DOM_QUOTA_REACHED' ||
-      err.code === 22 ||
-      err.code === 1014
-    );
-  }
-  return err instanceof Error && /quota/i.test(err.message);
-}
-
-function safeReadStorage<T>(
-  key: string,
-  fallback: T,
-  validator?: (value: unknown) => value is T,
-): T {
-  try {
-    if (typeof window === 'undefined') return fallback;
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return fallback;
-    const parsed: unknown = JSON.parse(raw);
-    if (validator && !validator(parsed)) return fallback;
-    return parsed as T;
-  } catch {
-    return fallback;
-  }
-}
-
-function safeWriteStorage(key: string, value: unknown): StorageWriteResult {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) {
-      return {
-        ok: false,
-        error: 'Penyimpanan browser (localStorage) tidak tersedia.',
-      };
-    }
-    window.localStorage.setItem(key, JSON.stringify(value));
-    return { ok: true };
-  } catch (err) {
-    if (isQuotaExceededError(err)) {
-      return {
-        ok: false,
-        error:
-          'Penyimpanan browser penuh (kuota localStorage terlampaui). Hapus template lama atau gunakan berkas yang lebih kecil.',
-      };
-    }
-    return {
-      ok: false,
-      error:
-        err instanceof Error && err.message
-          ? `Gagal menyimpan data ke localStorage: ${err.message}`
-          : 'Gagal menyimpan data ke localStorage.',
-    };
-  }
-}
-
-function safeRemoveStorage(key: string): StorageWriteResult {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) {
-      return {
-        ok: false,
-        error: 'Penyimpanan browser (localStorage) tidak tersedia.',
-      };
-    }
-    window.localStorage.removeItem(key);
-    return { ok: true };
-  } catch (err) {
-    return {
-      ok: false,
-      error:
-        err instanceof Error && err.message
-          ? `Gagal menghapus data dari localStorage: ${err.message}`
-          : 'Gagal menghapus data dari localStorage.',
-    };
-  }
-}
-
-function dispatchBrowserEvent(eventName: string): void {
-  try {
-    if (typeof window !== 'undefined') {
-      window.dispatchEvent(new Event(eventName));
-    }
-  } catch {
-    // Abaikan jika event dispatch gagal
-  }
-}
-
-function normalizeStringRecord(value: unknown): Record<string, string> {
-  if (!isPlainObject(value)) return {};
-  const result: Record<string, string> = {};
-  for (const [k, v] of Object.entries(value)) {
-    if (typeof v === 'string') result[k] = v;
-  }
-  return result;
-}
-
-function normalizeKartuPeriod(value: unknown): KartuBimbinganPeriod | undefined {
-  if (!isPlainObject(value)) return undefined;
-  if (!isNonEmptyString(value.tanggalMulai) || !isNonEmptyString(value.tanggalSelesai)) {
-    return undefined;
-  }
-  return {
-    tanggalMulai: value.tanggalMulai.trim(),
-    tanggalSelesai: value.tanggalSelesai.trim(),
-    updatedAt: isNonEmptyString(value.updatedAt) ? value.updatedAt.trim() : undefined,
-  };
-}
-
-function normalizeStudentRecord(student: StudentKP): StudentKP {
-  return {
-    ...student,
-    regStatus: isValidStatus(student.regStatus) ? student.regStatus : 'NONE',
-    regData: normalizeStringRecord(student.regData),
-    regFiles: isPlainObject(student.regFiles) ? student.regFiles : {},
-    kartuBimbinganPeriod: normalizeKartuPeriod(student.kartuBimbinganPeriod),
-    c1Status: isValidStatus(student.c1Status) ? student.c1Status : undefined,
-    c1Data: isPlainObject(student.c1Data) ? normalizeStringRecord(student.c1Data) : undefined,
-    c2Status: isValidStatus(student.c2Status) ? student.c2Status : undefined,
-    c2Data: isPlainObject(student.c2Data) ? normalizeStringRecord(student.c2Data) : undefined,
-    extStatus: isValidStatus(student.extStatus) ? student.extStatus : undefined,
-    extData: isPlainObject(student.extData) ? normalizeStringRecord(student.extData) : undefined,
-  };
-}
-
-function readStudents(): StudentKP[] {
-  return loadKpStudents()
-    .filter((item): item is StudentKP => isPlainObject(item) && isNonEmptyString(item.nim))
-    .map(normalizeStudentRecord);
-}
-
-function writeStudents(students: StudentKP[]): void {
-  saveKpStudents(students.map(normalizeStudentRecord));
 }
 
 function isUploadedTemplateMeta(value: unknown): value is UploadedTemplateMeta {
@@ -350,10 +191,6 @@ function isKpAnnouncement(value: unknown): value is KpAnnouncement {
   );
 }
 
-function isKpAnnouncementArray(value: unknown): value is KpAnnouncement[] {
-  return Array.isArray(value) && value.every(isKpAnnouncement);
-}
-
 /* ───────────────────────── Pengaturan Dokumen & Pengumuman KP ───────────────────────── */
 
 export function formatTanggalIndo(isoDate?: string): string {
@@ -380,30 +217,21 @@ export function formatRentangTanggalIndo(startIso?: string, endIso?: string): st
 }
 
 export function getKpDocumentSettings(): KpDocumentSettings {
-  const raw = safeReadStorage<unknown>(KP_DOC_SETTINGS_STORAGE_KEY, null);
-  return normalizeKpDocumentSettings(raw);
+  return {
+    ...DEFAULT_KP_DOC_SETTINGS,
+    ...(kpTemplatesCache?.data ?? {}),
+  };
 }
 
 export function saveKpDocumentSettings(next: KpDocumentSettings): KpDocumentSettings {
-  const normalized = normalizeKpDocumentSettings({
+  return normalizeKpDocumentSettings({
     ...next,
     batasWaktuBimbingan: next.tanggalSelesaiBimbingan || next.batasWaktuBimbingan,
     batasWaktuPenyelesaian: next.tanggalSelesaiPenyelesaian || next.batasWaktuPenyelesaian,
   });
-  const writeResult = safeWriteStorage(KP_DOC_SETTINGS_STORAGE_KEY, normalized);
-  if (!writeResult.ok) {
-    throw new Error(writeResult.error);
-  }
-  dispatchBrowserEvent(KP_DOC_SETTINGS_UPDATED_EVENT);
-  return normalized;
 }
 
 export function resetKpDocumentSettings(): KpDocumentSettings {
-  const removeResult = safeRemoveStorage(KP_DOC_SETTINGS_STORAGE_KEY);
-  if (!removeResult.ok) {
-    throw new Error(removeResult.error);
-  }
-  dispatchBrowserEvent(KP_DOC_SETTINGS_UPDATED_EVENT);
   return { ...DEFAULT_KP_DOC_SETTINGS };
 }
 
@@ -471,25 +299,11 @@ export function readFileAsTemplateMeta(file: File): Promise<UploadedTemplateMeta
 }
 
 export function getKpAnnouncements(): KpAnnouncement[] {
-  const stored = safeReadStorage<KpAnnouncement[] | null>(
-    KP_ANNOUNCEMENTS_STORAGE_KEY,
-    null,
-    isKpAnnouncementArray,
-  );
-  if (!stored) {
-    safeWriteStorage(KP_ANNOUNCEMENTS_STORAGE_KEY, DEFAULT_KP_ANNOUNCEMENTS);
-    return [...DEFAULT_KP_ANNOUNCEMENTS];
-  }
-  return stored.map((item) => ({
-    id: item.id.trim(),
-    title: item.title.trim(),
-    body: item.body.trim(),
-    at: item.at.trim(),
-  }));
+  return [];
 }
 
 export function saveKpAnnouncements(items: KpAnnouncement[]): KpAnnouncement[] {
-  const sanitized = items
+  return items
     .filter(isKpAnnouncement)
     .map((item) => ({
       id: item.id.trim(),
@@ -497,22 +311,10 @@ export function saveKpAnnouncements(items: KpAnnouncement[]): KpAnnouncement[] {
       body: item.body.trim(),
       at: item.at.trim(),
     }));
-  const writeResult = safeWriteStorage(KP_ANNOUNCEMENTS_STORAGE_KEY, sanitized);
-  if (!writeResult.ok) {
-    throw new Error(writeResult.error);
-  }
-  dispatchBrowserEvent(KP_ANNOUNCEMENTS_UPDATED_EVENT);
-  return sanitized;
 }
 
 export function resetKpAnnouncements(): KpAnnouncement[] {
-  const defaults = [...DEFAULT_KP_ANNOUNCEMENTS];
-  const writeResult = safeWriteStorage(KP_ANNOUNCEMENTS_STORAGE_KEY, defaults);
-  if (!writeResult.ok) {
-    throw new Error(writeResult.error);
-  }
-  dispatchBrowserEvent(KP_ANNOUNCEMENTS_UPDATED_EVENT);
-  return defaults;
+  return [];
 }
 
 /* ───────────────────────── Status Penyelesaian 2 Tahap ───────────────────────── */
@@ -553,22 +355,33 @@ export function isRekognisiKpStudent(student: StudentKP): boolean {
 }
 
 export function getStudentLogbooksForStaff(student: StudentKP): LogbookDetailItem[] {
-  const entries = student.logbookEntries || [];
-  const detailMap = loadKpLogbookDetails(student.nim);
-  return entries.map((entry) => {
-    const extra = detailMap[entry.id] || {};
-    return {
-      ...entry,
-      ...extra,
-      status: entry.status,
-      catatanPembimbing: entry.catatanPembimbing ?? extra.catatanPembimbing,
-    };
-  });
+  return (student.logbookEntries || []).map((entry) => ({
+    ...entry,
+    status: entry.status,
+    catatanPembimbing: entry.catatanPembimbing,
+  }));
 }
 
 /* ───────────────────────── Layer API Async Staff KP ───────────────────────── */
 
-const delay = (ms = 200) => new Promise<void>((resolve) => setTimeout(resolve, ms));
+async function throwBlobResponseError(res: Response, fallbackLabel: string): Promise<never> {
+  try {
+    const contentType = res.headers.get('content-type') || '';
+    if (contentType.includes('application/json')) {
+      const body = (await res.json()) as { message?: string };
+      if (body?.message) throw new Error(body.message);
+    }
+  } catch (err) {
+    if (err instanceof Error && err.message && !err.message.includes('JSON')) {
+      throw err;
+    }
+  }
+  if (res.status === 401) throw new Error('Sesi berakhir. Silakan masuk kembali.');
+  if (res.status === 403) throw new Error('Anda tidak memiliki akses ke dokumen ini.');
+  if (res.status === 422) throw new Error(`${fallbackLabel} tidak valid.`);
+  if (res.status >= 500) throw new Error('Terjadi gangguan pada server. Coba lagi.');
+  throw new Error(`${fallbackLabel} (${res.status}).`);
+}
 
 interface BackendStaffDosen {
   id: number;
@@ -640,6 +453,11 @@ interface BackendStaffPendaftaran {
     submitted_at?: string | null;
     dokumen?: BackendStaffDokumen[];
   }>;
+  kartu_bimbingan_period?: {
+    tanggalMulai?: string | null;
+    tanggalSelesai?: string | null;
+    updatedAt?: string | null;
+  } | null;
 }
 
 function mapStaffPendaftaranToStudent(item: BackendStaffPendaftaran): StudentKP {
@@ -687,27 +505,41 @@ function mapStaffPendaftaranToStudent(item: BackendStaffPendaftaran): StudentKP 
     }
   }
 
-  const c1 = item.penyelesaian?.find((p) => p.tahap === 1);
-  const c2 = item.penyelesaian?.find((p) => p.tahap === 2);
-  const ext = item.perpanjangan?.[item.perpanjangan.length - 1];
+  const c1 = item.penyelesaian?.find((p) => Number(p.tahap) === 1);
+  const c2 = item.penyelesaian?.find((p) => Number(p.tahap) === 2);
+  const ext = (item.perpanjangan ?? []).reduce<NonNullable<BackendStaffPendaftaran['perpanjangan']>[number] | undefined>(
+    (best, cur) => (!best || cur.id > best.id ? cur : best),
+    undefined,
+  );
 
-  const c1Data: Record<string, string> = {};
+  const c1KeyMap: Record<string, string> = {
+    laporan_kp: 'laporanFile',
+    scan_kartu_bimbingan: 'kartuBimbinganBolakBalik',
+    scan_kuesioner: 'kuesionerPembimbingLapangan',
+  };
+  const c1Data: Record<string, string> = c1 ? { c1Id: String(c1.id) } : {};
   const c1Files: Record<string, UploadedFile> = {};
   for (const doc of c1?.dokumen ?? []) {
-    if (doc.jenis) {
-      c1Data[doc.jenis] = doc.nama_file;
-      c1Data[`${doc.jenis}DocId`] = String(doc.id);
-      c1Files[doc.jenis] = { name: doc.nama_file, size: doc.ukuran ?? 0 };
+    const mappedKey = c1KeyMap[doc.jenis] ?? doc.jenis;
+    if (mappedKey) {
+      c1Data[mappedKey] = doc.nama_file;
+      c1Data[`${mappedKey}DocId`] = String(doc.id);
+      c1Files[mappedKey] = { name: doc.nama_file, size: doc.ukuran ?? 0 };
     }
   }
 
-  const c2Data: Record<string, string> = {};
+  const c2KeyMap: Record<string, string> = {
+    scan_tanda_terima: 'suratTandaTerimaPerpus',
+    laporan_final: 'fileScanPerpus',
+  };
+  const c2Data: Record<string, string> = c2 ? { c2Id: String(c2.id) } : {};
   const c2Files: Record<string, UploadedFile> = {};
   for (const doc of c2?.dokumen ?? []) {
-    if (doc.jenis) {
-      c2Data[doc.jenis] = doc.nama_file;
-      c2Data[`${doc.jenis}DocId`] = String(doc.id);
-      c2Files[doc.jenis] = { name: doc.nama_file, size: doc.ukuran ?? 0 };
+    const mappedKey = c2KeyMap[doc.jenis] ?? doc.jenis;
+    if (mappedKey) {
+      c2Data[mappedKey] = doc.nama_file;
+      c2Data[`${mappedKey}DocId`] = String(doc.id);
+      c2Files[mappedKey] = { name: doc.nama_file, size: doc.ukuran ?? 0 };
     }
   }
 
@@ -718,12 +550,16 @@ function mapStaffPendaftaranToStudent(item: BackendStaffPendaftaran): StudentKP 
         durasi: ext.durasi_bulan != null ? String(ext.durasi_bulan) : '',
       }
     : {};
+  const extKeyMap: Record<string, string> = {
+    scan_perpanjangan: 'kartuBimbingan',
+  };
   const extFiles: Record<string, UploadedFile> = {};
   for (const doc of ext?.dokumen ?? []) {
-    if (doc.jenis) {
-      extData[doc.jenis] = doc.nama_file;
-      extData[`${doc.jenis}DocId`] = String(doc.id);
-      extFiles[doc.jenis] = { name: doc.nama_file, size: doc.ukuran ?? 0 };
+    const mappedKey = extKeyMap[doc.jenis] ?? doc.jenis;
+    if (mappedKey) {
+      extData[mappedKey] = doc.nama_file;
+      extData[`${mappedKey}DocId`] = String(doc.id);
+      extFiles[mappedKey] = { name: doc.nama_file, size: doc.ukuran ?? 0 };
     }
   }
 
@@ -787,6 +623,14 @@ function mapStaffPendaftaranToStudent(item: BackendStaffPendaftaran): StudentKP 
     extFiles: ext ? extFiles : undefined,
     extSubmittedAt: ext?.submitted_at ?? undefined,
     extNote: ext?.catatan ?? undefined,
+    kartuBimbinganPeriod:
+      item.kartu_bimbingan_period?.tanggalMulai && item.kartu_bimbingan_period?.tanggalSelesai
+        ? {
+            tanggalMulai: item.kartu_bimbingan_period.tanggalMulai,
+            tanggalSelesai: item.kartu_bimbingan_period.tanggalSelesai,
+            updatedAt: item.kartu_bimbingan_period.updatedAt ?? undefined,
+          }
+        : undefined,
     logbookEntries: [],
   };
 }
@@ -801,7 +645,41 @@ async function resolvePendaftaranIdByNim(nim: string, explicitId?: string): Prom
   return String(found.id);
 }
 
+const STAFF_SNAPSHOT_CACHE_TTL_MS = 20_000;
+let staffSnapshotCache: { data: StaffSnapshot; fetchedAt: number } | null = null;
+let staffSnapshotInFlight: Promise<StaffSnapshot> | null = null;
+
+type KpTemplatesResult = {
+  templateFormKp?: UploadedTemplateMeta;
+  templateKuesioner?: UploadedTemplateMeta;
+};
+
+const KP_TEMPLATES_CACHE_TTL_MS = 30_000;
+let kpTemplatesCache: { data: KpTemplatesResult; fetchedAt: number } | null = null;
+let kpTemplatesInFlight: Promise<KpTemplatesResult> | null = null;
+
+function invalidateKpTemplatesCache(): void {
+  kpTemplatesCache = null;
+  kpTemplatesInFlight = null;
+}
+
+function invalidateStaffSnapshotCache(nim?: string): void {
+  staffSnapshotCache = null;
+  staffSnapshotInFlight = null;
+  if (nim) {
+    kpApi.invalidateSnapshot(nim);
+  }
+}
+
 export const kpStaffApi = {
+  getCachedSnapshot(): StaffSnapshot | null {
+    return staffSnapshotCache?.data ?? null;
+  },
+
+  invalidateSnapshot(nim?: string): void {
+    invalidateStaffSnapshotCache(nim);
+  },
+
   async fetchDocumentBlobUrl(docId: string | number): Promise<string> {
     const token = getAuthToken();
     const res = await fetch(`${API}/kp/dokumen/${docId}/download`, {
@@ -811,41 +689,295 @@ export const kpStaffApi = {
       },
     });
     if (!res.ok) {
-      throw new Error(`Gagal mengunduh dokumen (${res.status}).`);
+      await throwBlobResponseError(res, 'Gagal mengunduh dokumen');
     }
     const blob = await res.blob();
     return URL.createObjectURL(blob);
   },
 
-  async getSnapshot(): Promise<StaffSnapshot> {
-    const res = await http<{ success: boolean; data: BackendStaffPendaftaran[] }>(
-      '/kp/staff/pendaftaran',
+  async fetchKartuBimbinganPdfUrl(
+    pendaftaranId: string | number,
+    batasWaktu?: string,
+  ): Promise<string> {
+    const token = getAuthToken();
+    const query = batasWaktu ? `?batas_waktu=${encodeURIComponent(batasWaktu)}` : '';
+    const res = await fetch(
+      `${API}/kp/staff/pendaftaran/${pendaftaranId}/kartu-bimbingan/pdf${query}`,
+      {
+        headers: {
+          Accept: 'application/pdf,*/*',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+      },
     );
-    const students = Array.isArray(res.data)
-      ? res.data.map(mapStaffPendaftaranToStudent)
-      : [];
-    const notifications = loadKpNotifications().filter((n) => n.target === 'staff');
+    if (!res.ok) {
+      await throwBlobResponseError(res, 'Gagal mengunduh Kartu Bimbingan PDF');
+    }
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
+  },
+
+  async getStudentLogbooks(pendaftaranId: string | number): Promise<LogbookEntry[]> {
+    const res = await http<{
+      success: boolean;
+      data: Array<{
+        id: number;
+        tanggal?: string | null;
+        bidang_kerja?: string | null;
+        deskripsi_kegiatan?: string | null;
+        proses_penyelesaian?: string | null;
+        luaran_hasil?: string | null;
+        nama_pic?: string | null;
+        status?: string;
+        catatan?: string | null;
+      }>;
+    }>(`/kp/staff/pendaftaran/${pendaftaranId}/logbook`);
+
+    return (Array.isArray(res.data) ? res.data : []).map((item) => ({
+      id: String(item.id),
+      tanggal: item.tanggal || '-',
+      aktivitas:
+        item.deskripsi_kegiatan ||
+        [item.bidang_kerja, item.luaran_hasil].filter(Boolean).join(' — ') ||
+        '-',
+      status: (item.status as ReviewStatus) || 'PENDING',
+      catatanPembimbing: item.catatan ?? undefined,
+    }));
+  },
+
+  async getKpTemplates(opts?: { force?: boolean }): Promise<KpTemplatesResult> {
+    const force = Boolean(opts?.force);
+    if (
+      !force &&
+      kpTemplatesCache &&
+      Date.now() - kpTemplatesCache.fetchedAt < KP_TEMPLATES_CACHE_TTL_MS
+    ) {
+      return kpTemplatesCache.data;
+    }
+
+    if (force) {
+      kpTemplatesInFlight = null;
+    } else if (kpTemplatesInFlight) {
+      return kpTemplatesInFlight;
+    }
+
+    const promise = (async (): Promise<KpTemplatesResult> => {
+      const res = await http<{
+        success: boolean;
+        data: Array<{
+          id: number;
+          kode: string;
+          nama: string;
+          nama_file: string;
+          ukuran?: number;
+          mime_type?: string;
+          updated_at?: string;
+        }>;
+      }>('/templates?modul=kp');
+
+      const list = Array.isArray(res.data) ? res.data : [];
+      const toMeta = (
+        t?: (typeof list)[number],
+      ): UploadedTemplateMeta | undefined =>
+        t
+          ? {
+              id: t.id,
+              kode: t.kode,
+              name: t.nama_file || t.nama,
+              size: t.ukuran ?? 0,
+              type: t.mime_type || '',
+              dataUrl: '',
+              updatedAt: t.updated_at || new Date().toISOString(),
+            }
+          : undefined;
+
+      const kpTpl = list.find((t) => t.kode === 'laporan-kp');
+      const kuesionerTpl = list.find((t) => t.kode === 'kuesioner-kp');
+      const result: KpTemplatesResult = {
+        templateFormKp: toMeta(kpTpl),
+        templateKuesioner: toMeta(kuesionerTpl),
+      };
+      kpTemplatesCache = { data: result, fetchedAt: Date.now() };
+      return result;
+    })().finally(() => {
+      kpTemplatesInFlight = null;
+    });
+
+    kpTemplatesInFlight = promise;
+    return promise;
+  },
+
+  async uploadKpTemplate(slot: 'kp' | 'kuesioner', file: File): Promise<UploadedTemplateMeta> {
+    const kode = slot === 'kp' ? 'laporan-kp' : 'kuesioner-kp';
+    const nama = slot === 'kp' ? 'Template Laporan KP' : 'Template Kuesioner KP';
+    const existing = await kpStaffApi.getKpTemplates();
+    const current = slot === 'kp' ? existing.templateFormKp : existing.templateKuesioner;
+
+    const formData = new FormData();
+    formData.append('file', file);
+
+    let res: {
+      data: {
+        id: number;
+        kode: string;
+        nama: string;
+        nama_file: string;
+        ukuran?: number;
+        mime_type?: string;
+        updated_at?: string;
+      };
+    };
+
+    if (current?.kode) {
+      res = await http(`/staff/templates/${encodeURIComponent(current.kode)}/file`, {
+        method: 'POST',
+        body: formData,
+      });
+    } else {
+      formData.append('kode', kode);
+      formData.append('nama', nama);
+      formData.append('modul', 'kp');
+      formData.append('terlihat_mahasiswa', '1');
+      res = await http('/staff/templates', {
+        method: 'POST',
+        body: formData,
+      });
+    }
+
+    invalidateKpTemplatesCache();
 
     return {
-      staff: { name: 'Staff KP' },
-      stats: {
-        pendingRegistration: students.filter(
-          (s) => s.regStatus === 'PENDING' || s.regStatus === 'IN_REVIEW',
-        ).length,
-        pendingCompletion: students.filter((s) => {
-          const stage = getCompletionStage(s);
-          return stage === 'STAGE_1_PENDING' || stage === 'STAGE_2_PENDING';
-        }).length,
-        pendingExtension: students.filter(
-          (s) => s.extStatus === 'PENDING' || s.extStatus === 'IN_REVIEW',
-        ).length,
-        completedKP: students.filter((s) => getCompletionStage(s) === 'COMPLETED').length,
-      },
-      students,
-      notifications,
-      documentSettings: getKpDocumentSettings(),
-      announcements: getKpAnnouncements(),
+      id: res.data.id,
+      kode: res.data.kode,
+      name: res.data.nama_file || file.name,
+      size: res.data.ukuran ?? file.size,
+      type: res.data.mime_type ?? file.type,
+      dataUrl: '',
+      updatedAt: res.data.updated_at || new Date().toISOString(),
     };
+  },
+
+  async deleteKpTemplate(slot: 'kp' | 'kuesioner'): Promise<void> {
+    const existing = await kpStaffApi.getKpTemplates();
+    const current = slot === 'kp' ? existing.templateFormKp : existing.templateKuesioner;
+    if (!current?.kode) return;
+    await http(`/staff/templates/${encodeURIComponent(current.kode)}`, { method: 'DELETE' });
+    invalidateKpTemplatesCache();
+  },
+
+  async fetchTemplateBlobUrl(templateKode: string): Promise<string> {
+    const token = getAuthToken();
+    const res = await fetch(`${API}/templates/${encodeURIComponent(templateKode)}/download`, {
+      headers: {
+        Accept: '*/*',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    });
+    if (!res.ok) {
+      await throwBlobResponseError(res, 'Gagal mengunduh template');
+    }
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
+  },
+
+  async getSnapshot(opts?: { force?: boolean }): Promise<StaffSnapshot> {
+    const force = Boolean(opts?.force);
+    if (
+      !force &&
+      staffSnapshotCache &&
+      Date.now() - staffSnapshotCache.fetchedAt < STAFF_SNAPSHOT_CACHE_TTL_MS
+    ) {
+      return staffSnapshotCache.data;
+    }
+
+    if (force) {
+      staffSnapshotInFlight = null;
+    } else if (staffSnapshotInFlight) {
+      return staffSnapshotInFlight;
+    }
+
+    const promise = (async (): Promise<StaffSnapshot> => {
+      const [res, penilaianRes] = await Promise.all([
+        http<{ success: boolean; data: BackendStaffPendaftaran[] }>('/kp/staff/pendaftaran'),
+        http<{
+          success: boolean;
+          data: Array<{
+            pendaftaran_kp_id?: number;
+            mahasiswa?: { nomor_induk?: string | null } | null;
+            jenis_kp?: string | null;
+            pembimbing?: { name?: string | null } | null;
+            skema?: { kode?: string | null } | null;
+            status?: string;
+            penilaian?: {
+              nilai_akhir?: number | string | null;
+              huruf?: string | null;
+              status_khusus?: string | null;
+              catatan?: string | null;
+            } | null;
+          }>;
+        }>('/kp/staff/penilaian?status=FINAL').catch(() => ({ success: false, data: [] })),
+      ]);
+
+      const gradeByNim = new Map<string, StudentKP['grade']>();
+      for (const item of Array.isArray(penilaianRes.data) ? penilaianRes.data : []) {
+        const nim = item.mahasiswa?.nomor_induk || '';
+        if (!nim || item.status !== 'FINAL' || !item.penilaian) continue;
+        gradeByNim.set(nim, {
+          score: item.penilaian.nilai_akhir ?? item.penilaian.status_khusus ?? '',
+          gradeLetter: item.penilaian.huruf ?? undefined,
+          status: item.status,
+          curriculum: item.skema?.kode?.includes('2019') ? '2019' : '2024',
+          trackType: item.jenis_kp === 'rekognisi' ? 'REKOGNISI' : 'NON_REKOGNISI',
+          note: item.penilaian.catatan ?? undefined,
+          gradedBy: item.pembimbing?.name ?? undefined,
+        });
+      }
+
+      const students = Array.isArray(res.data)
+        ? res.data.map((item) => {
+            const student = mapStaffPendaftaranToStudent(item);
+            const completionApproved =
+              student.c1Status === 'APPROVED' &&
+              (student.c2Status === 'APPROVED' ||
+                student.c2Status === 'COMPLETED' ||
+                student.regStatus === 'COMPLETED');
+            const finalGrade = completionApproved ? gradeByNim.get(student.nim) : undefined;
+            return finalGrade ? { ...student, grade: finalGrade } : student;
+          })
+        : [];
+
+      const snap: StaffSnapshot = {
+        staff: { name: 'Staff KP' },
+        stats: {
+          pendingRegistration: students.filter(
+            (s) => s.regStatus === 'PENDING' || s.regStatus === 'IN_REVIEW',
+          ).length,
+          pendingCompletion: students.filter((s) => {
+            const stage = getCompletionStage(s);
+            return stage === 'STAGE_1_PENDING' || stage === 'STAGE_2_PENDING';
+          }).length,
+          pendingExtension: students.filter(
+            (s) => s.extStatus === 'PENDING' || s.extStatus === 'IN_REVIEW',
+          ).length,
+          completedKP: students.filter((s) => getCompletionStage(s) === 'COMPLETED').length,
+        },
+        students,
+        notifications: [],
+        documentSettings: {
+          ...DEFAULT_KP_DOC_SETTINGS,
+          ...(kpTemplatesCache?.data ?? {}),
+        },
+        announcements: [],
+      };
+
+      staffSnapshotCache = { data: snap, fetchedAt: Date.now() };
+      return snap;
+    })().finally(() => {
+      staffSnapshotInFlight = null;
+    });
+
+    staffSnapshotInFlight = promise;
+    return promise;
   },
 
   async approveRegistration(nim: string, pendaftaranId?: string): Promise<void> {
@@ -853,6 +985,7 @@ export const kpStaffApi = {
     await http(`/kp/staff/pendaftaran/${id}/approve`, {
       method: 'PATCH',
     });
+    invalidateStaffSnapshotCache(nim);
   },
 
   async rejectRegistration(nim: string, note: string, pendaftaranId?: string): Promise<void> {
@@ -862,34 +995,35 @@ export const kpStaffApi = {
       method: 'PATCH',
       body: JSON.stringify({ catatan: cleanNote }),
     });
+    invalidateStaffSnapshotCache(nim);
   },
 
   async saveKartuBimbinganPeriod(
     nim: string,
     period: { tanggalMulai: string; tanggalSelesai: string },
+    pendaftaranId?: string,
   ): Promise<KartuBimbinganPeriod> {
-    await delay(150);
-    if (!isValidDateRange(period.tanggalMulai, period.tanggalSelesai)) {
-      throw new Error('Tanggal selesai bimbingan tidak boleh lebih awal dari tanggal mulai.');
-    }
-
-    const students = readStudents();
-    const idx = students.findIndex((s) => s.nim === nim);
-    if (idx === -1) throw new Error('Mahasiswa tidak ditemukan.');
-
-    const savedPeriod: KartuBimbinganPeriod = {
-      tanggalMulai: period.tanggalMulai.trim(),
-      tanggalSelesai: period.tanggalSelesai.trim(),
-      updatedAt: new Date().toISOString(),
+    const id = await resolvePendaftaranIdByNim(nim, pendaftaranId);
+    const res = await http<{
+      success: boolean;
+      data: {
+        tanggalMulai: string;
+        tanggalSelesai: string;
+        updatedAt?: string;
+      };
+    }>(`/kp/staff/pendaftaran/${id}/kartu-bimbingan`, {
+      method: 'PATCH',
+      body: JSON.stringify({
+        tanggal_mulai: period.tanggalMulai,
+        tanggal_selesai: period.tanggalSelesai,
+      }),
+    });
+    invalidateStaffSnapshotCache(nim);
+    return {
+      tanggalMulai: res.data.tanggalMulai,
+      tanggalSelesai: res.data.tanggalSelesai,
+      updatedAt: res.data.updatedAt,
     };
-
-    students[idx] = {
-      ...students[idx],
-      kartuBimbinganPeriod: savedPeriod,
-    };
-    writeStudents(students);
-
-    return savedPeriod;
   },
 
   async approveExtension(nim: string, extId?: string): Promise<void> {
@@ -906,6 +1040,7 @@ export const kpStaffApi = {
     await http(`/kp/staff/perpanjangan/${targetId}/approve`, {
       method: 'PATCH',
     });
+    invalidateStaffSnapshotCache(nim);
   },
 
   async rejectExtension(nim: string, note: string, extId?: string): Promise<void> {
@@ -915,7 +1050,9 @@ export const kpStaffApi = {
         '/kp/staff/pendaftaran',
       );
       const found = (res.data ?? []).find((item) => item.mahasiswa?.nomor_induk === nim);
-      const latestExt = found?.perpanjangan?.[found.perpanjangan.length - 1];
+      const latestExt = (found?.perpanjangan ?? []).reduce<
+        NonNullable<BackendStaffPendaftaran['perpanjangan']>[number] | undefined
+      >((best, cur) => (!best || cur.id > best.id ? cur : best), undefined);
       targetId = latestExt ? String(latestExt.id) : undefined;
     }
     if (!targetId) throw new Error('Pengajuan perpanjangan tidak ditemukan.');
@@ -924,217 +1061,158 @@ export const kpStaffApi = {
       method: 'PATCH',
       body: JSON.stringify({ catatan: cleanNote }),
     });
+    invalidateStaffSnapshotCache(nim);
   },
 
-  async approveCompletionStage1(nim: string, note?: string): Promise<void> {
-    await delay();
-    const students = readStudents();
-    const idx = students.findIndex((s) => s.nim === nim);
-    if (idx === -1) throw new Error('Mahasiswa tidak ditemukan.');
-
-    const cleanNote = (note || '').trim();
-    students[idx] = {
-      ...students[idx],
-      c1Status: 'APPROVED',
-      c1Note: cleanNote || undefined,
-    };
-    writeStudents(students);
-
-    pushKpNotification({
-      target: 'mahasiswa',
-      nim,
-      title: 'Penyelesaian KP Tahap 1 Disetujui',
-      body: 'Berkas penyelesaian Tahap 1 telah disetujui Staff. Silakan cetak dokumen dan lanjutkan ke Tahap 2.',
-      to: '/app/penyelesaian',
-    });
+  async approveCompletionStage1(
+    nim: string,
+    _note?: string,
+    penyelesaianId?: string,
+  ): Promise<void> {
+    let targetId = penyelesaianId;
+    if (!targetId) {
+      const res = await http<{
+        success: boolean;
+        data: Array<{ id: number; pendaftaran?: { mahasiswa?: { nomor_induk?: string } } }>;
+      }>('/kp/staff/penyelesaian?tahap=1&status=PENDING');
+      const found = (res.data ?? []).find(
+        (item) => item.pendaftaran?.mahasiswa?.nomor_induk === nim,
+      );
+      targetId = found ? String(found.id) : undefined;
+    }
+    if (!targetId) throw new Error('ID penyelesaian tahap 1 tidak ditemukan.');
+    await http(`/kp/staff/penyelesaian/${targetId}/approve`, { method: 'PATCH' });
+    invalidateStaffSnapshotCache(nim);
   },
 
-  async rejectCompletionStage1(nim: string, note: string): Promise<void> {
-    await delay();
-    const students = readStudents();
-    const idx = students.findIndex((s) => s.nim === nim);
-    if (idx === -1) throw new Error('Mahasiswa tidak ditemukan.');
-
+  async rejectCompletionStage1(
+    nim: string,
+    note: string,
+    penyelesaianId?: string,
+  ): Promise<void> {
+    let targetId = penyelesaianId;
+    if (!targetId) {
+      const res = await http<{
+        success: boolean;
+        data: Array<{ id: number; pendaftaran?: { mahasiswa?: { nomor_induk?: string } } }>;
+      }>('/kp/staff/penyelesaian?tahap=1&status=PENDING');
+      const found = (res.data ?? []).find(
+        (item) => item.pendaftaran?.mahasiswa?.nomor_induk === nim,
+      );
+      targetId = found ? String(found.id) : undefined;
+    }
+    if (!targetId) throw new Error('ID penyelesaian tahap 1 tidak ditemukan.');
     const cleanNote = note.trim() || 'Berkas penyelesaian Tahap 1 perlu diperbaiki.';
-    students[idx] = {
-      ...students[idx],
-      c1Status: 'REJECTED',
-      c1Note: cleanNote,
-    };
-    writeStudents(students);
-
-    pushKpNotification({
-      target: 'mahasiswa',
-      nim,
-      title: 'Penyelesaian KP Tahap 1 Perlu Revisi',
-      body: cleanNote,
-      to: '/app/penyelesaian',
+    await http(`/kp/staff/penyelesaian/${targetId}/reject`, {
+      method: 'PATCH',
+      body: JSON.stringify({ catatan: cleanNote }),
     });
+    invalidateStaffSnapshotCache(nim);
   },
 
-  async approveCompletionStage2(nim: string, note?: string): Promise<void> {
-    await delay();
-    const students = readStudents();
-    const idx = students.findIndex((s) => s.nim === nim);
-    if (idx === -1) throw new Error('Mahasiswa tidak ditemukan.');
-
-    const current = students[idx];
-    const hasStage2Files = Boolean(
-      current.c2Data?.suratTandaTerimaPerpus?.trim() && current.c2Data?.fileScanPerpus?.trim(),
-    );
-    if (current.c1Status !== 'APPROVED' || !hasStage2Files) {
-      throw new Error('Berkas penyelesaian Tahap 2 belum diunggah mahasiswa.');
+  async approveCompletionStage2(
+    nim: string,
+    _note?: string,
+    penyelesaianId?: string,
+  ): Promise<void> {
+    let targetId = penyelesaianId;
+    if (!targetId) {
+      const res = await http<{
+        success: boolean;
+        data: Array<{ id: number; pendaftaran?: { mahasiswa?: { nomor_induk?: string } } }>;
+      }>('/kp/staff/penyelesaian?tahap=2&status=PENDING');
+      const found = (res.data ?? []).find(
+        (item) => item.pendaftaran?.mahasiswa?.nomor_induk === nim,
+      );
+      targetId = found ? String(found.id) : undefined;
     }
-
-    const cleanNote = (note || '').trim();
-    students[idx] = {
-      ...current,
-      c2Status: 'COMPLETED',
-      regStatus: 'COMPLETED',
-      c2Note: cleanNote || undefined,
-    };
-    writeStudents(students);
-
-    pushKpNotification({
-      target: 'mahasiswa',
-      nim,
-      title: 'Penyelesaian KP Selesai',
-      body: 'Penyelesaian Kerja Praktek Tahap 2 Anda telah diverifikasi dan dinyatakan selesai.',
-      to: '/app/penyelesaian',
-    });
-
-    if (current.assignedDosen || current.regData?.dosen) {
-      const jalurLabel = current.regData?.jalurKp || current.regData?.jalur || 'Magang';
-      pushKpNotification({
-        target: 'dosen',
-        nim,
-        title: 'Penilaian KP Mahasiswa Dibuka',
-        body: `Penyelesaian KP ${current.name} (${nim}) jalur ${jalurLabel} telah selesai diverifikasi Staff. Nilai KP sudah dapat diinput.`,
-        to: '/app/nilai-kp',
-      });
-    }
+    if (!targetId) throw new Error('ID penyelesaian tahap 2 tidak ditemukan.');
+    await http(`/kp/staff/penyelesaian/${targetId}/approve`, { method: 'PATCH' });
+    invalidateStaffSnapshotCache(nim);
   },
 
-  async rejectCompletionStage2(nim: string, note: string): Promise<void> {
-    await delay();
-    const students = readStudents();
-    const idx = students.findIndex((s) => s.nim === nim);
-    if (idx === -1) throw new Error('Mahasiswa tidak ditemukan.');
-
+  async rejectCompletionStage2(
+    nim: string,
+    note: string,
+    penyelesaianId?: string,
+  ): Promise<void> {
+    let targetId = penyelesaianId;
+    if (!targetId) {
+      const res = await http<{
+        success: boolean;
+        data: Array<{ id: number; pendaftaran?: { mahasiswa?: { nomor_induk?: string } } }>;
+      }>('/kp/staff/penyelesaian?tahap=2&status=PENDING');
+      const found = (res.data ?? []).find(
+        (item) => item.pendaftaran?.mahasiswa?.nomor_induk === nim,
+      );
+      targetId = found ? String(found.id) : undefined;
+    }
+    if (!targetId) throw new Error('ID penyelesaian tahap 2 tidak ditemukan.');
     const cleanNote = note.trim() || 'Berkas penyelesaian Tahap 2 perlu diperbaiki.';
-    students[idx] = {
-      ...students[idx],
-      c2Status: 'REJECTED',
-      c2Note: cleanNote,
-      c1Note: cleanNote,
-    };
-    writeStudents(students);
-
-    pushKpNotification({
-      target: 'mahasiswa',
-      nim,
-      title: 'Penyelesaian KP Tahap 2 Perlu Revisi',
-      body: cleanNote,
-      to: '/app/penyelesaian',
+    await http(`/kp/staff/penyelesaian/${targetId}/reject`, {
+      method: 'PATCH',
+      body: JSON.stringify({ catatan: cleanNote }),
     });
+    invalidateStaffSnapshotCache(nim);
   },
 
   async completeKP(nim: string, note?: string): Promise<void> {
-    const students = readStudents();
-    const target = students.find((s) => s.nim === nim);
+    const snap = await kpStaffApi.getSnapshot({ force: true });
+    const target = snap.students.find((s) => s.nim === nim);
     if (!target) throw new Error('Mahasiswa tidak ditemukan.');
 
     const stage = getCompletionStage(target);
     if (stage === 'STAGE_1_PENDING') {
-      await kpStaffApi.approveCompletionStage1(nim, note);
+      await kpStaffApi.approveCompletionStage1(nim, note, target.c1Data?.c1Id);
       return;
     }
     if (stage === 'STAGE_2_PENDING') {
-      await kpStaffApi.approveCompletionStage2(nim, note);
+      await kpStaffApi.approveCompletionStage2(nim, note, target.c2Data?.c2Id);
       return;
     }
     throw new Error('Mahasiswa belum berada pada tahap verifikasi penyelesaian yang aktif.');
   },
 
   async getDocumentSettings(): Promise<KpDocumentSettings> {
-    await delay(100);
-    return getKpDocumentSettings();
+    const templates = await kpStaffApi.getKpTemplates().catch(() => ({}));
+    return {
+      ...DEFAULT_KP_DOC_SETTINGS,
+      ...templates,
+    };
   },
 
-  async saveDocumentSettings(next: KpDocumentSettings): Promise<KpDocumentSettings> {
-    await delay(120);
-    if (!isValidDateRange(next.tanggalMulaiBimbingan, next.tanggalSelesaiBimbingan)) {
-      throw new Error('Tanggal selesai bimbingan tidak boleh lebih awal dari tanggal mulai.');
-    }
-    if (!isValidDateRange(next.tanggalMulaiPenyelesaian, next.tanggalSelesaiPenyelesaian)) {
-      throw new Error('Tanggal selesai penyelesaian tidak boleh lebih awal dari tanggal mulai.');
-    }
-    return saveKpDocumentSettings(next);
+  async saveDocumentSettings(_next: KpDocumentSettings): Promise<KpDocumentSettings> {
+    throw new Error(
+      'Penyimpanan pengaturan periode di server belum tersedia.',
+    );
   },
 
   async resetDocumentSettings(): Promise<KpDocumentSettings> {
-    await delay(120);
-    return resetKpDocumentSettings();
+    throw new Error(
+      'Reset pengaturan periode di server belum tersedia.',
+    );
   },
 
   async getAnnouncements(): Promise<KpAnnouncement[]> {
-    await delay(100);
-    return getKpAnnouncements();
+    return [];
   },
 
-  async createAnnouncement(input: { title: string; body: string }): Promise<KpAnnouncement[]> {
-    await delay(120);
-    const title = input.title.trim();
-    const body = input.body.trim();
-    if (!title || !body) {
-      throw new Error('Judul dan isi pengumuman wajib diisi.');
-    }
-
-    const current = getKpAnnouncements();
-    const nextItem: KpAnnouncement = {
-      id: `kp-ann-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      title,
-      body,
-      at: new Date().toISOString().slice(0, 10),
-    };
-    return saveKpAnnouncements([nextItem, ...current]);
+  async createAnnouncement(_input: { title: string; body: string }): Promise<KpAnnouncement[]> {
+    throw new Error('Fitur pengumuman KP belum tersedia di server.');
   },
 
   async updateAnnouncement(
-    id: string,
-    input: { title: string; body: string },
+    _id: string,
+    _input: { title: string; body: string },
   ): Promise<KpAnnouncement[]> {
-    await delay(120);
-    const title = input.title.trim();
-    const body = input.body.trim();
-    if (!title || !body) {
-      throw new Error('Judul dan isi pengumuman wajib diisi.');
-    }
-
-    const current = getKpAnnouncements();
-    const idx = current.findIndex((item) => item.id === id);
-    if (idx === -1) {
-      throw new Error('Pengumuman tidak ditemukan.');
-    }
-
-    const next = [...current];
-    next[idx] = {
-      ...next[idx],
-      title,
-      body,
-      at: new Date().toISOString().slice(0, 10),
-    };
-    return saveKpAnnouncements(next);
+    throw new Error('Fitur pengumuman KP belum tersedia di server.');
   },
 
-  async deleteAnnouncement(id: string): Promise<KpAnnouncement[]> {
-    await delay(100);
-    const current = getKpAnnouncements();
-    return saveKpAnnouncements(current.filter((item) => item.id !== id));
+  async deleteAnnouncement(_id: string): Promise<KpAnnouncement[]> {
+    throw new Error('Fitur pengumuman KP belum tersedia di server.');
   },
 
   async resetAnnouncements(): Promise<KpAnnouncement[]> {
-    await delay(100);
-    return resetKpAnnouncements();
+    return [];
   },
 };

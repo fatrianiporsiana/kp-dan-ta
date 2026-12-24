@@ -1,8 +1,7 @@
 import React, { useState } from 'react';
-import { CheckCircle2, FileCheck2, Lock, Send } from 'lucide-react';
-import { Badge, Alert } from '../../../components/ui';
+import { CheckCircle, CheckCircle2, Lock, Send } from 'lucide-react';
+import { Badge, Alert, Card } from '../../../components/ui';
 import {
-  DsSectionCard,
   DsPrimaryButton,
   DsStepIndicator,
 } from '../../../components/DesignSystem';
@@ -14,6 +13,7 @@ import {
   isPdfFileName,
   savePdfToDb,
   LoadingCard,
+  SummaryDocsCard,
   UploadFileCard,
   FileReaderModal,
   createFilePreviewTarget,
@@ -21,7 +21,7 @@ import {
   type PreviewTarget,
 } from './shared';
 
-const COMPLETION_STEPS = ['Penyelesaian Tahap 1', 'Penyelesaian Tahap 2'];
+const COMPLETION_STEPS = ['Tahap 1', 'Tahap 2'];
 
 type CompletionDocKey =
   | 'laporanFile'
@@ -150,12 +150,16 @@ export function Completion() {
     setErr('');
     setSubmitting(true);
     try {
-      await kpApi.submitCompletionStage1(nim, {
-        laporanFile: laporanFile.trim(),
-        kartuBimbinganBolakBalik: kartuBimbingan.trim(),
-        kuesionerPembimbingLapangan: kuesioner.trim(),
-        berkasTahap1: `${kartuBimbingan.trim()}, ${kuesioner.trim()}`,
-      });
+      await kpApi.submitCompletionStage1(
+        nim,
+        {
+          laporanFile: laporanFile.trim(),
+          kartuBimbinganBolakBalik: kartuBimbingan.trim(),
+          kuesionerPembimbingLapangan: kuesioner.trim(),
+          berkasTahap1: `${kartuBimbingan.trim()}, ${kuesioner.trim()}`,
+        },
+        filesMap,
+      );
       setLaporanFile('');
       setKartuBimbingan('');
       setKuesioner('');
@@ -165,8 +169,11 @@ export function Completion() {
         'Berkas Tahap 1 Berhasil Dikirim',
         'Berkas penyelesaian KP Tahap 1 Anda telah dikirim ke Staff untuk diverifikasi.',
       );
-    } catch {
-      const msg = 'Gagal mengirim berkas penyelesaian tahap 1.';
+    } catch (e) {
+      const msg =
+        e instanceof Error && e.message
+          ? e.message
+          : 'Gagal mengirim berkas penyelesaian tahap 1.';
       setErr(msg);
       showError('Pengiriman Tahap 1 Gagal', msg);
     } finally {
@@ -199,10 +206,14 @@ export function Completion() {
     setErr('');
     setSubmitting(true);
     try {
-      await kpApi.submitCompletionStage2(nim, {
-        suratTandaTerimaPerpus: suratTandaTerimaPerpus.trim(),
-        fileScanPerpus: fileScanPerpus.trim(),
-      });
+      await kpApi.submitCompletionStage2(
+        nim,
+        {
+          suratTandaTerimaPerpus: suratTandaTerimaPerpus.trim(),
+          fileScanPerpus: fileScanPerpus.trim(),
+        },
+        filesMap,
+      );
       setSuratTandaTerimaPerpus('');
       setFileScanPerpus('');
       setFilesMap({});
@@ -211,8 +222,11 @@ export function Completion() {
         'Berkas Tahap 2 Berhasil Dikirim',
         'Berkas penyelesaian KP Tahap 2 Anda telah dikirim ke Staff untuk verifikasi akhir.',
       );
-    } catch {
-      const msg = 'Gagal mengirim berkas penyelesaian tahap 2.';
+    } catch (e) {
+      const msg =
+        e instanceof Error && e.message
+          ? e.message
+          : 'Gagal mengirim berkas penyelesaian tahap 2.';
       setErr(msg);
       showError('Pengiriman Tahap 2 Gagal', msg);
     } finally {
@@ -226,61 +240,28 @@ export function Completion() {
     items: ReadonlyArray<{ key: CompletionDocKey; label: string; fileName?: string }>,
     sourceData?: Record<string, string>,
   ) => (
-    <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
-      <div className="flex flex-wrap items-center justify-between gap-2">
-        <p className="text-xs font-bold uppercase tracking-wider text-[#1d399c]">{title}</p>
-        {submittedAt && (
-          <span className="text-[11px] text-slate-500">
-            Dikirim: {new Date(submittedAt).toLocaleString('id-ID')}
-          </span>
-        )}
-      </div>
-
-      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-        {items.map(({ key, label, fileName }) => {
-          const cleanName = (fileName || '').trim();
-          const hasFile = Boolean(cleanName);
-          return (
-            <button
-              key={key}
-              type="button"
-              disabled={!hasFile}
-              onClick={() => void handleOpenSavedDoc(key, label, cleanName, sourceData)}
-              className={`rounded-xl border p-3 text-left text-xs transition ${
-                hasFile
-                  ? 'border-blue-200 bg-white hover:border-blue-500 hover:bg-blue-50/70 active:bg-blue-100/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 cursor-pointer'
-                  : 'border-slate-200 bg-slate-100 opacity-70 cursor-not-allowed'
-              }`}
-            >
-              <p className="font-semibold text-slate-600 truncate" title={label}>
-                {label}
-              </p>
-              <p
-                className={`mt-1 font-bold inline-flex items-center gap-1.5 truncate max-w-full ${
-                  hasFile ? 'text-[#1d399c]' : 'text-slate-400'
-                }`}
-                title={cleanName || 'Belum ada berkas'}
-              >
-                <FileCheck2 className="w-3.5 h-3.5 shrink-0 text-[#e07016]" />
-                <span className="truncate">{cleanName || 'Belum ada berkas'}</span>
-              </p>
-            </button>
-          );
-        })}
-      </div>
-    </div>
+    <SummaryDocsCard
+      title={title}
+      submittedAt={submittedAt}
+      docs={items.map(({ key, label, fileName }) => ({
+        key,
+        label,
+        fileName,
+        onClick: () => void handleOpenSavedDoc(key, label, (fileName || '').trim(), sourceData),
+      }))}
+    />
   );
 
   return (
     <>
-      <div className="space-y-5">
-        <DsSectionCard className="space-y-5">
+      <div className="max-w-3xl mx-auto space-y-5">
+        <Card className="space-y-5">
           <div className="flex items-center justify-between gap-3 border-b border-slate-200 pb-3">
             <div className="flex items-center gap-3">
               <span className="rounded-xl bg-orange-50 text-[#e07016] p-2.5">
                 <CheckCircle2 className="w-5 h-5" />
               </span>
-              <h2 className="font-bold text-base sm:text-lg text-[#1d399c]">
+              <h2 className="font-bold text-base sm:text-lg text-[#0038BC]">
                 Penyelesaian Kerja Praktek
               </h2>
             </div>
@@ -405,13 +386,18 @@ export function Completion() {
           ) : stage2Submitted ? (
             <div className="space-y-4">
               <Alert t={stage2Completed ? 'ok' : 'info'}>
-                {stage2Completed
-                  ? 'Penyelesaian Kerja Praktek telah diverifikasi dan dinyatakan selesai.'
-                  : 'Berkas Tahap 2 sedang menunggu verifikasi akhir Staff.'}
+                {stage2Completed ? (
+                  <span className="inline-flex items-center gap-2 text-[#157347] font-medium">
+                    <CheckCircle className="w-4 h-4 shrink-0 text-[#157347]" strokeWidth={1.85} />
+                    Penyelesaian Kerja Praktek telah diverifikasi dan dinyatakan selesai.
+                  </span>
+                ) : (
+                  'Berkas Tahap 2 sedang menunggu verifikasi akhir Staff.'
+                )}
               </Alert>
 
               <div className="space-y-3">
-                <p className="text-xs font-bold uppercase tracking-wider text-[#1d399c]">
+                <p className="text-xs font-bold uppercase tracking-wider text-[#0038BC]">
                   Ringkasan Penyelesaian
                 </p>
 
@@ -524,7 +510,7 @@ export function Completion() {
               </div>
             </form>
           )}
-        </DsSectionCard>
+        </Card>
       </div>
 
       <FileReaderModal preview={preview} onClose={() => setPreview(null)} />

@@ -2,11 +2,7 @@ import { useCallback, useEffect, useState } from 'react';
 import { AlertTriangle, Download, ExternalLink, FileText, Loader2, X } from 'lucide-react';
 import { Alert } from '../../../components/ui';
 import { DsSectionCard } from '../../../components/DesignSystem';
-import {
-  createDemoPdfBlob,
-  getPdfBlobFromDb,
-  isImageFileName,
-} from '../mahasiswa/shared';
+import { isImageFileName } from '../mahasiswa/shared';
 import {
   kpStaffApi,
   type CompletionStage,
@@ -43,24 +39,36 @@ export const staffBtnCls = {
 /* ───────────────────────── Hooks & Status Bersama ───────────────────────── */
 
 export function useSnapshot() {
-  const [data, setData] = useState<StaffSnapshot | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<StaffSnapshot | null>(() => kpStaffApi.getCachedSnapshot());
+  const [loading, setLoading] = useState(() => !kpStaffApi.getCachedSnapshot());
   const [error, setError] = useState<string | null>(null);
 
-  const reload = useCallback(async () => {
+  const fetchSnapshot = useCallback(async (force = false) => {
+    const hasCached = Boolean(kpStaffApi.getCachedSnapshot());
+    if (!hasCached && !force) {
+      setLoading(true);
+    }
     try {
       setError(null);
-      setData(await kpStaffApi.getSnapshot());
-    } catch {
-      setError('Data tidak dapat dimuat. Coba lagi.');
+      setData(await kpStaffApi.getSnapshot({ force }));
+    } catch (err) {
+      if (!hasCached) {
+        setError(
+          err instanceof Error && err.message
+            ? err.message
+            : 'Data tidak dapat dimuat. Coba lagi.',
+        );
+      }
     } finally {
       setLoading(false);
     }
   }, []);
 
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    void fetchSnapshot(false);
+  }, [fetchSnapshot]);
+
+  const reload = useCallback(() => fetchSnapshot(true), [fetchSnapshot]);
 
   return { data, loading, error, reload };
 }
@@ -349,50 +357,7 @@ export async function resolveStaffFilePreview(
     };
   }
 
-  const storedBlob = await getPdfBlobFromDb(key);
-  if (storedBlob) {
-    const blobIsWord =
-      isWord ||
-      storedBlob.type === 'application/msword' ||
-      storedBlob.type === 'application/vnd.openxmlformats-officedocument.wordprocessingml.document';
-    return {
-      label,
-      fileName: cleanName,
-      url: URL.createObjectURL(storedBlob),
-      kind: blobIsWord
-        ? 'word'
-        : isImageFileName(cleanName) || storedBlob.type.startsWith('image/')
-        ? 'image'
-        : 'pdf',
-      size: storedBlob.size || meta?.size,
-      updatedAt: meta?.updatedAt,
-    };
-  }
-
-  if (isWord) {
-    const demoWordBlob = new Blob([`${label} - ${cleanName}`], {
-      type: 'application/vnd.openxmlformats-officedocument.wordprocessingml.document',
-    });
-    return {
-      label,
-      fileName: cleanName,
-      url: URL.createObjectURL(demoWordBlob),
-      kind: 'word',
-      size: meta?.size,
-      updatedAt: meta?.updatedAt,
-      isDemo: true,
-    };
-  }
-
-  return {
-    label,
-    fileName: cleanName,
-    url: URL.createObjectURL(createDemoPdfBlob(label, cleanName)),
-    kind: 'pdf',
-    size: meta?.size,
-    updatedAt: meta?.updatedAt,
-    isDemo: true,
-  };
+  return null;
 }
 
 export function StaffFileReaderModal({

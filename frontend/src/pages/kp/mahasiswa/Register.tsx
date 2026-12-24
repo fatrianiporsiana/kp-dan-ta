@@ -331,7 +331,7 @@ export function Register() {
     <div onKeyDown={handleFormKeyDown} className="max-w-3xl mx-auto">
       <DsSectionCard className="rounded-3xl space-y-5">
         <div className="flex items-center gap-3 border-b border-slate-200 pb-3">
-          <span className="rounded-xl bg-[#EF8F00] text-white p-2.5 shrink-0">
+          <span className="rounded-xl bg-[#FEF3E2] text-[#EF8F00] p-2.5 shrink-0">
             <FilePlus2 className="w-5 h-5" />
           </span>
           <h2 className="font-bold text-base sm:text-lg text-[#0038BC]">

@@ -209,12 +209,22 @@ export function getDetailedKpGrade(nim: string): StoredKpGradePayload | null {
 }
 
 export function resolveKpGradeDocument(student: StudentKP): StoredKpGradePayload | null {
-  const detailed = getDetailedKpGrade(student.nim);
-  if (detailed) return detailed;
+  const isCompletionApproved =
+    student.c1Status === 'APPROVED' &&
+    (student.c2Status === 'APPROVED' ||
+      student.c2Status === 'COMPLETED' ||
+      student.regStatus === 'COMPLETED');
+  const hasFinalGrade =
+    Boolean(student.grade) &&
+    (!student.grade?.status || student.grade.status === 'FINAL');
+
+  if (!isCompletionApproved || !hasFinalGrade || !student.grade) {
+    return null;
+  }
 
   if (
-    !student.grade ||
-    (student.grade.score === undefined && !student.grade.gradeLetter)
+    student.grade.score === undefined &&
+    !student.grade.gradeLetter
   ) {
     return null;
   }

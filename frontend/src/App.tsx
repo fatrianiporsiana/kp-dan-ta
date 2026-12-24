@@ -22,7 +22,11 @@ import {
   KpStaffCompletion,
   KpStaffCompletionDetail,
   KpStaffExtension,
+  KpStaffExtensionDetail,
   KpStaffKpiSummary,
+  KpStaffRekapPendaftaranDetail,
+  KpStaffRekapPerpanjanganDetail,
+  KpStaffRekapCompletionDetail,
   KpStaffDocumentSettings,
 } from './pages/kp/staff';
 
@@ -197,13 +201,21 @@ export default function App() {
             </Route>
 
             {/* Staff KP */}
-            <Route path="rekap-kp" element={<Only r="s"><KpStaffKpiSummary /></Only>} />
+            <Route path="rekap-kp">
+              <Route index element={<Only r="s"><KpStaffKpiSummary /></Only>} />
+              <Route path=":nim/pendaftaran" element={<Only r="s"><KpStaffRekapPendaftaranDetail /></Only>} />
+              <Route path=":nim/perpanjangan" element={<Only r="s"><KpStaffRekapPerpanjanganDetail /></Only>} />
+              <Route path=":nim/penyelesaian" element={<Only r="s"><KpStaffRekapCompletionDetail /></Only>} />
+            </Route>
             <Route path="verifikasi" element={<Only r="s"><KpStaffVerify /></Only>} />
             <Route path="penyelesaian-kp">
               <Route index element={<Only r="s"><KpStaffCompletion /></Only>} />
               <Route path=":nim" element={<Only r="s"><KpStaffCompletionDetail /></Only>} />
             </Route>
-            <Route path="perpanjangan-kp" element={<Only r="s"><KpStaffExtension /></Only>} />
+            <Route path="perpanjangan-kp">
+              <Route index element={<Only r="s"><KpStaffExtension /></Only>} />
+              <Route path=":nim" element={<Only r="s"><KpStaffExtensionDetail /></Only>} />
+            </Route>
             <Route path="pengaturan-kp">
               <Route index element={<Only r="s"><KpStaffDocumentSettings section="menu" /></Only>} />
               <Route path="template" element={<Only r="s"><KpStaffDocumentSettings section="template" /></Only>} />

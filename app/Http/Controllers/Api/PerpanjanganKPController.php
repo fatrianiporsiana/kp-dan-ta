@@ -184,8 +184,8 @@ class PerpanjanganKPController extends Controller
         }
 
         $fileRule = in_array($jenis, ['frsSemesterDepan', 'buktiPembayaran'], true)
-            ? AturanBerkas::pdfAtauGambar(5120)
-            : AturanBerkas::pdf(5120);
+            ? AturanBerkas::pdfAtauGambar(2048)
+            : AturanBerkas::pdf(2048);
 
         $request->validate([
             'file' => $fileRule,

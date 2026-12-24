@@ -35,10 +35,10 @@ class PendaftaranKPController extends Controller
             'pembimbing.dosen.user',
             'dokumen',
             'penyelesaian.dokumen',
-            'perpanjangan.dokumen',
+            'perpanjangan' => fn ($q) => $q->with('dokumen')->latest('id'),
         ])
             ->where('mahasiswa_id', $mahasiswa->id)
-            ->latest()
+            ->latest('id')
             ->first();
 
         if (!$pendaftaran) {
@@ -356,9 +356,9 @@ class PendaftaranKPController extends Controller
             'pembimbing.dosen.user',
             'dokumen',
             'penyelesaian.dokumen',
-            'perpanjangan.dokumen',
+            'perpanjangan' => fn ($q) => $q->with('dokumen')->latest('id'),
         ])
-            ->latest()
+            ->latest('id')
             ->get();
 
         $data = $pendaftaran->map(function ($item) {
@@ -477,6 +477,14 @@ class PendaftaranKPController extends Controller
                         ];
                     })
                     ->values(),
+
+                'kartu_bimbingan_period' => ($item->kartu_bimbingan_mulai && $item->kartu_bimbingan_selesai)
+                    ? [
+                        'tanggalMulai' => $item->kartu_bimbingan_mulai->format('Y-m-d'),
+                        'tanggalSelesai' => $item->kartu_bimbingan_selesai->format('Y-m-d'),
+                        'updatedAt' => $item->updated_at?->toIso8601String(),
+                    ]
+                    : null,
             ];
         })->values();
 
@@ -823,6 +831,41 @@ class PendaftaranKPController extends Controller
                 'dosen_pembimbing' => $formatDosen(
                     $pendaftaran->pembimbing?->dosen
                 ),
+            ],
+        ]);
+    }
+
+    /**
+     * Menyimpan atau memperbarui periode Kartu Bimbingan KP oleh Staff.
+     */
+    public function saveKartuBimbinganPeriod(
+        Request $request,
+        PendaftaranKP $pendaftaran
+    ): JsonResponse {
+        $validated = $request->validate([
+            'tanggal_mulai' => ['required', 'date_format:Y-m-d'],
+            'tanggal_selesai' => ['required', 'date_format:Y-m-d', 'after_or_equal:tanggal_mulai'],
+        ]);
+
+        if (!in_array($pendaftaran->status, ['APPROVED', 'COMPLETED'], true)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Periode Kartu Bimbingan hanya dapat diatur setelah pembimbing ditetapkan.',
+            ], 409);
+        }
+
+        $pendaftaran->update([
+            'kartu_bimbingan_mulai' => $validated['tanggal_mulai'],
+            'kartu_bimbingan_selesai' => $validated['tanggal_selesai'],
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Periode Kartu Bimbingan KP berhasil disimpan.',
+            'data' => [
+                'tanggalMulai' => $pendaftaran->kartu_bimbingan_mulai->format('Y-m-d'),
+                'tanggalSelesai' => $pendaftaran->kartu_bimbingan_selesai->format('Y-m-d'),
+                'updatedAt' => $pendaftaran->updated_at?->toIso8601String(),
             ],
         ]);
     }

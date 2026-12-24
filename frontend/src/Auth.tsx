@@ -92,7 +92,10 @@ export function AuthProvider({ children }: { children: ReactNode }) {
   const v: C = {
     ...s,
     checking,
-    signIn: (u) => up({ user: u, mod: null, role: null }),
+    signIn: (u) => {
+      setChecking(false);
+      up({ user: u, mod: null, role: null });
+    },
     updateUser: (u) => up({ user: u }),
     setMod: (m) => up({ mod: m, role: null }),
     setRole: (r) => up({ role: r }),

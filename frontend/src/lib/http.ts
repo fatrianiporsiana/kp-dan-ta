@@ -1,4 +1,6 @@
-export const API = process.env.REACT_APP_API_URL || 'http://localhost:8000/api';
+export const API = process.env.REACT_APP_API_URL || 'http://127.0.0.1:8000/api';
+
+const DEFAULT_TIMEOUT_MS = 15000;
 
 const TOKEN_KEY = 'auth_token';
 
@@ -73,7 +75,36 @@ export async function http<T>(path: string, init: RequestInit = {}): Promise<T> 
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  const res = await fetch(url, { ...init, headers });
+  const controller = new AbortController();
+  let timedOut = false;
+  const timeoutId = setTimeout(() => {
+    timedOut = true;
+    controller.abort();
+  }, DEFAULT_TIMEOUT_MS);
+
+  const externalSignal = init.signal;
+  const onExternalAbort = () => controller.abort();
+  if (externalSignal) {
+    if (externalSignal.aborted) {
+      clearTimeout(timeoutId);
+      controller.abort();
+    } else {
+      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+    }
+  }
+
+  let res: Response;
+  try {
+    res = await fetch(url, { ...init, headers, signal: controller.signal });
+  } catch (err) {
+    if (timedOut) {
+      throw new Error('Permintaan ke server timeout. Periksa koneksi backend dan coba lagi.');
+    }
+    throw err;
+  } finally {
+    clearTimeout(timeoutId);
+    externalSignal?.removeEventListener('abort', onExternalAbort);
+  }
 
   let body: unknown = null;
   const contentType = res.headers.get('content-type') || '';

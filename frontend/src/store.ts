@@ -10,12 +10,44 @@ interface BackendUser {
   email: string;
   nim?: string;
   nomor_induk?: string;
-  roles?: string[];
+  roles?: Array<string | { name?: string }>;
 }
 
-function normalizeRoles(rawRoles: string[] = []): Role[] {
+interface AuthPayload {
+  user?: BackendUser;
+  token?: string;
+  access_token?: string;
+}
+
+function extractAuthPayload(res: unknown): { user: BackendUser; token: string } {
+  const root = (res && typeof res === 'object' ? res : {}) as { data?: AuthPayload } & AuthPayload;
+  const payload = root.data && typeof root.data === 'object' ? root.data : root;
+  const token = payload.token ?? payload.access_token;
+  if (!payload.user || !token) {
+    throw new Error('Format respons autentikasi dari server tidak valid.');
+  }
+  return { user: payload.user, token };
+}
+
+function extractUserPayload(res: unknown): BackendUser {
+  const root = (res && typeof res === 'object' ? res : {}) as {
+    data?: { user?: BackendUser } & BackendUser;
+    user?: BackendUser;
+  };
+  const user =
+    root.data?.user ??
+    root.user ??
+    (root.data && 'id' in root.data ? (root.data as BackendUser) : undefined);
+  if (!user || typeof user.id === 'undefined') {
+    throw new Error('Format data pengguna dari server tidak valid.');
+  }
+  return user;
+}
+
+function normalizeRoles(rawRoles: Array<string | { name?: string }> = []): Role[] {
   const out = new Set<Role>();
-  for (const r of rawRoles) {
+  for (const raw of rawRoles) {
+    const r = typeof raw === 'string' ? raw : raw?.name;
     if (r === 'dosen') {
       out.add('dosen_pembimbing');
       out.add('dosen_penguji');
@@ -44,34 +76,36 @@ export function mapBackendUser(raw: BackendUser): User {
 }
 
 export async function login(loginInput: string, pw: string): Promise<User> {
-  const res = await http<{ data: { user: BackendUser; token: string } }>('/auth/login', {
+  const res = await http<unknown>('/auth/login', {
     method: 'POST',
     body: JSON.stringify({ login: loginInput.trim(), password: pw }),
   });
-  setAuthToken(res.data.token);
-  return mapBackendUser(res.data.user);
+  const { user, token } = extractAuthPayload(res);
+  setAuthToken(token);
+  return mapBackendUser(user);
 }
 
 export async function loginGoogle(credential: string): Promise<User> {
-  const res = await http<{ data: { user: BackendUser; token: string } }>('/auth/google', {
+  const res = await http<unknown>('/auth/google', {
     method: 'POST',
     body: JSON.stringify({ credential }),
   });
-  setAuthToken(res.data.token);
-  return mapBackendUser(res.data.user);
+  const { user, token } = extractAuthPayload(res);
+  setAuthToken(token);
+  return mapBackendUser(user);
 }
 
 export async function fetchMe(): Promise<User> {
-  const res = await http<{ data: { user: BackendUser } }>('/auth/me');
-  return mapBackendUser(res.data.user);
+  const res = await http<unknown>('/auth/me');
+  return mapBackendUser(extractUserPayload(res));
 }
 
 export async function updateProfile(payload: { name?: string; email?: string }): Promise<User> {
-  const res = await http<{ data: { user: BackendUser } }>('/auth/profile', {
+  const res = await http<unknown>('/auth/profile', {
     method: 'PUT',
     body: JSON.stringify(payload),
   });
-  return mapBackendUser(res.data.user);
+  return mapBackendUser(extractUserPayload(res));
 }
 
 export async function changePassword(payload: {

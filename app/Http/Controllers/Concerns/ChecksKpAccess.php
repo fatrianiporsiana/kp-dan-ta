@@ -19,7 +19,7 @@ trait ChecksKpAccess
         return PendaftaranKP::with('pembimbing')
             ->where('mahasiswa_id', $mahasiswaId)
             ->where('status', 'APPROVED')
-            ->latest()
+            ->latest('id')
             ->first();
     }
 

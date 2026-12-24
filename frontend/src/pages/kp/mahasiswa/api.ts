@@ -66,6 +66,7 @@ export interface SubmitLogbookInput {
 export interface KpGradeInfo {
   score?: string | number;
   gradeLetter?: string;
+  status?: string;
   curriculum?: '2019' | '2024';
   trackType?: 'NON_REKOGNISI' | 'REKOGNISI';
   jalurKp?: string;
@@ -168,6 +169,8 @@ export interface Snapshot {
   c2SubmittedAt?: string;
   c2Note?: string;
   extStatus?: Status;
+  extData?: Record<string, string>;
+  extSubmittedAt?: string;
   extNote?: string;
   logbookEntries: LogbookEntry[];
   logbookDetails: Record<string, LogbookDetailItem>;
@@ -617,8 +620,37 @@ interface BackendPendaftaranKP {
   } | null;
   dosen_pembimbing?: BackendDosenRef | null;
   dokumen?: BackendDokumenItem[];
-  penyelesaian?: Array<{ status?: string; tahap?: number }>;
-  perpanjangan?: Array<{ status?: string; catatan?: string | null }>;
+  penyelesaian?: BackendPenyelesaianItem[];
+  perpanjangan?: BackendPerpanjanganItem[];
+}
+
+interface BackendPenilaianResponse {
+  pendaftaran_kp_id?: number;
+  jenis_kp?: string | null;
+  pembimbing?: { id: number; nomor_induk?: string | null; name?: string | null } | null;
+  skema?: { kode?: string | null; nama?: string | null } | null;
+  status?: string;
+  nilai_tersedia?: boolean;
+  penilaian?: {
+    nilai_akhir?: number | string | null;
+    huruf?: string | null;
+    status_khusus?: string | null;
+    catatan?: string | null;
+  } | null;
+}
+
+const SNAPSHOT_CACHE_TTL_MS = 20_000;
+const snapshotCache = new Map<string, { data: Snapshot; fetchedAt: number }>();
+const snapshotInFlight = new Map<string, Promise<Snapshot>>();
+
+function invalidateSnapshotCache(nim?: string): void {
+  if (nim) {
+    snapshotCache.delete(nim);
+    snapshotInFlight.delete(nim);
+    return;
+  }
+  snapshotCache.clear();
+  snapshotInFlight.clear();
 }
 
 function deriveAngkatan(nim: string): number {
@@ -631,11 +663,53 @@ function deriveAngkatan(nim: string): number {
   return currentYear;
 }
 
+interface BackendPenyelesaianItem {
+  id: number;
+  tahap: number;
+  status: string;
+  catatan?: string | null;
+  submitted_at?: string | null;
+  dokumen?: BackendDokumenItem[];
+}
+
+interface BackendPenyelesaianResponse {
+  tahap_1?: BackendPenyelesaianItem | null;
+  tahap_2?: BackendPenyelesaianItem | null;
+  kp_selesai?: boolean;
+}
+
+interface BackendPerpanjanganItem {
+  id: number;
+  alasan?: string | null;
+  durasi_bulan?: number | null;
+  status: string;
+  catatan?: string | null;
+  submitted_at?: string | null;
+  created_at?: string | null;
+  dokumen?: BackendDokumenItem[];
+}
+
+function mapDokumenToRecord(
+  dokumen: BackendDokumenItem[] | undefined,
+  keyMap: Record<string, string>,
+): Record<string, string> {
+  const out: Record<string, string> = {};
+  for (const doc of dokumen ?? []) {
+    const mappedKey = keyMap[doc.jenis] ?? doc.jenis;
+    if (mappedKey) {
+      out[mappedKey] = doc.nama_file;
+      out[`${mappedKey}DocId`] = String(doc.id);
+    }
+  }
+  return out;
+}
+
 function mapBackendPendaftaranToSnapshot(
   nim: string,
   p: BackendPendaftaranKP | null,
   notifications: KpNotification[],
   announcements: { id: string; title: string; body: string; at: string }[],
+  penilaianRes?: BackendPenilaianResponse | null,
 ): Snapshot {
   if (!p) {
     return {
@@ -705,7 +779,61 @@ function mapBackendPendaftaranToSnapshot(
     tanggalPengajuan: p.submitted_at ? p.submitted_at.slice(0, 10) : '',
   };
 
-  const latestExt = p.perpanjangan?.[p.perpanjangan.length - 1];
+  const latestExt = (p.perpanjangan ?? []).reduce<BackendPerpanjanganItem | undefined>(
+    (best, cur) => (!best || cur.id > best.id ? cur : best),
+    undefined,
+  );
+  const extStatus = latestExt?.status as Status | undefined;
+  const extNote = latestExt?.catatan ?? undefined;
+  const extData: Record<string, string> | undefined = latestExt
+    ? {
+        alasan: latestExt.alasan || '',
+        durasi_bulan: String(latestExt.durasi_bulan ?? 1),
+        ...mapDokumenToRecord(latestExt.dokumen, {
+          scan_perpanjangan: 'kartuBimbingan',
+          kartuBimbingan: 'kartuBimbingan',
+          frsSemesterDepan: 'frsSemesterDepan',
+          buktiPembayaran: 'buktiPembayaran',
+        }),
+      }
+    : undefined;
+
+  const tahap1 = (p.penyelesaian ?? []).find((item) => Number(item.tahap) === 1) ?? null;
+  const tahap2 = (p.penyelesaian ?? []).find((item) => Number(item.tahap) === 2) ?? null;
+  const c1Data = tahap1
+    ? mapDokumenToRecord(tahap1.dokumen, {
+        laporan_kp: 'laporanFile',
+        scan_kartu_bimbingan: 'kartuBimbinganBolakBalik',
+        scan_kuesioner: 'kuesionerPembimbingLapangan',
+      })
+    : undefined;
+  const c2Data = tahap2
+    ? mapDokumenToRecord(tahap2.dokumen, {
+        scan_tanda_terima: 'suratTandaTerimaPerpus',
+        laporan_final: 'fileScanPerpus',
+      })
+    : undefined;
+
+  const grade: KpGradeInfo | undefined =
+    penilaianRes?.nilai_tersedia && penilaianRes.penilaian
+      ? {
+          score:
+            penilaianRes.penilaian.nilai_akhir ??
+            penilaianRes.penilaian.status_khusus ??
+            '',
+          gradeLetter: penilaianRes.penilaian.huruf ?? undefined,
+          curriculum: penilaianRes.skema?.kode?.includes('2019') ? '2019' : '2024',
+          trackType:
+            (penilaianRes.jenis_kp ?? p.data_kp?.jenis_kp) === 'rekognisi'
+              ? 'REKOGNISI'
+              : 'NON_REKOGNISI',
+          note: penilaianRes.penilaian.catatan ?? undefined,
+          gradedBy:
+            penilaianRes.pembimbing?.name ??
+            p.dosen_pembimbing?.name ??
+            undefined,
+        }
+      : undefined;
 
   return {
     nim: mhsNim,
@@ -720,10 +848,21 @@ function mapBackendPendaftaranToSnapshot(
     regNote: p.catatan ?? undefined,
     prodiApprovalStatus: p.dosen_pembimbing ? 'APPROVED' : 'NONE',
     assignedDosen: p.dosen_pembimbing?.name ?? undefined,
-    extStatus: latestExt?.status as Status | undefined,
-    extNote: latestExt?.catatan ?? undefined,
+    c1Status: (tahap1?.status as Status | undefined) ?? undefined,
+    c1Data,
+    c1SubmittedAt: tahap1?.submitted_at ?? undefined,
+    c1Note: tahap1?.catatan ?? undefined,
+    c2Status: (tahap2?.status as Status | undefined) ?? undefined,
+    c2Data,
+    c2SubmittedAt: tahap2?.submitted_at ?? undefined,
+    c2Note: tahap2?.catatan ?? undefined,
+    extStatus,
+    extData,
+    extSubmittedAt: latestExt?.submitted_at ?? latestExt?.created_at ?? undefined,
+    extNote,
     logbookEntries: [],
     logbookDetails: loadKpLogbookDetails(mhsNim),
+    grade,
     notifications,
     announcements,
   };
@@ -759,20 +898,61 @@ export const kpApi = {
     return URL.createObjectURL(blob);
   },
 
-  async getSnapshot(nim: string): Promise<Snapshot> {
-    const notifications = loadKpNotifications().filter(
-      (n) => n.target === 'mahasiswa' && (!n.nim || n.nim === nim),
-    );
-    const announcements = safeReadStorage(
-      ANNOUNCEMENTS_KEY,
-      DEFAULT_ANNOUNCEMENTS,
-      isAnnouncementList,
-    );
+  getCachedSnapshot(nim?: string): Snapshot | null {
+    if (!nim) return null;
+    return snapshotCache.get(nim)?.data ?? null;
+  },
 
-    const res = await http<{ success: boolean; data: BackendPendaftaranKP | null }>(
-      '/kp/pendaftaran',
-    );
-    return mapBackendPendaftaranToSnapshot(nim, res.data ?? null, notifications, announcements);
+  invalidateSnapshot(nim?: string): void {
+    invalidateSnapshotCache(nim);
+  },
+
+  async getSnapshot(nim: string, opts?: { force?: boolean }): Promise<Snapshot> {
+    const force = Boolean(opts?.force);
+    const cached = snapshotCache.get(nim);
+    if (!force && cached && Date.now() - cached.fetchedAt < SNAPSHOT_CACHE_TTL_MS) {
+      return cached.data;
+    }
+
+    if (force) {
+      snapshotInFlight.delete(nim);
+    } else {
+      const existing = snapshotInFlight.get(nim);
+      if (existing) return existing;
+    }
+
+    const promise = (async () => {
+      const notifications = loadKpNotifications().filter(
+        (n) => n.target === 'mahasiswa' && (!n.nim || n.nim === nim),
+      );
+      const announcements = safeReadStorage(
+        ANNOUNCEMENTS_KEY,
+        DEFAULT_ANNOUNCEMENTS,
+        isAnnouncementList,
+      );
+
+      const [pendaftaranRes, penilaianRes] = await Promise.all([
+        http<{ success: boolean; data: BackendPendaftaranKP | null }>('/kp/pendaftaran'),
+        http<{ success: boolean; data: BackendPenilaianResponse | null }>('/kp/penilaian').catch(
+          () => ({ success: false, data: null }),
+        ),
+      ]);
+
+      const snap = mapBackendPendaftaranToSnapshot(
+        nim,
+        pendaftaranRes.data ?? null,
+        notifications,
+        announcements,
+        penilaianRes.data ?? null,
+      );
+      snapshotCache.set(nim, { data: snap, fetchedAt: Date.now() });
+      return snap;
+    })().finally(() => {
+      snapshotInFlight.delete(nim);
+    });
+
+    snapshotInFlight.set(nim, promise);
+    return promise;
   },
 
   async submitRegistration(
@@ -842,52 +1022,48 @@ export const kpApi = {
         });
       }
     }
+    invalidateSnapshotCache(nim);
   },
 
-  async submitCompletionStage1(nim: string, data: Record<string, string>) {
-    await delay();
-    const students = loadKpStudents();
-    const idx = findOrCreateStudentIndex(students, nim);
+  async submitCompletionStage1(
+    _nim: string,
+    _data: Record<string, string>,
+    files?: Record<string, File>,
+  ) {
+    const formData = new FormData();
+    if (files?.laporanFile) formData.append('laporan', files.laporanFile);
+    if (files?.kartuBimbinganBolakBalik) {
+      formData.append('kartu_bimbingan', files.kartuBimbinganBolakBalik);
+    }
+    if (files?.kuesionerPembimbingLapangan) {
+      formData.append('kuesioner', files.kuesionerPembimbingLapangan);
+    }
 
-    students[idx] = {
-      ...students[idx],
-      c1Status: 'PENDING',
-      c1Data: data,
-      c1SubmittedAt: now(),
-      c1Note: undefined,
-    };
-    saveKpStudents(students);
-
-    pushKpNotification({
-      target: 'staff',
-      nim,
-      title: 'Pengajuan Penyelesaian KP Tahap 1',
-      body: `${students[idx].name} (${nim}) mengunggah berkas penyelesaian Tahap 1.`,
-      to: `/app/penyelesaian-kp?nim=${encodeURIComponent(nim)}`,
+    await http('/kp/penyelesaian/tahap-1', {
+      method: 'POST',
+      body: formData,
     });
+    invalidateSnapshotCache(_nim);
   },
 
-  async submitCompletionStage2(nim: string, data: Record<string, string>) {
-    await delay();
-    const students = loadKpStudents();
-    const idx = findOrCreateStudentIndex(students, nim);
+  async submitCompletionStage2(
+    _nim: string,
+    _data: Record<string, string>,
+    files?: Record<string, File>,
+  ) {
+    const formData = new FormData();
+    if (files?.suratTandaTerimaPerpus) {
+      formData.append('tanda_terima', files.suratTandaTerimaPerpus);
+    }
+    if (files?.fileScanPerpus) {
+      formData.append('laporan_final', files.fileScanPerpus);
+    }
 
-    students[idx] = {
-      ...students[idx],
-      c2Status: 'PENDING',
-      c2Data: data,
-      c2SubmittedAt: now(),
-      c2Note: undefined,
-    };
-    saveKpStudents(students);
-
-    pushKpNotification({
-      target: 'staff',
-      nim,
-      title: 'Pengajuan Penyelesaian KP Tahap 2',
-      body: `${students[idx].name} (${nim}) mengunggah berkas penyelesaian Tahap 2.`,
-      to: `/app/penyelesaian-kp?nim=${encodeURIComponent(nim)}`,
+    await http('/kp/penyelesaian/tahap-2', {
+      method: 'POST',
+      body: formData,
     });
+    invalidateSnapshotCache(_nim);
   },
 
   async saveKpGrade(
@@ -981,6 +1157,7 @@ export const kpApi = {
         });
       }
     }
+    invalidateSnapshotCache(_nim);
   },
 
   async decideExtensionByStaff(nim: string, approved: boolean, note = '') {

@@ -68,29 +68,41 @@ export const isApprovedStatus = (status?: Status): boolean =>
 
 export function useSnapshot() {
   const { user } = useAuth();
-  const [data, setData] = useState<Snapshot | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<Snapshot | null>(() =>
+    kpApi.getCachedSnapshot(user?.nim),
+  );
+  const [loading, setLoading] = useState(() => !kpApi.getCachedSnapshot(user?.nim));
   const [error, setError] = useState<string | null>(null);
 
-  const reload = useCallback(async () => {
-    if (!user?.nim) {
-      setLoading(false);
-      return;
-    }
-    try {
-      setLoading(true);
-      setError(null);
-      setData(await kpApi.getSnapshot(user.nim));
-    } catch {
-      setError('Data tidak dapat dimuat.');
-    } finally {
-      setLoading(false);
-    }
-  }, [user?.nim]);
+  const fetchSnapshot = useCallback(
+    async (force = false) => {
+      if (!user?.nim) {
+        setLoading(false);
+        return;
+      }
+      const hasCached = Boolean(kpApi.getCachedSnapshot(user.nim));
+      if (!hasCached && !force) {
+        setLoading(true);
+      }
+      try {
+        setError(null);
+        setData(await kpApi.getSnapshot(user.nim, { force }));
+      } catch {
+        if (!hasCached) {
+          setError('Data tidak dapat dimuat.');
+        }
+      } finally {
+        setLoading(false);
+      }
+    },
+    [user?.nim],
+  );
 
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    void fetchSnapshot(false);
+  }, [fetchSnapshot]);
+
+  const reload = useCallback(() => fetchSnapshot(true), [fetchSnapshot]);
 
   return { data, loading, error, reload };
 }
@@ -339,7 +351,7 @@ export function createDemoPdfBlob(docLabel: string, fileName: string): Blob {
 }
 
 const IMAGE_EXT_RE = /\.(png|jpe?g)$/i;
-const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/png']);
+const ALLOWED_IMAGE_MIMES = new Set(['image/jpeg', 'image/jpg', 'image/png']);
 const IMAGE_OR_PDF_KEYS = new Set(['bayar']);
 
 export const JALUR_OPTIONS: ReadonlyArray<{ value: string; label: string }> = [
@@ -697,6 +709,22 @@ async function hasPdfMagicHeader(file: File): Promise<boolean> {
   }
 }
 
+async function hasImageMagicHeader(file: File): Promise<boolean> {
+  try {
+    const bytes = new Uint8Array(await file.slice(0, 4).arrayBuffer());
+    const isJpeg = bytes.length >= 3 && bytes[0] === 0xff && bytes[1] === 0xd8 && bytes[2] === 0xff;
+    const isPng =
+      bytes.length >= 4 &&
+      bytes[0] === 0x89 &&
+      bytes[1] === 0x50 &&
+      bytes[2] === 0x4e &&
+      bytes[3] === 0x47;
+    return isJpeg || isPng;
+  } catch {
+    return ALLOWED_IMAGE_MIMES.has(file.type);
+  }
+}
+
 export async function validateUploadFile(
   file: File,
   {
@@ -731,8 +759,12 @@ export async function validateUploadFile(
     return null;
   }
 
-  if (allowImage && imgName && (!file.type || !ALLOWED_IMAGE_MIMES.has(file.type))) {
-    return `MIME type berkas gambar "${label}" harus image/jpeg atau image/png.`;
+  if (allowImage && imgName) {
+    const mimeOk = !file.type || ALLOWED_IMAGE_MIMES.has(file.type.toLowerCase());
+    const headerOk = await hasImageMagicHeader(file);
+    if (!mimeOk || !headerOk) {
+      return `MIME type berkas gambar "${label}" harus JPG/JPEG atau PNG yang valid.`;
+    }
   }
 
   return null;
@@ -921,6 +953,84 @@ export function UploadFileCard({
   );
 }
 
+export interface SummaryDocItem {
+  key: string;
+  label: string;
+  fileName?: string;
+  onClick?: () => void;
+}
+
+export function SummaryDocsCard({
+  title,
+  submittedAt,
+  extraRows,
+  docs,
+}: {
+  title: string;
+  submittedAt?: string;
+  extraRows?: ReadonlyArray<{ label: string; value: string }>;
+  docs: ReadonlyArray<SummaryDocItem>;
+}) {
+  return (
+    <div className="rounded-2xl border border-slate-200 bg-white overflow-hidden">
+      <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 px-4 py-3">
+        <p className="text-xs font-bold uppercase tracking-wider text-[#0038BC]">{title}</p>
+        {submittedAt && (
+          <span className="text-[11px] text-slate-500">
+            Dikirim: {new Date(submittedAt).toLocaleString('id-ID')}
+          </span>
+        )}
+      </div>
+
+      <div className="divide-y divide-slate-200">
+        {extraRows?.map((row) => (
+          <div key={row.label} className="px-4 py-3">
+            <p className="text-xs font-medium text-slate-500">{row.label}</p>
+            <p className="mt-1 text-sm font-medium text-slate-800 whitespace-pre-line">
+              {row.value || '-'}
+            </p>
+          </div>
+        ))}
+
+        {docs.map(({ key, label, fileName, onClick }) => {
+          const cleanName = (fileName || '').trim();
+          const hasFile = Boolean(cleanName) && cleanName !== '-';
+          return (
+            <button
+              key={key}
+              type="button"
+              disabled={!hasFile}
+              onClick={onClick}
+              className={`w-full px-4 py-3 text-left flex items-start gap-3 transition ${
+                hasFile
+                  ? 'bg-white hover:bg-[#EEEEEE]/70 focus:outline-none focus-visible:ring-2 focus-visible:ring-[#0038BC]/30 cursor-pointer'
+                  : 'bg-slate-50/70 cursor-not-allowed'
+              }`}
+            >
+              <FileCheck2
+                className={`w-4 h-4 mt-0.5 shrink-0 ${
+                  hasFile ? 'text-[#EF8F00]' : 'text-slate-400'
+                }`}
+              />
+              <div className="min-w-0 flex-1">
+                <p className="text-xs font-medium text-slate-500">{label}</p>
+                <p
+                  className={`mt-0.5 text-sm font-semibold ${
+                    hasFile ? 'text-[#0038BC] break-all sm:truncate' : 'text-slate-400'
+                  }`}
+                  title={cleanName || 'Belum ada berkas'}
+                >
+                  {cleanName || 'Belum ada berkas'}
+                </p>
+              </div>
+            </button>
+          );
+        })}
+      </div>
+    </div>
+  );
+}
+
 /* ───────────────────────── Preview / Reader Modal ───────────────────────── */
 
 export interface PreviewTarget {
@@ -960,6 +1070,21 @@ export async function resolveFilePreview(
   regData?: Form,
 ): Promise<PreviewTarget | null> {
   if (!fileName) return null;
+  const docId = regData?.[`${key}DocId`];
+  if (docId) {
+    try {
+      const blobUrl = await kpApi.fetchDocumentBlobUrl(docId);
+      return {
+        label,
+        fileName,
+        url: blobUrl,
+        isImage: isImageFileName(fileName),
+      };
+    } catch {
+      // Fallback ke sumber lokal bila unduhan gagal
+    }
+  }
+
   const backendUrl = regData?.[`${key}Url`] || regData?.[`${key}DataUrl`];
   if (backendUrl) {
     return {

@@ -47,6 +47,8 @@ class PendaftaranKP extends Model
         'status',
         'catatan',
         'submitted_at',
+        'kartu_bimbingan_mulai',
+        'kartu_bimbingan_selesai',
     ];
 
     protected function casts(): array
@@ -56,6 +58,8 @@ class PendaftaranKP extends Model
             'ipk' => 'decimal:2',
             'angkatan' => 'integer',
             'submitted_at' => 'datetime',
+            'kartu_bimbingan_mulai' => 'date',
+            'kartu_bimbingan_selesai' => 'date',
         ];
     }
 

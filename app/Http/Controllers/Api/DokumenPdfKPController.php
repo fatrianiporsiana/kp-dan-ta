@@ -63,6 +63,22 @@ class DokumenPdfKPController extends Controller
     /** Staff, sekprodi, kaprodi. */
     public function formulirNilaiStaff(PendaftaranKP $pendaftaran): Response|JsonResponse
     {
+        $pendaftaran->loadMissing('penyelesaian');
+        $rows = $pendaftaran->penyelesaian->keyBy('tahap');
+        $tahap1Ok = $rows->get(1)?->status === 'APPROVED';
+        $tahap2Ok = in_array($rows->get(2)?->status, ['APPROVED', 'COMPLETED'], true);
+
+        if (!$tahap1Ok || !$tahap2Ok) {
+            return $this->gagal(
+                'Formulir nilai KP hanya tersedia setelah Penyelesaian Tahap 1 dan Tahap 2 disetujui.',
+                403
+            );
+        }
+
+        if ($pendaftaran->penilaian?->status !== 'FINAL') {
+            return $this->gagal('Nilai KP belum difinalkan oleh dosen pembimbing.', 409);
+        }
+
         return $this->formulirNilai($pendaftaran->load(self::RELASI));
     }
 
@@ -192,7 +208,9 @@ class DokumenPdfKPController extends Controller
 
         $mahasiswa = $pendaftaran->mahasiswa?->user;
         $pembimbing = $pendaftaran->pembimbing?->dosen?->user;
-        $batas = $validated['batas_waktu'] ?? $pendaftaran->penilaian?->batas_waktu_bimbingan;
+        $batas = $validated['batas_waktu']
+            ?? $pendaftaran->kartu_bimbingan_selesai?->format('Y-m-d')
+            ?? $pendaftaran->penilaian?->batas_waktu_bimbingan;
 
         return PdfRenderer::unduh(
             'pdf.kartu-bimbingan-kp',

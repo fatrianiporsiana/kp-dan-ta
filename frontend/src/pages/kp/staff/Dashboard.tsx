@@ -14,18 +14,16 @@ import {
   Megaphone,
   Users,
 } from 'lucide-react';
-import { Badge } from '../../../components/ui';
 import { DsSectionCard } from '../../../components/DesignSystem';
 import { useAuth } from '../../../Auth';
 import {
-  KP_ANNOUNCEMENTS_UPDATED_EVENT,
-  KP_DOC_SETTINGS_UPDATED_EVENT,
   formatRentangTanggalIndo,
   formatTanggalIndo,
   getCompletionStage,
+  kpStaffApi,
+  type UploadedTemplateMeta,
 } from './api';
 import {
-  COMPLETION_STAGE_LABELS,
   LoadError,
   StaffLoadingCard,
   useSnapshot,
@@ -38,7 +36,7 @@ function MiniCalendarCard() {
   const [cursor, setCursor] = useState(
     () => new Date(today.getFullYear(), today.getMonth(), 1),
   );
-  const [picked, setPicked] = useState<Date | null>(null);
+  const [picked, setPicked] = useState<number>(today.getDate());
 
   const year = cursor.getFullYear();
   const month = cursor.getMonth();
@@ -51,75 +49,63 @@ function MiniCalendarCard() {
   ];
 
   return (
-    <DsSectionCard className="p-4 sm:p-5">
-      <div className="flex items-center justify-between mb-3.5">
-        <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[#1d399c]">
-          <CalendarDays className="w-4 h-4 text-[#e07016]" />
-          {cursor.toLocaleDateString('id-ID', { month: 'long', year: 'numeric' })}
+    <DsSectionCard className="p-4 border border-slate-200 bg-white">
+      <div className="flex items-center justify-between mb-3">
+        <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[#0038BC]">
+          <CalendarDays className="w-4 h-4 text-[#EF8F00]" />
+          {cursor.toLocaleDateString('id-ID', { month: 'short', year: 'numeric' })}
         </span>
-        <div className="flex items-center gap-1">
+        <div className="flex gap-1">
           <button
             type="button"
-            aria-label="Bulan sebelumnya"
+            aria-label="Bulan lalu"
             onClick={() => setCursor(new Date(year, month - 1, 1))}
-            className="p-1.5 rounded-lg text-slate-500 hover:bg-blue-50 hover:text-[#1d399c] active:bg-blue-100/60 transition cursor-pointer"
+            className="p-1 rounded-lg hover:bg-[#0038BC]/10 text-slate-500 hover:text-[#0038BC] cursor-pointer"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
           <button
             type="button"
-            aria-label="Bulan berikutnya"
+            aria-label="Bulan depan"
             onClick={() => setCursor(new Date(year, month + 1, 1))}
-            className="p-1.5 rounded-lg text-slate-500 hover:bg-blue-50 hover:text-[#1d399c] active:bg-blue-100/60 transition cursor-pointer"
+            className="p-1 rounded-lg hover:bg-[#0038BC]/10 text-slate-500 hover:text-[#0038BC] cursor-pointer"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
         </div>
       </div>
 
-      <div className="grid grid-cols-7 gap-1 text-center text-[11px] font-semibold text-slate-400 mb-1.5">
+      <div className="grid grid-cols-7 gap-1 text-center text-[10px] font-semibold text-slate-400 mb-1.5">
         {CALENDAR_DAYS.map((dayName) => (
-          <span key={dayName} className="truncate py-0.5">
+          <span key={dayName} className="truncate">
             {dayName}
           </span>
         ))}
       </div>
 
       <div className="grid grid-cols-7 gap-1 text-center text-xs">
-        {cells.map((day, idx) => {
-          if (!day) {
-            return <span key={`empty-${year}-${month}-${idx}`} className="py-1.5" />;
-          }
-
-          const isToday =
-            day === today.getDate() &&
-            month === today.getMonth() &&
-            year === today.getFullYear();
-
-          const isPicked =
-            picked !== null &&
-            day === picked.getDate() &&
-            month === picked.getMonth() &&
-            year === picked.getFullYear();
-
-          return (
+        {cells.map((day, idx) =>
+          !day ? (
+            <span key={`empty-${year}-${month}-${idx}`} className="py-1.5" />
+          ) : (
             <button
               key={`${year}-${month}-${day}`}
               type="button"
-              onClick={() => setPicked(new Date(year, month, day))}
-              aria-current={isToday ? 'date' : undefined}
+              onClick={() => setPicked(day)}
               className={`py-1.5 rounded-lg transition cursor-pointer ${
-                isToday
-                  ? 'bg-[#e07016] text-white font-bold shadow-xs'
-                  : isPicked
-                  ? 'bg-blue-100 text-[#1d399c] font-bold'
-                  : 'text-slate-700 hover:bg-blue-50 hover:text-[#1d399c] active:bg-blue-100/60'
+                day === picked
+                  ? 'bg-[#EF8F00] text-white font-bold'
+                  : day === today.getDate() &&
+                    month === today.getMonth() &&
+                    year === today.getFullYear()
+                  ? 'bg-[#0038BC] text-white font-bold'
+                  : 'text-slate-700 hover:bg-[#0038BC]/10 hover:text-[#0038BC]'
               }`}
             >
               {day}
             </button>
-          );
-        })}
+          ),
+        )}
       </div>
     </DsSectionCard>
   );
@@ -129,18 +115,27 @@ export default function Dashboard() {
   const { user } = useAuth();
   const nav = useNavigate();
   const { data, loading, error, reload } = useSnapshot();
+  const [tab, setTab] = useState<'all' | 'ann' | 'tpl'>('all');
+  const [templates, setTemplates] = useState<{
+    templateFormKp?: UploadedTemplateMeta;
+    templateKuesioner?: UploadedTemplateMeta;
+  }>({});
 
   useEffect(() => {
-    const handleSync = () => {
-      void reload();
-    };
-    window.addEventListener(KP_DOC_SETTINGS_UPDATED_EVENT, handleSync);
-    window.addEventListener(KP_ANNOUNCEMENTS_UPDATED_EVENT, handleSync);
+    if (!data) return;
+    let active = true;
+    void kpStaffApi
+      .getKpTemplates()
+      .then((res) => {
+        if (active) setTemplates(res);
+      })
+      .catch(() => {
+        // Biarkan template default tampil jika gagal memuat metadata template
+      });
     return () => {
-      window.removeEventListener(KP_DOC_SETTINGS_UPDATED_EVENT, handleSync);
-      window.removeEventListener(KP_ANNOUNCEMENTS_UPDATED_EVENT, handleSync);
+      active = false;
     };
-  }, [reload]);
+  }, [data]);
 
   if (loading) {
     return <StaffLoadingCard />;
@@ -160,346 +155,309 @@ export default function Dashboard() {
   const extensionCount = all.filter((s) => s.extStatus && s.extStatus !== 'NONE').length;
   const completionCount = all.filter((s) => getCompletionStage(s) !== 'NONE').length;
 
-  const completionQueue = all.filter((s) => {
-    const stage = getCompletionStage(s);
-    return (
-      stage === 'STAGE_1_PENDING' ||
-      stage === 'WAITING_STAGE_2' ||
-      stage === 'STAGE_2_PENDING'
-    );
-  });
+  const regPending = data.stats.pendingRegistration;
+  const extPending = data.stats.pendingExtension;
+  const compPending = data.stats.pendingCompletion;
+  const totalPendingQueue = regPending + extPending + compPending;
+  const pendingBase = Math.max(totalPendingQueue, 1);
 
-  const totalPendingQueue =
-    data.stats.pendingRegistration +
-    data.stats.pendingExtension +
-    data.stats.pendingCompletion;
+  const queueSegments = [
+    {
+      key: 'reg',
+      label: 'Pendaftaran',
+      count: regPending,
+      pct: totalPendingQueue > 0 ? Math.round((regPending / pendingBase) * 100) : 0,
+      barCls: 'bg-[#0038BC]',
+      dotCls: 'bg-[#0038BC]',
+    },
+    {
+      key: 'ext',
+      label: 'Perpanjangan',
+      count: extPending,
+      pct: totalPendingQueue > 0 ? Math.round((extPending / pendingBase) * 100) : 0,
+      barCls: 'bg-[#EF8F00]',
+      dotCls: 'bg-[#EF8F00]',
+    },
+    {
+      key: 'comp',
+      label: 'Penyelesaian',
+      count: compPending,
+      pct: totalPendingQueue > 0 ? Math.round((compPending / pendingBase) * 100) : 0,
+      barCls: 'bg-emerald-600',
+      dotCls: 'bg-emerald-600',
+    },
+  ];
 
   const kpis = [
-    {
-      label: 'Mendaftar',
-      count: registeredCount,
-      Icon: Users,
-      needsAttention: data.stats.pendingRegistration > 0,
-    },
-    {
-      label: 'Menjalani KP',
-      count: activeCount,
-      Icon: Briefcase,
-      needsAttention: false,
-    },
-    {
-      label: 'Perpanjangan',
-      count: extensionCount,
-      Icon: CalendarPlus,
-      needsAttention: data.stats.pendingExtension > 0,
-    },
-    {
-      label: 'Penyelesaian',
-      count: completionCount,
-      Icon: CheckCircle2,
-      needsAttention: data.stats.pendingCompletion > 0,
-    },
+    { label: 'Mendaftar', count: registeredCount, Icon: Users },
+    { label: 'Menjalani KP', count: activeCount, Icon: Briefcase },
+    { label: 'Perpanjangan', count: extensionCount, Icon: CalendarPlus },
+    { label: 'Penyelesaian', count: completionCount, Icon: CheckCircle2 },
   ];
 
   const shortcuts = [
-    {
-      to: '/app/verifikasi',
-      label: 'Pendaftaran',
-      desc: 'Verifikasi pendaftaran KP',
-      pending: data.stats.pendingRegistration,
-      Icon: FilePlus2,
-    },
-    {
-      to: '/app/perpanjangan-kp',
-      label: 'Perpanjangan',
-      desc: 'Kelola pengajuan perpanjangan',
-      pending: data.stats.pendingExtension,
-      Icon: CalendarPlus,
-    },
-    {
-      to: '/app/penyelesaian-kp',
-      label: 'Penyelesaian',
-      desc: 'Verifikasi penyelesaian KP',
-      pending: data.stats.pendingCompletion,
-      Icon: CheckCircle2,
-    },
+    { to: '/app/verifikasi', label: 'Pendaftaran', pending: regPending, Icon: FilePlus2 },
+    { to: '/app/perpanjangan-kp', label: 'Perpanjangan', pending: extPending, Icon: CalendarPlus },
+    { to: '/app/penyelesaian-kp', label: 'Penyelesaian', pending: compPending, Icon: CheckCircle2 },
   ];
 
   const greetingName = user?.name || data.staff?.name || 'Staff';
-  const docSettings = data.documentSettings;
+  const docSettings = {
+    ...data.documentSettings,
+    templateFormKp: templates.templateFormKp ?? data.documentSettings.templateFormKp,
+    templateKuesioner: templates.templateKuesioner ?? data.documentSettings.templateKuesioner,
+  };
   const announcements = data.announcements.slice(0, 3);
 
   const summarySubtitle =
     totalPendingQueue > 0
-      ? `Terdapat ${totalPendingQueue} pengajuan menunggu verifikasi (${data.stats.pendingRegistration} pendaftaran, ${data.stats.pendingExtension} perpanjangan, ${data.stats.pendingCompletion} penyelesaian).`
-      : 'Semua antrean pendaftaran, perpanjangan, dan penyelesaian KP saat ini telah tertangani.';
+      ? `${totalPendingQueue} pengajuan menunggu verifikasi (${regPending} pendaftaran, ${extPending} perpanjangan, ${compPending} penyelesaian).`
+      : 'Semua antrean pendaftaran, perpanjangan, dan penyelesaian KP telah tertangani.';
+
+  const announcementsSection = (
+    <DsSectionCard className="p-4 space-y-2.5 border border-slate-200 bg-white">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-bold text-[#0038BC] inline-flex items-center gap-1.5">
+          <Megaphone className="w-4 h-4 text-[#EF8F00]" />
+          Pengumuman
+        </h3>
+        <Link
+          to="/app/pengaturan-kp/pengumuman"
+          className="text-xs font-semibold text-[#0038BC] hover:underline"
+        >
+          Kelola
+        </Link>
+      </div>
+
+      <div className="rounded-xl bg-[#0038BC] text-white p-3.5 space-y-1">
+        <p className="text-xs font-bold">Batas Waktu Bimbingan KP</p>
+        <p className="text-[11px] text-blue-100">
+          {formatRentangTanggalIndo(
+            docSettings.tanggalMulaiBimbingan,
+            docSettings.tanggalSelesaiBimbingan,
+          )}
+        </p>
+      </div>
+
+      {announcements.length === 0 ? (
+        <p className="text-xs text-slate-500">Belum ada pengumuman terbaru.</p>
+      ) : (
+        announcements.map((item) => (
+          <div key={item.id} className="rounded-xl bg-[#0038BC] text-white p-3.5 space-y-1">
+            <div className="flex items-start justify-between gap-2">
+              <p className="text-xs font-bold">{item.title}</p>
+              <span className="text-[10px] text-blue-100 shrink-0">
+                {formatTanggalIndo(item.at)}
+              </span>
+            </div>
+            <p className="text-[11px] text-blue-100">{item.body}</p>
+          </div>
+        ))
+      )}
+    </DsSectionCard>
+  );
+
+  const templatesSection = (
+    <DsSectionCard className="p-4 space-y-2.5 border border-slate-200 bg-white">
+      <div className="flex items-center justify-between gap-2">
+        <h3 className="text-sm font-bold text-[#0038BC] inline-flex items-center gap-1.5">
+          <FileText className="w-4 h-4 text-[#EF8F00]" />
+          Template KP Aktif
+        </h3>
+        <Link
+          to="/app/pengaturan-kp/template"
+          className="text-xs font-semibold text-[#0038BC] hover:underline"
+        >
+          Atur
+        </Link>
+      </div>
+
+      <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5 text-xs">
+        <div className="rounded-xl bg-[#EEEEEE]/70 p-3 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="font-bold text-[#0038BC]">Template Laporan KP</p>
+            <p className="text-[11px] text-slate-600 truncate mt-0.5">
+              {docSettings.templateFormKp?.name || 'laporan-kp.docx'}
+            </p>
+          </div>
+          <span className="rounded-full bg-white border border-slate-200 px-2 py-0.5 text-[10px] font-bold text-[#0038BC] shrink-0">
+            {docSettings.templateFormKp ? 'Kustom' : 'Default'}
+          </span>
+        </div>
+
+        <div className="rounded-xl bg-[#EEEEEE]/70 p-3 flex items-center justify-between gap-2">
+          <div className="min-w-0">
+            <p className="font-bold text-[#0038BC]">Template Kuesioner KP</p>
+            <p className="text-[11px] text-slate-600 truncate mt-0.5">
+              {docSettings.templateKuesioner?.name || 'kuesioner-kp.docx'}
+            </p>
+          </div>
+          <span className="rounded-full bg-white border border-slate-200 px-2 py-0.5 text-[10px] font-bold text-[#0038BC] shrink-0">
+            {docSettings.templateKuesioner ? 'Kustom' : 'Default'}
+          </span>
+        </div>
+      </div>
+    </DsSectionCard>
+  );
 
   return (
-    <div className="rounded-2xl border border-slate-200/90 bg-slate-50/70 p-4 sm:p-6 shadow-sm">
-      <div className="grid grid-cols-1 lg:grid-cols-12 gap-5 sm:gap-6 items-start">
-        {/* Kolom Utama (Kiri) */}
-        <div className="lg:col-span-8 space-y-5 min-w-0">
-          {/* Hero Banner Biru + 4 KPI Pasif */}
-          <section className="rounded-2xl bg-[#25489e] p-5 sm:p-6 text-white space-y-5">
-            <div className="space-y-1.5">
-              <p className="text-xs font-semibold text-blue-100/90">
-                Ringkasan Operasional Kerja Praktek
-              </p>
+    <div className="rounded-3xl overflow-hidden border border-slate-200 bg-[#EEEEEE]/70 shadow-lg grid grid-cols-1 lg:grid-cols-12">
+      <div className="lg:col-span-8 bg-white p-4 sm:p-6 space-y-5 border-b lg:border-b-0 lg:border-r border-slate-200">
+        <section className="rounded-2xl bg-[#0038BC] p-4 sm:p-5 text-white space-y-4">
+          <div className="flex flex-wrap items-start justify-between gap-3">
+            <div className="space-y-1">
               <h2 className="text-lg sm:text-xl font-extrabold tracking-tight">
                 Halo, {greetingName}!
               </h2>
-              <p className="text-xs sm:text-sm text-blue-100 leading-relaxed">
-                {summarySubtitle}
-              </p>
+              <p className="text-xs text-blue-100">{summarySubtitle}</p>
             </div>
+            <Link
+              to="/app/rekap-kp"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#0038BC]/20 bg-white text-[#0038BC] hover:bg-[#0038BC]/10 px-3.5 py-2 text-xs font-bold shrink-0"
+            >
+              <span>Rekap KP</span>
+              <ArrowRight className="w-4 h-4 text-[#EF8F00]" />
+            </Link>
+          </div>
 
-            <div className="grid grid-cols-2 sm:grid-cols-4 gap-3">
-              {kpis.map(({ label, count, Icon, needsAttention }) => (
-                <div
-                  key={label}
-                  className="rounded-xl bg-white/10 border border-white/15 p-3.5 text-left"
-                >
-                  <div className="flex items-center justify-between gap-2">
-                    <span
-                      className={`rounded-lg p-2 ${
-                        needsAttention
-                          ? 'bg-orange-400/20 text-orange-200'
-                          : 'bg-white/15 text-blue-100'
-                      }`}
-                    >
-                      <Icon className="w-4 h-4" />
-                    </span>
-                    <span className="text-2xl font-extrabold text-white tabular-nums">
-                      {count}
-                    </span>
-                  </div>
-                  <p className="mt-2.5 text-xs font-medium text-blue-100">{label}</p>
-                </div>
-              ))}
-            </div>
-          </section>
-
-          {/* Kartu Pintasan */}
-          <DsSectionCard className="p-4 sm:p-5 space-y-3.5 shadow-sm">
-            <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-              <h3 className="font-bold text-[#1d399c] text-sm">Pintasan Menu</h3>
-              <Link
-                to="/app/rekap-kp"
-                className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:text-blue-800 hover:underline"
+          <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
+            {kpis.map(({ label, count, Icon }) => (
+              <div
+                key={label}
+                className="rounded-xl bg-white/10 border border-white/15 px-3 py-2.5 flex items-center justify-between gap-2"
               >
-                <span>Rekap Proses KP</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </Link>
-            </div>
+                <div>
+                  <p className="text-[11px] text-blue-100">{label}</p>
+                  <p className="text-lg font-extrabold tabular-nums">{count}</p>
+                </div>
+                <Icon className="w-4 h-4 text-[#EF8F00] shrink-0" />
+              </div>
+            ))}
+          </div>
+        </section>
 
+        <div className="flex gap-2">
+          {(
+            [
+              ['all', 'Ringkasan'],
+              ['ann', 'Pengumuman'],
+              ['tpl', 'Template'],
+            ] as const
+          ).map(([key, label]) => (
+            <button
+              key={key}
+              type="button"
+              onClick={() => setTab(key)}
+              className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
+                tab === key
+                  ? 'bg-[#0038BC] text-white'
+                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-[#0038BC]/10 hover:text-[#0038BC]'
+              }`}
+            >
+              {label}
+            </button>
+          ))}
+        </div>
+
+        {tab === 'all' && (
+          <>
+            {all.length === 0 && (
+              <div className="rounded-2xl border border-slate-200 bg-[#EEEEEE]/50 px-4 py-3 text-xs text-slate-600">
+                Belum ada data pendaftaran KP dari server.
+              </div>
+            )}
             <div className="grid gap-3 sm:grid-cols-3">
-              {shortcuts.map(({ to, label, desc, pending, Icon }) => (
+              {shortcuts.map(({ to, label, pending, Icon }) => (
                 <button
                   key={to}
                   type="button"
                   onClick={() => nav(to)}
-                  className="group rounded-2xl border border-slate-200 bg-white hover:border-blue-400 hover:bg-blue-50/40 active:bg-blue-100/60 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 p-4 text-left transition cursor-pointer"
+                  className="group flex items-center justify-between gap-2 rounded-2xl border border-[#EF8F00]/35 bg-[#EF8F00]/10 hover:border-[#0038BC] hover:bg-[#0038BC]/10 p-3.5 transition text-left cursor-pointer"
                 >
-                  <div className="flex items-center justify-between gap-2">
-                    <span className="rounded-xl bg-blue-50 text-[#1d399c] group-hover:bg-[#1d399c] group-hover:text-white p-2.5 transition-colors">
+                  <div className="flex items-center gap-2.5 min-w-0">
+                    <span className="rounded-xl bg-[#EF8F00] text-white group-hover:bg-[#0038BC] p-2 transition-colors shrink-0">
                       <Icon className="w-4 h-4" />
                     </span>
-                    <div className="flex items-center gap-1.5">
-                      {pending > 0 && (
-                        <span className="rounded-full bg-orange-50 border border-orange-200 px-2 py-0.5 text-[11px] font-bold text-[#c66010]">
-                          {pending}
-                        </span>
-                      )}
-                      <ChevronRight className="w-4 h-4 text-blue-600 group-hover:translate-x-0.5 transition-transform" />
-                    </div>
+                    <p className="text-xs font-bold text-[#0038BC] truncate">{label}</p>
                   </div>
-                  <p className="mt-3 text-xs font-bold text-[#1d399c]">{label}</p>
-                  <p className="text-[11px] text-slate-500 mt-0.5">{desc}</p>
+                  <div className="flex items-center gap-1 shrink-0">
+                    {pending > 0 && (
+                      <span className="rounded-full bg-white border border-[#EF8F00]/40 px-1.5 py-0.5 text-[10px] font-bold text-[#EF8F00]">
+                        {pending}
+                      </span>
+                    )}
+                    <ArrowRight className="w-4 h-4 text-[#EF8F00] group-hover:text-[#0038BC]" />
+                  </div>
                 </button>
               ))}
             </div>
-          </DsSectionCard>
+            {announcementsSection}
+            {templatesSection}
+          </>
+        )}
 
-          {/* Pengumuman KP & Template KP Aktif */}
-          <div className="grid grid-cols-1 md:grid-cols-2 gap-4 sm:gap-5">
-            <DsSectionCard className="p-4 sm:p-5 space-y-3.5 shadow-sm">
-              <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-                <h3 className="font-bold text-[#1d399c] text-sm inline-flex items-center gap-1.5">
-                  <Megaphone className="w-4 h-4 text-[#e07016]" />
-                  Pengumuman KP
-                </h3>
-                <Link
-                  to="/app/pengaturan-kp/pengumuman"
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:text-blue-800 hover:underline"
-                >
-                  <span>Kelola</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </Link>
-              </div>
+        {tab === 'ann' && announcementsSection}
+        {tab === 'tpl' && templatesSection}
+      </div>
 
-              {announcements.length === 0 ? (
-                <p className="text-xs text-slate-500">
-                  Belum ada pengumuman aktif untuk mahasiswa KP.
-                </p>
-              ) : (
-                <ul className="space-y-2.5">
-                  {announcements.map((item) => (
-                    <li
-                      key={item.id}
-                      className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 space-y-1.5"
-                    >
-                      <div className="flex items-start justify-between gap-2.5">
-                        <p className="text-xs font-bold text-[#1d399c] leading-snug break-words">
-                          {item.title}
-                        </p>
-                        <span className="text-[10px] text-slate-400 shrink-0 pt-0.5">
-                          {formatTanggalIndo(item.at)}
-                        </span>
-                      </div>
-                      <p className="text-[11px] text-slate-600 line-clamp-2 leading-relaxed">
-                        {item.body}
-                      </p>
-                    </li>
-                  ))}
-                </ul>
-              )}
-            </DsSectionCard>
-
-            <DsSectionCard className="p-4 sm:p-5 space-y-3.5 shadow-sm">
-              <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-                <h3 className="font-bold text-[#1d399c] text-sm inline-flex items-center gap-1.5">
-                  <FileText className="w-4 h-4 text-[#e07016]" />
-                  Template KP Aktif
-                </h3>
-                <Link
-                  to="/app/pengaturan-kp/template"
-                  className="inline-flex items-center gap-1 text-xs font-semibold text-blue-700 hover:text-blue-800 hover:underline"
-                >
-                  <span>Atur</span>
-                  <ChevronRight className="w-3.5 h-3.5" />
-                </Link>
-              </div>
-
-              <div className="space-y-2.5 text-xs">
-                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="font-semibold text-slate-700">Template Laporan KP</p>
-                    <p className="text-[11px] text-slate-500 truncate mt-0.5">
-                      {docSettings.templateFormKp?.name || 'laporan-kp.docx'}
-                    </p>
-                  </div>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold shrink-0 ${
-                      docSettings.templateFormKp
-                        ? 'bg-blue-50 text-[#1d399c] border border-blue-200'
-                        : 'bg-slate-100 text-slate-600 border border-slate-200'
-                    }`}
-                  >
-                    {docSettings.templateFormKp ? 'Kustom' : 'Default'}
-                  </span>
-                </div>
-
-                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-3 flex items-center justify-between gap-2">
-                  <div className="min-w-0">
-                    <p className="font-semibold text-slate-700">Template Kuesioner KP</p>
-                    <p className="text-[11px] text-slate-500 truncate mt-0.5">
-                      {docSettings.templateKuesioner?.name || 'kuesioner-kp.docx'}
-                    </p>
-                  </div>
-                  <span
-                    className={`rounded-full px-2 py-0.5 text-[10px] font-bold shrink-0 ${
-                      docSettings.templateKuesioner
-                        ? 'bg-blue-50 text-[#1d399c] border border-blue-200'
-                        : 'bg-slate-100 text-slate-600 border border-slate-200'
-                    }`}
-                  >
-                    {docSettings.templateKuesioner ? 'Kustom' : 'Default'}
-                  </span>
-                </div>
-              </div>
-            </DsSectionCard>
+      <aside className="lg:col-span-4 p-4 sm:p-5 space-y-4 bg-[#EEEEEE]/70">
+        <DsSectionCard className="p-4 space-y-3 border border-slate-200 bg-white">
+          <div className="flex items-center justify-between gap-2">
+            <span className="text-xs font-bold uppercase tracking-wider text-[#0038BC]">
+              Antrean Staff
+            </span>
+            <span className="text-xs font-extrabold text-[#EF8F00] tabular-nums">
+              {totalPendingQueue}
+            </span>
           </div>
 
-          {/* Antrean Penyelesaian Terbaru */}
-          <DsSectionCard className="p-4 sm:p-5 space-y-3">
-            <div className="flex items-center justify-between gap-2">
-              <h3 className="font-bold text-[#1d399c] text-sm">
-                Pengajuan Penyelesaian Masuk ({completionQueue.length})
-              </h3>
-              <button
-                type="button"
-                onClick={() => nav('/app/penyelesaian-kp')}
-                className="inline-flex items-center gap-1 text-xs font-bold text-blue-700 hover:text-blue-800 active:text-blue-900 hover:underline focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300 rounded cursor-pointer"
-              >
-                <span>Buka Menu Penyelesaian</span>
-                <ArrowRight className="w-3.5 h-3.5" />
-              </button>
-            </div>
-
-            {completionQueue.length === 0 ? (
-              <p className="text-xs text-slate-500">
-                Belum ada mahasiswa yang mengajukan penyelesaian.
-              </p>
-            ) : (
-              <div className="space-y-2">
-                {completionQueue.slice(0, 4).map((s) => {
-                  const stage = getCompletionStage(s);
-                  const badgeStatus = s.c2Status || s.c1Status || 'PENDING';
-                  return (
-                    <div
-                      key={s.nim}
-                      className="flex flex-wrap items-center justify-between gap-2 rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-xs"
-                    >
-                      <div className="min-w-0">
-                        <p className="font-bold text-slate-900 truncate">
-                          {s.name}{' '}
-                          <span className="font-mono font-normal text-slate-500">({s.nim})</span>
-                        </p>
-                        <p className="text-slate-500 truncate">
-                          {s.company || '-'} • {COMPLETION_STAGE_LABELS[stage]}
-                        </p>
-                      </div>
-                      <Badge s={badgeStatus} />
-                    </div>
-                  );
-                })}
+          <div className="space-y-2.5 text-xs">
+            {queueSegments.map((seg) => (
+              <div key={seg.key} className="space-y-1">
+                <div className="flex items-center justify-between gap-2">
+                  <span className="inline-flex items-center gap-2 text-slate-700">
+                    <span className={`h-2 w-2 rounded-full shrink-0 ${seg.dotCls}`} />
+                    <span>{seg.label}</span>
+                  </span>
+                  <span className="font-bold text-slate-900 tabular-nums">{seg.count}</span>
+                </div>
+                <div className="h-2 w-full rounded-full bg-slate-200 overflow-hidden">
+                  <div
+                    className={`h-full rounded-full transition-all ${seg.barCls}`}
+                    style={{ width: `${seg.pct}%` }}
+                  />
+                </div>
               </div>
-            )}
-          </DsSectionCard>
-        </div>
+            ))}
+          </div>
+        </DsSectionCard>
 
-        {/* Panel Samping (Kanan) */}
-        <aside className="lg:col-span-4 rounded-2xl border border-slate-200/90 bg-slate-100/60 p-4 space-y-4">
-          <DsSectionCard className="p-4 sm:p-5 space-y-3 shadow-sm">
-            <div className="flex items-center justify-between gap-2 border-b border-slate-100 pb-2.5">
-              <h3 className="text-xs font-bold uppercase tracking-wider text-[#1d399c] inline-flex items-center gap-1.5">
-                <CalendarClock className="w-4 h-4 text-[#e07016]" />
-                Periode Aktif
-              </h3>
-              <Link
-                to="/app/pengaturan-kp/periode"
-                className="text-xs font-semibold text-blue-700 hover:text-blue-800 hover:underline"
-              >
-                Ubah
-              </Link>
-            </div>
+        <DsSectionCard className="p-4 space-y-2.5 border border-slate-200 bg-white">
+          <div className="flex items-center justify-between gap-2">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[#0038BC] inline-flex items-center gap-1.5">
+              <CalendarClock className="w-4 h-4 text-[#EF8F00]" />
+              Periode Aktif
+            </h3>
+            <Link
+              to="/app/pengaturan-kp/periode"
+              className="text-xs font-semibold text-[#0038BC] hover:underline"
+            >
+              Ubah
+            </Link>
+          </div>
+          <div className="rounded-xl bg-[#EEEEEE]/70 p-2.5 text-xs">
+            <p className="font-bold text-[#EF8F00]">Batas Waktu Bimbingan KP</p>
+            <p className="font-semibold text-slate-900 mt-0.5">
+              {formatRentangTanggalIndo(
+                docSettings.tanggalMulaiBimbingan,
+                docSettings.tanggalSelesaiBimbingan,
+              )}
+            </p>
+          </div>
+        </DsSectionCard>
 
-            <div className="rounded-xl border border-blue-100 bg-blue-50/70 p-3.5 space-y-1">
-              <p className="text-[11px] font-semibold text-slate-500">
-                Batas Waktu Bimbingan KP
-              </p>
-              <p className="text-xs sm:text-sm font-bold text-[#1d399c] leading-snug">
-                {formatRentangTanggalIndo(
-                  docSettings.tanggalMulaiBimbingan,
-                  docSettings.tanggalSelesaiBimbingan,
-                )}
-              </p>
-            </div>
-          </DsSectionCard>
-
-          <MiniCalendarCard />
-        </aside>
-      </div>
+        <MiniCalendarCard />
+      </aside>
     </div>
   );
 }

@@ -1,7 +1,7 @@
 import { useState } from 'react';
-import { CalendarPlus, Send } from 'lucide-react';
-import { Badge, Alert } from '../../../components/ui';
-import { DsSectionCard, DsPrimaryButton } from '../../../components/DesignSystem';
+import { CalendarPlus, CheckCircle, Lock, Send } from 'lucide-react';
+import { Badge, Alert, Card } from '../../../components/ui';
+import { DsPrimaryButton } from '../../../components/DesignSystem';
 import { ActionPopup, useActionPopup } from '../../../components/ActionPopup';
 import { useAuth } from '../../../Auth';
 import { kpApi } from './api';
@@ -9,9 +9,11 @@ import {
   useSnapshot,
   isPdfFileName,
   LoadingCard,
+  SummaryDocsCard,
   UploadFileCard,
   FileReaderModal,
   createFilePreviewTarget,
+  resolveFilePreview,
   type PreviewTarget,
 } from './shared';
 
@@ -34,6 +36,26 @@ export function Extension() {
   }
 
   const nim = user?.nim || data.nim;
+  const isSubmitted =
+    data.extStatus === 'PENDING' ||
+    data.extStatus === 'IN_REVIEW' ||
+    data.extStatus === 'APPROVED';
+  const isApproved = data.extStatus === 'APPROVED';
+
+  const handleOpenSavedDoc = async (
+    key: 'kartuBimbingan' | 'frsSemesterDepan' | 'buktiPembayaran',
+    label: string,
+    fileName?: string,
+  ) => {
+    const cleanName = (fileName || '').trim();
+    if (!cleanName) return;
+    const target = await resolveFilePreview(key, label, cleanName, data.extData);
+    if (!target) {
+      showError('Pratinjau Gagal', `Berkas "${label}" tidak dapat dimuat.`);
+      return;
+    }
+    setPreview(target);
+  };
 
   const updatePickedFile = (
     key: 'kartuBimbingan' | 'frsSemesterDepan' | 'buktiPembayaran',
@@ -107,7 +129,10 @@ export function Extension() {
         'Pengajuan perpanjangan Kerja Praktek Anda telah dikirim ke Staff untuk diverifikasi.',
       );
     } catch (e) {
-      const msg = e instanceof Error && e.message ? e.message : 'Gagal mengajukan perpanjangan KP.';
+      const msg =
+        e instanceof Error && e.message
+          ? e.message
+          : 'Gagal mengajukan perpanjangan Kerja Praktek.';
       setErr(msg);
       showError('Pengajuan Perpanjangan Gagal', msg);
     } finally {
@@ -115,118 +140,171 @@ export function Extension() {
     }
   };
 
+  const summaryDocs = [
+    {
+      key: 'kartuBimbingan' as const,
+      label: 'Scan Kartu Bimbingan',
+      fileName: data.extData?.kartuBimbingan,
+    },
+    {
+      key: 'frsSemesterDepan' as const,
+      label: 'FRS (yang mencantumkan kerja Praktek)',
+      fileName: data.extData?.frsSemesterDepan,
+    },
+    {
+      key: 'buktiPembayaran' as const,
+      label: 'Bukti Pembayaran Kuliah',
+      fileName: data.extData?.buktiPembayaran,
+    },
+  ];
+
   return (
-    <div className="max-w-3xl mx-auto">
-      <DsSectionCard className="space-y-5">
-        <div className="flex items-center justify-between gap-3 border-b border-slate-200 pb-3">
+    <div className="max-w-3xl mx-auto space-y-4">
+      <Card className="space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
           <div className="flex items-center gap-3">
-            <span className="rounded-xl bg-orange-50 text-[#EF8F00] p-2.5">
-              <CalendarPlus className="w-5 h-5" />
+            <span
+              className="rounded-xl p-2.5 shrink-0 inline-flex items-center justify-center"
+              style={{ backgroundColor: '#FDF5EC', color: '#EF8F00' }}
+            >
+              <CalendarPlus className="w-5 h-5" strokeWidth={2} style={{ color: '#EF8F00' }} />
             </span>
-            <div>
-              <h2 className="font-bold text-base sm:text-lg text-[#0038BC]">
-                Perpanjangan Kerja Praktek
-              </h2>
-              <p className="text-xs text-slate-500">
-                Ajukan perpanjangan masa KP dan unggah berkas persyaratan.
-              </p>
-            </div>
+            <h2 className="font-bold text-base sm:text-lg text-[#0038BC]">
+              Perpanjangan Kerja Praktek
+            </h2>
           </div>
           {data.extStatus && <Badge s={data.extStatus} />}
         </div>
 
-        <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5 text-sm">
-          <div>
-            <label className="block text-xs font-semibold text-slate-700 mb-1">
-              Alasan Perpanjangan <span className="text-red-600">*</span>
-            </label>
-            <textarea
-              rows={3}
-              value={alasan}
-              onChange={(e) => setAlasan(e.target.value)}
-              placeholder="Tuliskan alasan perpanjangan KP..."
-              className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:outline-none focus:border-[#1d399c]"
-            />
-          </div>
-
-          <UploadFileCard
-            label="Scan Kartu Bimbingan (Bolak-Balik)"
-            helperText="Kartu bimbingan ditandatangani oleh dosen pembimbing, lalu di-scan depan dan belakang."
-            fileName={kartuBimbingan}
-            onSelectFile={(file, error) =>
-              updatePickedFile('kartuBimbingan', setKartuBimbingan, file, error)
-            }
-            onPreview={() =>
-              setPreview(
-                createFilePreviewTarget(
-                  'Scan Kartu Bimbingan (Bolak-Balik)',
-                  kartuBimbingan,
-                  filesMap.kartuBimbingan,
-                ),
-              )
-            }
-            onClear={() => updatePickedFile('kartuBimbingan', setKartuBimbingan, null, null)}
-          />
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
-            <UploadFileCard
-              label="FRS (yang mencantumkan kerja Praktek)"
-              helperText="FRS semester berjalan"
-              fileName={frsSemesterDepan}
-              allowImage
-              onSelectFile={(file, error) =>
-                updatePickedFile('frsSemesterDepan', setFrsSemesterDepan, file, error)
-              }
-              onPreview={() =>
-                setPreview(
-                  createFilePreviewTarget(
-                    'FRS (yang mencantumkan kerja Praktek)',
-                    frsSemesterDepan,
-                    filesMap.frsSemesterDepan,
-                  ),
-                )
-              }
-              onClear={() =>
-                updatePickedFile('frsSemesterDepan', setFrsSemesterDepan, null, null)
-              }
-            />
-            <UploadFileCard
-              label="Bukti Pembayaran Kuliah"
-              helperText="Bukti pembayaran kuliah semester berjalan"
-              fileName={buktiPembayaran}
-              allowImage
-              onSelectFile={(file, error) =>
-                updatePickedFile('buktiPembayaran', setBuktiPembayaran, file, error)
-              }
-              onPreview={() =>
-                setPreview(
-                  createFilePreviewTarget(
-                    'Bukti Pembayaran Kuliah',
-                    buktiPembayaran,
-                    filesMap.buktiPembayaran,
-                  ),
-                )
-              }
-              onClear={() => updatePickedFile('buktiPembayaran', setBuktiPembayaran, null, null)}
-            />
-          </div>
-
-          {data.extNote && (
-            <Alert t={data.extStatus === 'REJECTED' ? 'error' : 'info'}>
-              {data.extNote}
+        {isSubmitted ? (
+          <div className="space-y-4 text-sm">
+            <Alert t={isApproved ? 'ok' : 'info'}>
+              {isApproved ? (
+                <span className="inline-flex items-center gap-2 text-[#157347] font-medium">
+                  <CheckCircle className="w-4 h-4 shrink-0 text-[#157347]" strokeWidth={1.85} />
+                  <span>Pengajuan perpanjangan Kerja Praktek Anda telah disetujui.</span>
+                </span>
+              ) : (
+                <span className="inline-flex items-center gap-2">
+                  <Lock className="w-4 h-4 shrink-0" />
+                  <span>
+                    Pengajuan perpanjangan Kerja Praktek sedang menunggu verifikasi Staff.
+                  </span>
+                </span>
+              )}
             </Alert>
-          )}
 
-          {err && <Alert t="error">{err}</Alert>}
+            <SummaryDocsCard
+              title="Ringkasan Pengajuan Perpanjangan"
+              submittedAt={data.extSubmittedAt}
+              extraRows={[
+                {
+                  label: 'Alasan Perpanjangan',
+                  value: data.extData?.alasan?.trim() || '-',
+                },
+              ]}
+              docs={summaryDocs.map(({ key, label, fileName }) => ({
+                key,
+                label,
+                fileName,
+                onClick: () => void handleOpenSavedDoc(key, label, (fileName || '').trim()),
+              }))}
+            />
 
-          <div className="flex justify-end pt-1">
-            <DsPrimaryButton type="submit" loading={submitting}>
-              <Send className="w-4 h-4" />
-              Kirim
-            </DsPrimaryButton>
+            {data.extNote && <Alert t="info">{data.extNote}</Alert>}
           </div>
-        </form>
-      </DsSectionCard>
+        ) : (
+          <form onSubmit={(e) => void handleSubmit(e)} className="space-y-3.5 text-sm">
+            <div>
+              <label className="block text-xs font-semibold text-slate-700 mb-1">
+                Alasan Perpanjangan <span className="text-red-600">*</span>
+              </label>
+              <textarea
+                rows={3}
+                value={alasan}
+                onChange={(e) => setAlasan(e.target.value)}
+                placeholder="Tuliskan alasan perpanjangan Kerja Praktek..."
+                className="w-full rounded-lg border border-slate-300 px-3 py-2 text-sm text-slate-800 focus:outline-none focus:border-[#0038BC]"
+              />
+            </div>
+
+            <UploadFileCard
+              label="Scan Kartu Bimbingan"
+              helperText="Kartu bimbingan ditandatangani oleh dosen pembimbing, lalu di-scan depan dan belakang."
+              fileName={kartuBimbingan}
+              onSelectFile={(file, error) =>
+                updatePickedFile('kartuBimbingan', setKartuBimbingan, file, error)
+              }
+              onPreview={() =>
+                setPreview(
+                  createFilePreviewTarget(
+                    'Scan Kartu Bimbingan',
+                    kartuBimbingan,
+                    filesMap.kartuBimbingan,
+                  ),
+                )
+              }
+              onClear={() => updatePickedFile('kartuBimbingan', setKartuBimbingan, null, null)}
+            />
+
+            <div className="grid grid-cols-1 sm:grid-cols-2 gap-3.5">
+              <UploadFileCard
+                label="FRS (yang mencantumkan kerja Praktek)"
+                fileName={frsSemesterDepan}
+                allowImage
+                onSelectFile={(file, error) =>
+                  updatePickedFile('frsSemesterDepan', setFrsSemesterDepan, file, error)
+                }
+                onPreview={() =>
+                  setPreview(
+                    createFilePreviewTarget(
+                      'FRS (yang mencantumkan kerja Praktek)',
+                      frsSemesterDepan,
+                      filesMap.frsSemesterDepan,
+                    ),
+                  )
+                }
+                onClear={() =>
+                  updatePickedFile('frsSemesterDepan', setFrsSemesterDepan, null, null)
+                }
+              />
+              <UploadFileCard
+                label="Bukti Pembayaran Kuliah"
+                fileName={buktiPembayaran}
+                allowImage
+                onSelectFile={(file, error) =>
+                  updatePickedFile('buktiPembayaran', setBuktiPembayaran, file, error)
+                }
+                onPreview={() =>
+                  setPreview(
+                    createFilePreviewTarget(
+                      'Bukti Pembayaran Kuliah',
+                      buktiPembayaran,
+                      filesMap.buktiPembayaran,
+                    ),
+                  )
+                }
+                onClear={() => updatePickedFile('buktiPembayaran', setBuktiPembayaran, null, null)}
+              />
+            </div>
+
+            {data.extNote && (
+              <Alert t={data.extStatus === 'REJECTED' ? 'error' : 'info'}>
+                {data.extNote}
+              </Alert>
+            )}
+
+            {err && <Alert t="error">{err}</Alert>}
+
+            <div className="flex justify-end pt-1">
+              <DsPrimaryButton type="submit" loading={submitting}>
+                <Send className="w-4 h-4" />
+                Kirim
+              </DsPrimaryButton>
+            </div>
+          </form>
+        )}
+      </Card>
 
       <FileReaderModal preview={preview} onClose={() => setPreview(null)} />
       <ActionPopup popup={popup} onClose={closePopup} />

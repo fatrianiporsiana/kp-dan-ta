@@ -402,13 +402,6 @@ class PenyelesaianKPController extends Controller
             ], 409);
         }
 
-        if ($penyelesaian->tahap === 1 && $penyelesaian->dosen_confirmed_at === null) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Penyelesaian tahap 1 masih menunggu konfirmasi dosen pembimbing.',
-            ], 409);
-        }
-
         return null;
     }
 

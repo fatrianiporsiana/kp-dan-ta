@@ -28,6 +28,7 @@ class PenilaianKPController extends Controller
         'mahasiswa.user',
         'pembimbing.dosen.user',
         'penilaian.skema.komponen',
+        'penyelesaian',
     ];
 
     /* =========================================================
@@ -80,7 +81,7 @@ class PenilaianKPController extends Controller
 
         $pendaftaran = PendaftaranKP::with(self::RELASI)
             ->where('mahasiswa_id', $mahasiswa->id)
-            ->where('status', 'APPROVED')
+            ->whereIn('status', ['APPROVED', 'COMPLETED'])
             ->latest('id')
             ->first();
 
@@ -169,6 +170,10 @@ class PenilaianKPController extends Controller
             return $gagal;
         }
 
+        if ($belumSiap = $this->penyelesaianSiapDinilai($pendaftaran)) {
+            return $belumSiap;
+        }
+
         if ($pendaftaran->penilaian?->status === 'FINAL') {
             return $this->gagal('Nilai sudah final dan tidak dapat diubah.', 409);
         }
@@ -254,6 +259,10 @@ class PenilaianKPController extends Controller
             return $gagal;
         }
 
+        if ($belumSiap = $this->penyelesaianSiapDinilai($pendaftaran)) {
+            return $belumSiap;
+        }
+
         $penilaian = $pendaftaran->penilaian;
 
         if (!$penilaian) {
@@ -296,7 +305,11 @@ class PenilaianKPController extends Controller
         $this->filterStatus($query, $validated['status'] ?? null);
 
         $data = $query->get()
-            ->map(fn (PendaftaranKP $p) => PenilaianKPPresenter::data($p, $this->skemaUntuk($p), $p->penilaian));
+            ->map(function (PendaftaranKP $p) {
+                $tampilkanNilai = $this->isPenyelesaianDisetujui($p) && $p->penilaian?->status === 'FINAL';
+
+                return PenilaianKPPresenter::data($p, $this->skemaUntuk($p), $p->penilaian, $tampilkanNilai);
+            });
 
         if (!empty($validated['skema'])) {
             $data = $data->filter(fn ($row) => ($row['skema']['kode'] ?? null) === $validated['skema']);
@@ -312,11 +325,18 @@ class PenilaianKPController extends Controller
     public function showForStaff(PendaftaranKP $pendaftaran): JsonResponse
     {
         $pendaftaran->load(self::RELASI);
+        $tampilkanNilai = $this->isPenyelesaianDisetujui($pendaftaran)
+            && $pendaftaran->penilaian?->status === 'FINAL';
 
         return response()->json([
             'success' => true,
             'message' => 'Data penilaian KP berhasil diambil.',
-            'data' => PenilaianKPPresenter::data($pendaftaran, $this->skemaUntuk($pendaftaran), $pendaftaran->penilaian),
+            'data' => PenilaianKPPresenter::data(
+                $pendaftaran,
+                $this->skemaUntuk($pendaftaran),
+                $pendaftaran->penilaian,
+                $tampilkanNilai
+            ),
         ]);
     }
 
@@ -397,6 +417,30 @@ class PenilaianKPController extends Controller
         }
 
         return [$dosen, $skema, null];
+    }
+
+    private function isPenyelesaianDisetujui(PendaftaranKP $pendaftaran): bool
+    {
+        $rows = $pendaftaran->relationLoaded('penyelesaian')
+            ? $pendaftaran->penyelesaian->keyBy('tahap')
+            : $pendaftaran->penyelesaian()->get()->keyBy('tahap');
+
+        $tahap1Ok = $rows->get(1)?->status === 'APPROVED';
+        $tahap2Ok = in_array($rows->get(2)?->status, ['APPROVED', 'COMPLETED'], true);
+
+        return $tahap1Ok && $tahap2Ok;
+    }
+
+    private function penyelesaianSiapDinilai(PendaftaranKP $pendaftaran): ?JsonResponse
+    {
+        if (!$this->isPenyelesaianDisetujui($pendaftaran)) {
+            return $this->gagal(
+                'Penilaian KP hanya dapat diinput setelah Penyelesaian Tahap 1 dan Tahap 2 disetujui Staf.',
+                403
+            );
+        }
+
+        return null;
     }
 
     private function gagal(string $pesan, int $status): JsonResponse

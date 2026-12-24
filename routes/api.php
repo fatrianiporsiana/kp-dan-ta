@@ -213,6 +213,7 @@ Route::prefix('kp')
         Route::get('/staff/penilaian/{pendaftaran}/pdf', [DokumenPdfKPController::class, 'formulirNilaiStaff']);
         Route::get('/staff/pendaftaran/{pendaftaran}/logbook/pdf', [DokumenPdfKPController::class, 'logbookStaff']);
         Route::get('/staff/pendaftaran/{pendaftaran}/kartu-bimbingan/pdf', [DokumenPdfKPController::class, 'kartuBimbingan']);
+        Route::patch('/staff/pendaftaran/{pendaftaran}/kartu-bimbingan', [PendaftaranKPController::class, 'saveKartuBimbinganPeriod']);
         Route::get('/staff/pendaftaran/{pendaftaran}/formulir/pdf', [FormulirPermohonanController::class, 'kpStaff']);
     });
 

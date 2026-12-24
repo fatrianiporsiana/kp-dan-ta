@@ -1,67 +1,30 @@
-import { useEffect, useMemo, useState } from 'react';
-import { useSearchParams } from 'react-router-dom';
-import { CalendarClock, Check, Eye, FileCheck2, Search, X } from 'lucide-react';
+import { useMemo, useState } from 'react';
+import { useNavigate, useSearchParams } from 'react-router-dom';
+import { CalendarClock, Eye, RotateCcw, Search } from 'lucide-react';
 import { Badge, Alert } from '../../../components/ui';
 import { DsSectionCard } from '../../../components/DesignSystem';
-import { ActionPopup, useActionPopup } from '../../../components/ActionPopup';
-import { kpStaffApi, type StudentKP } from './api';
-import {
-  LoadError,
-  StaffFileReaderModal,
-  StaffLoadingCard,
-  resolveStaffFilePreview,
-  staffBtnCls,
-  staffInputCls,
-  useSnapshot,
-  type StaffPreviewTarget,
-} from './shared';
+import { LoadError, StaffLoadingCard, staffBtnCls, useSnapshot } from './shared';
 
 type ExtFilter = 'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED';
 
-const EXT_DOC_FIELDS: Array<{
-  key: 'kartuBimbingan' | 'frsSemesterDepan' | 'buktiPembayaran';
-  label: string;
-}> = [
-  { key: 'kartuBimbingan', label: 'Scan Kartu Bimbingan (Bolak-Balik)' },
-  { key: 'frsSemesterDepan', label: 'FRS Semester Berjalan' },
-  { key: 'buktiPembayaran', label: 'Bukti Pembayaran Kuliah' },
-];
-
 export default function Extension() {
+  const nav = useNavigate();
   const { data, loading, error, reload } = useSnapshot();
-  const [searchParams, setSearchParams] = useSearchParams();
+  const [searchParams] = useSearchParams();
   const targetNim = searchParams.get('nim');
 
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<ExtFilter>('ALL');
-  const [selectedNim, setSelectedNim] = useState<string | null>(targetNim);
-  const [busyNim, setBusyNim] = useState<string | null>(null);
-  const [notes, setNotes] = useState<Record<string, string>>({});
-  const [feedback, setFeedback] = useState<{ type: 'ok' | 'error'; msg: string } | null>(null);
-  const [preview, setPreview] = useState<StaffPreviewTarget | null>(null);
-  const { popup, showSuccess, showError, closePopup } = useActionPopup();
 
-  useEffect(() => {
-    if (targetNim) {
-      setSelectedNim(targetNim);
-    }
-  }, [targetNim]);
-
-  useEffect(() => {
-    if (!targetNim || loading) return;
-    const el = document.getElementById(`ext-item-${targetNim}`);
-    if (el) {
-      el.scrollIntoView({ behavior: 'smooth', block: 'center' });
-    }
-  }, [targetNim, loading]);
+  const allExtensions = useMemo(
+    () => (data?.students ?? []).filter((s) => s.extStatus && s.extStatus !== 'NONE'),
+    [data?.students],
+  );
 
   const extensionStudents = useMemo(() => {
-    const list = (data?.students ?? []).filter(
-      (s) => s.extStatus && s.extStatus !== 'NONE',
-    );
     const q = query.trim().toLowerCase();
 
-    return list.filter((s) => {
+    return allExtensions.filter((s) => {
       if (statusFilter !== 'ALL' && s.extStatus !== statusFilter) return false;
       if (!q) return true;
       const haystack = [
@@ -77,7 +40,14 @@ export default function Extension() {
         .toLowerCase();
       return haystack.includes(q);
     });
-  }, [data?.students, query, statusFilter]);
+  }, [allExtensions, query, statusFilter]);
+
+  const hasActiveFilter = query.trim() !== '' || statusFilter !== 'ALL';
+
+  const resetFilters = () => {
+    setQuery('');
+    setStatusFilter('ALL');
+  };
 
   if (loading) {
     return <StaffLoadingCard text="Memuat pengajuan perpanjangan…" />;
@@ -87,315 +57,153 @@ export default function Extension() {
     return <LoadError message={error || 'Data tidak tersedia.'} onRetry={() => void reload()} />;
   }
 
-  const activeStudent: StudentKP | null =
-    extensionStudents.find((s) => s.nim === selectedNim) ||
-    data.students.find((s) => s.nim === selectedNim && s.extStatus && s.extStatus !== 'NONE') ||
-    null;
-
-  const openDetail = (nim: string) => {
-    setSelectedNim((prev) => {
-      const next = prev === nim ? null : nim;
-      if (next) {
-        setSearchParams({ nim: next });
-      } else {
-        setSearchParams({});
-      }
-      return next;
-    });
+  const goToDetail = (nim: string) => {
+    nav(`/app/perpanjangan-kp/${encodeURIComponent(nim)}`);
   };
 
-  const closeDetail = () => {
-    setSelectedNim(null);
-    setSearchParams({});
-  };
-
-  const handlePreviewFile = async (
-    student: StudentKP,
-    key: 'kartuBimbingan' | 'frsSemesterDepan' | 'buktiPembayaran',
-    label: string,
-  ) => {
-    const fileName = student.extData?.[key] || student.extFiles?.[key]?.name || '';
-    if (!fileName) return;
-    const docId = student.extData?.[`${key}DocId`];
-    if (docId) {
-      try {
-        const url = await kpStaffApi.fetchDocumentBlobUrl(docId);
-        const kind = /\.(png|jpe?g|webp|gif)$/i.test(fileName) ? 'image' : 'pdf';
-        setPreview({
-          label,
-          fileName,
-          url,
-          kind,
-          size: student.extFiles?.[key]?.size,
-        });
-        return;
-      } catch (err) {
-        const msg =
-          err instanceof Error ? err.message : `Berkas "${label}" gagal dimuat dari server.`;
-        setFeedback({ type: 'error', msg });
-        showError('Pratinjau Gagal', msg);
-        return;
-      }
-    }
-    setPreview(
-      await resolveStaffFilePreview(key, label, fileName, student.extData, {
-        size: student.extFiles?.[key]?.size,
-      }),
-    );
-  };
-
-  const decide = async (nim: string, approved: boolean) => {
-    setFeedback(null);
-    setBusyNim(nim);
-    const target = data.students.find((s) => s.nim === nim);
-    const extId = target?.extData?.extId;
-    try {
-      if (approved) {
-        await kpStaffApi.approveExtension(nim, extId);
-        const msg = `Perpanjangan KP untuk NIM ${nim} telah disetujui.`;
-        setFeedback({ type: 'ok', msg });
-        showSuccess('Perpanjangan KP Disetujui', msg);
-      } else {
-        await kpStaffApi.rejectExtension(nim, notes[nim]?.trim() || 'Perlu dilengkapi', extId);
-        const msg = `Pengajuan perpanjangan KP untuk NIM ${nim} ditolak.`;
-        setFeedback({ type: 'ok', msg });
-        showSuccess('Perpanjangan KP Ditolak', msg);
-      }
-      await reload();
-    } catch (err) {
-      const msg = err instanceof Error ? err.message : 'Gagal memproses perpanjangan KP.';
-      setFeedback({
-        type: 'error',
-        msg,
-      });
-      showError('Proses Perpanjangan Gagal', msg);
-    } finally {
-      setBusyNim(null);
-    }
-  };
-
-  const pendingCount = data.students.filter((s) => s.extStatus === 'PENDING').length;
+  const pendingCount = allExtensions.filter((s) => s.extStatus === 'PENDING').length;
 
   return (
     <div className="space-y-4">
-      <DsSectionCard className="p-4 sm:p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+      <DsSectionCard className="p-5 sm:p-6 space-y-5 border border-slate-200 bg-white shadow-[0_12px_28px_-10px_rgba(15,23,42,0.12)]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
           <div className="flex items-center gap-3">
-            <span className="rounded-xl bg-orange-50 text-[#e07016] p-2.5">
-              <CalendarClock className="h-5 w-5" />
+            <span
+              className="rounded-xl p-2.5 shrink-0 inline-flex items-center justify-center"
+              style={{ backgroundColor: '#FDF5EC', color: '#EF8F00' }}
+            >
+              <CalendarClock className="h-5 w-5" strokeWidth={2} style={{ color: '#EF8F00' }} />
             </span>
             <div>
-              <h2 className="font-bold text-lg text-[#1d399c]">
+              <h2 className="font-bold text-xl text-[#0038BC] leading-tight">
                 Perpanjangan Kerja Praktek
               </h2>
-              <p className="text-xs text-slate-500">
-                Cari mahasiswa, periksa detail berkas persyaratan, lalu setujui atau tolak pengajuan.
-              </p>
             </div>
           </div>
-          <span className="text-xs font-bold text-[#1d399c]">
-            Menunggu: {pendingCount} • Total: {extensionStudents.length}
-          </span>
-        </div>
-
-        <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
-          <div className="sm:col-span-8 relative">
-            <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-            <input
-              type="text"
-              value={query}
-              onChange={(e) => setQuery(e.target.value)}
-              placeholder="Cari NIM, nama mahasiswa, instansi, topik, atau alasan perpanjangan..."
-              className={`${staffInputCls} pl-9`}
-            />
-          </div>
-          <div className="sm:col-span-4">
-            <select
-              value={statusFilter}
-              onChange={(e) => setStatusFilter(e.target.value as ExtFilter)}
-              className={staffInputCls}
-            >
-              <option value="ALL">Semua Status</option>
-              <option value="PENDING">Menunggu Verifikasi</option>
-              <option value="APPROVED">Disetujui</option>
-              <option value="REJECTED">Ditolak</option>
-            </select>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-full bg-[#FDF5EC] border border-[#EF8F00]/30 px-3 py-1 text-xs font-bold text-[#EF8F00] tabular-nums">
+              Menunggu: {pendingCount}
+            </span>
+            <span className="rounded-full bg-[#eef2fa] border border-[#0038BC]/20 px-3 py-1 text-xs font-bold text-[#0038BC] tabular-nums">
+              Total: {extensionStudents.length}
+            </span>
           </div>
         </div>
 
-        {feedback && <Alert t={feedback.type}>{feedback.msg}</Alert>}
-
-        {extensionStudents.length === 0 ? (
-          <Alert>Tidak ada pengajuan perpanjangan yang cocok dengan filter.</Alert>
-        ) : (
+        {allExtensions.length > 0 && (
           <div className="space-y-2.5">
-            {extensionStudents.map((s) => {
-              const isSelected = activeStudent?.nim === s.nim;
-              const isHighlighted = targetNim === s.nim;
-              return (
-                <div
-                  key={s.nim}
-                  id={`ext-item-${s.nim}`}
-                  className={`rounded-xl border p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition ${
-                    isSelected || isHighlighted
-                      ? 'border-blue-600 bg-blue-50/70 ring-1 ring-blue-200'
-                      : 'border-slate-200 bg-slate-50/60 hover:border-blue-400 hover:bg-blue-50/40 active:bg-blue-100/60'
-                  }`}
+            <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+              <div className="md:col-span-8 relative">
+                <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+                <input
+                  type="text"
+                  value={query}
+                  onChange={(e) => setQuery(e.target.value)}
+                  placeholder="Cari NIM, nama mahasiswa, instansi, topik, atau alasan perpanjangan..."
+                  className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 py-2.5 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 hover:border-[#0038BC]/50 focus:border-[#0038BC] focus:outline-none focus:ring-2 focus:ring-[#0038BC]/15 transition"
+                />
+              </div>
+              <div className="md:col-span-4">
+                <select
+                  value={statusFilter}
+                  onChange={(e) => setStatusFilter(e.target.value as ExtFilter)}
+                  aria-label="Filter status perpanjangan"
+                  className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-700 hover:border-[#0038BC]/50 focus:border-[#0038BC] focus:outline-none focus:ring-2 focus:ring-[#0038BC]/15 transition"
                 >
-                  <div className="space-y-1 min-w-0">
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-bold text-sm text-[#1d399c]">{s.name}</span>
-                      <span className="font-mono text-xs text-slate-500">({s.nim})</span>
-                      {s.extStatus && <Badge s={s.extStatus} />}
-                    </div>
-                    <p className="text-xs text-slate-700 truncate">
-                      Instansi: <b>{s.company || '-'}</b> • Alasan: {s.extData?.alasan || '-'}
-                    </p>
-                  </div>
+                  <option value="ALL">Semua Status</option>
+                  <option value="PENDING">Menunggu Verifikasi</option>
+                  <option value="APPROVED">Disetujui</option>
+                  <option value="REJECTED">Ditolak</option>
+                </select>
+              </div>
+            </div>
 
-                  <button
-                    type="button"
-                    onClick={() => openDetail(s.nim)}
-                    className={`${staffBtnCls.outlineBlue} shrink-0`}
-                  >
-                    <Eye className="w-4 h-4" />
-                    {isSelected ? 'Tutup Detail' : 'Detail & Aksi'}
-                  </button>
-                </div>
-              );
-            })}
+            {hasActiveFilter && (
+              <div className="flex items-center justify-between gap-2 text-xs">
+                <span className="text-slate-600">
+                  Menampilkan <b className="text-[#0038BC]">{extensionStudents.length}</b> dari{' '}
+                  <b className="text-slate-800">{allExtensions.length}</b> pengajuan
+                </span>
+                <button
+                  type="button"
+                  onClick={resetFilters}
+                  className="inline-flex items-center gap-1 rounded-lg border border-[#EF8F00]/50 bg-white px-2.5 py-1 font-semibold text-[#EF8F00] hover:bg-[#FDF5EC] transition cursor-pointer"
+                >
+                  <RotateCcw className="w-3.5 h-3.5" />
+                  Reset Filter
+                </button>
+              </div>
+            )}
+          </div>
+        )}
+
+        {allExtensions.length === 0 ? (
+          <Alert>Belum ada pengajuan perpanjangan KP dari mahasiswa.</Alert>
+        ) : extensionStudents.length === 0 ? (
+          <Alert t="info">Tidak ada pengajuan perpanjangan yang cocok dengan filter.</Alert>
+        ) : (
+          <div className="overflow-x-auto">
+            <table className="w-full text-left text-xs sm:text-sm border-collapse">
+              <thead>
+                <tr className="border-b border-slate-200 text-[#0038BC] font-bold">
+                  <th className="py-3 px-3 w-12 text-center">No</th>
+                  <th className="py-3 px-3">Mahasiswa (Nama/NPM)</th>
+                  <th className="py-3 px-3">Instansi</th>
+                  <th className="py-3 px-3">Alasan</th>
+                  <th className="py-3 px-3">Status</th>
+                  <th className="py-3 px-3 text-right">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-100">
+                {extensionStudents.map((s, idx) => {
+                  const isHighlighted = targetNim === s.nim;
+                  return (
+                    <tr
+                      key={s.nim}
+                      className={`transition-colors align-middle ${
+                        isHighlighted ? 'bg-[#eef2fa]/70' : 'hover:bg-[#eef2fa]/35'
+                      }`}
+                    >
+                      <td className="py-3.5 px-3 text-center font-semibold text-slate-400 tabular-nums">
+                        {idx + 1}
+                      </td>
+                      <td className="py-3.5 px-3">
+                        <button
+                          type="button"
+                          onClick={() => goToDetail(s.nim)}
+                          className="font-bold text-slate-900 hover:text-[#0038BC] hover:underline text-left cursor-pointer block leading-snug"
+                        >
+                          {s.name}
+                        </button>
+                        <span className="font-mono text-xs text-slate-500">{s.nim}</span>
+                      </td>
+                      <td className="py-3.5 px-3 font-medium text-slate-800 max-w-52">
+                        <span className="line-clamp-2">{s.company || '-'}</span>
+                      </td>
+                      <td className="py-3.5 px-3 text-slate-600 max-w-64">
+                        <span className="line-clamp-2">{s.extData?.alasan || '-'}</span>
+                      </td>
+                      <td className="py-3.5 px-3 whitespace-nowrap">
+                        {s.extStatus && <Badge s={s.extStatus} />}
+                      </td>
+                      <td className="py-3.5 px-3 text-right whitespace-nowrap">
+                        <button
+                          type="button"
+                          onClick={() => goToDetail(s.nim)}
+                          className={staffBtnCls.outlineBlueSm}
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          Detail
+                        </button>
+                      </td>
+                    </tr>
+                  );
+                })}
+              </tbody>
+            </table>
           </div>
         )}
       </DsSectionCard>
-
-      {activeStudent && (
-        <DsSectionCard className="p-4 sm:p-5 space-y-4 border-blue-200">
-          <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-3">
-            <div>
-              <h3 className="font-bold text-base text-[#1d399c]">
-                Detail Perpanjangan KP — {activeStudent.name} ({activeStudent.nim})
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                Jalur KP: <b>{activeStudent.regData?.jalurKp || 'Magang'}</b> • Instansi:{' '}
-                <b>{activeStudent.company || '-'}</b>
-              </p>
-            </div>
-            <div className="flex items-center gap-2">
-              {activeStudent.extStatus && <Badge s={activeStudent.extStatus} />}
-              <button
-                type="button"
-                onClick={closeDetail}
-                className={staffBtnCls.outlineBlueSm}
-              >
-                Tutup
-              </button>
-            </div>
-          </div>
-
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2 text-xs bg-slate-50 rounded-xl p-3.5 border border-slate-200">
-            <p><b>NIM:</b> {activeStudent.nim}</p>
-            <p><b>Nama:</b> {activeStudent.name}</p>
-            <p><b>Instansi:</b> {activeStudent.company || '-'}</p>
-            <p><b>Pembimbing Lapangan:</b> {activeStudent.fieldSupervisor || '-'}</p>
-            <p className="sm:col-span-2">
-              <b>Judul / Topik KP:</b> {activeStudent.regData?.judul || '-'}
-            </p>
-            {activeStudent.extSubmittedAt && (
-              <p className="sm:col-span-2">
-                <b>Tanggal Pengajuan:</b>{' '}
-                {new Date(activeStudent.extSubmittedAt).toLocaleString('id-ID')}
-              </p>
-            )}
-          </div>
-
-          <div className="space-y-1">
-            <p className="text-xs font-bold text-slate-700">Alasan Perpanjangan</p>
-            <p className="rounded-xl border border-slate-200 bg-white p-3 text-sm text-slate-800 whitespace-pre-line">
-              {activeStudent.extData?.alasan || '-'}
-            </p>
-          </div>
-
-          <div className="space-y-2">
-            <p className="text-xs font-bold text-[#1d399c]">
-              Berkas Persyaratan Perpanjangan (Klik untuk Pratinjau)
-            </p>
-            <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-              {EXT_DOC_FIELDS.map(({ key, label }) => {
-                const fileName =
-                  activeStudent.extData?.[key] || activeStudent.extFiles?.[key]?.name || '';
-                const hasFile = Boolean(fileName);
-                return (
-                  <button
-                    key={key}
-                    type="button"
-                    disabled={!hasFile}
-                    onClick={() => void handlePreviewFile(activeStudent, key, label)}
-                    className={`rounded-xl border p-3 text-left text-xs transition ${
-                      hasFile
-                        ? 'border-blue-200 bg-blue-50/40 hover:border-blue-500 hover:bg-blue-50 active:bg-blue-100/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 cursor-pointer'
-                        : 'border-slate-200 bg-slate-50 opacity-70 cursor-not-allowed'
-                    }`}
-                  >
-                    <p className="font-bold text-slate-800 truncate">{label}</p>
-                    <p
-                      className={`mt-1 font-semibold inline-flex items-center gap-1.5 truncate max-w-full ${
-                        hasFile ? 'text-[#1d399c]' : 'text-slate-400'
-                      }`}
-                    >
-                      <FileCheck2 className="w-3.5 h-3.5 shrink-0" />
-                      <span className="truncate">{fileName || 'Belum diunggah'}</span>
-                    </p>
-                  </button>
-                );
-              })}
-            </div>
-          </div>
-
-          {activeStudent.extStatus === 'PENDING' ? (
-            <div className="space-y-3 border-t border-slate-200 pt-3">
-              <input
-                type="text"
-                placeholder="Catatan penolakan (opsional jika ditolak)"
-                value={notes[activeStudent.nim] || ''}
-                onChange={(e) =>
-                  setNotes((prev) => ({ ...prev, [activeStudent.nim]: e.target.value }))
-                }
-                className={staffInputCls}
-              />
-
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  disabled={busyNim === activeStudent.nim}
-                  onClick={() => void decide(activeStudent.nim, false)}
-                  className={staffBtnCls.danger}
-                >
-                  <X className="w-4 h-4" />
-                  Tolak
-                </button>
-                <button
-                  type="button"
-                  disabled={busyNim === activeStudent.nim}
-                  onClick={() => void decide(activeStudent.nim, true)}
-                  className={staffBtnCls.save}
-                >
-                  <Check className="w-4 h-4" />
-                  {busyNim === activeStudent.nim ? 'Memproses…' : 'Setujui'}
-                </button>
-              </div>
-            </div>
-          ) : (
-            activeStudent.extNote && (
-              <Alert t={activeStudent.extStatus === 'REJECTED' ? 'error' : 'info'}>
-                Catatan: {activeStudent.extNote}
-              </Alert>
-            )
-          )}
-        </DsSectionCard>
-      )}
-
-      <StaffFileReaderModal preview={preview} onClose={() => setPreview(null)} />
-      <ActionPopup popup={popup} onClose={closePopup} />
     </div>
   );
 }
