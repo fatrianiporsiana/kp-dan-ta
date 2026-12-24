@@ -53,6 +53,16 @@ class DatabaseSeeder extends Seeder
             password: 'admin123',
             roles: ['staff', 'sekprodi', 'kaprodi'],
         );
+
+        // Kaprodi yang juga dosen: bisa menetapkan pembimbing/penguji sekaligus
+        // menjadi pembimbing dan penguji.
+        $this->seedAccount(
+            name: 'Test Kaprodi Dosen',
+            email: 'kaprodi@dosen.com',
+            nomorInduk: 'KD0001',
+            password: 'kaprodi123',
+            roles: ['dosen', 'kaprodi'],
+        );
     }
 
     /**
@@ -70,7 +80,7 @@ class DatabaseSeeder extends Seeder
             ['email' => $email],
             [
                 'name' => $name,
-                'nomor_induk' => $nomorInduk,
+                'nomor_induk' => $this->nomorIndukTersedia($nomorInduk),
                 'password' => $password, // di-hash otomatis oleh cast 'hashed'
                 'is_active' => true,
             ]
@@ -86,5 +96,17 @@ class DatabaseSeeder extends Seeder
         if (in_array('dosen', $roles, true)) {
             Dosen::firstOrCreate(['user_id' => $user->id]);
         }
+    }
+
+    /** Nomor induk contoh bisa sudah dipakai akun lain; tambahkan akhiran agar seeder tidak gagal. */
+    private function nomorIndukTersedia(string $nomorInduk): string
+    {
+        $kandidat = $nomorInduk;
+
+        for ($i = 2; User::where('nomor_induk', $kandidat)->exists(); $i++) {
+            $kandidat = "{$nomorInduk}-{$i}";
+        }
+
+        return $kandidat;
     }
 }

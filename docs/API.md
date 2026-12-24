@@ -25,8 +25,9 @@ Jumlah endpoint: **146**.
 | Method | Path | Akses | Keterangan |
 |---|---|---|---|
 | GET | `/api/admin/users` | Super admin | Daftar akun beserta role (?q=, ?role=, ?is_active=1\|0, ?per_page=, ?page=). |
-| PUT | `/api/admin/users/{user}/roles` | Super admin | Tetapkan seluruh role akun, body `{"roles": [...]}` (boleh kosong). Mahasiswa/dosen tidak bisa digabung dengan role lain; super_admin tidak bisa diberikan lewat API. |
-| GET | `/api/dosen` | Mahasiswa, Staff, Sekprodi, Kaprodi | Daftar dosen aktif (?q= untuk autocomplete nama) beserta `jumlah_bimbingan_kp` dan `jumlah_bimbingan_ta`. |
+| PUT | `/api/admin/users/{user}/roles` | Super admin | Tetapkan seluruh role akun, body `{"roles": [...]}` (boleh kosong). Mahasiswa tidak bisa digabung dengan role lain. Dosen hanya bisa digabung dengan sekprodi dan/atau kaprodi (contoh `["dosen","kaprodi"]`), tidak dengan staff. super_admin tidak bisa diberikan lewat API. |
+| GET | `/api/dosen` | Mahasiswa, Staff, Sekprodi, Kaprodi | Daftar dosen (?q= untuk autocomplete nama, ?status=aktif\|nonaktif\|semua, default aktif; selain aktif khusus staff/sekprodi/kaprodi). Berisi `is_active`, `akun_aktif`, `jumlah_bimbingan_kp`, dan `jumlah_bimbingan_ta`. |
+| PATCH | `/api/dosen/{dosen}/status` | Staff, Sekprodi, Kaprodi | Tandai dosen aktif/nonaktif, body `{"is_active": false}`. |
 | GET | `/api/kp/dokumen/{dokumen}/download` | Semua pengguna login | Unduh dokumen KP/TA (pemilik, pembimbing, staff; penguji hanya draf laporan dan naskah revisi). Wajib header Authorization. |
 | GET | `/api/kota` | Semua pengguna login | Saran kota untuk autocomplete (?q= wajib, ?limit= 1-20, default 10). |
 | GET | `/api/notifications/` | Semua pengguna login | Daftar notifikasi sendiri (?status=unread|read, ?per_page=, ?page=). Lihat docs/NOTIFIKASI.md. |

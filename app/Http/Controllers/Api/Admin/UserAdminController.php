@@ -17,7 +17,10 @@ use Illuminate\Validation\ValidationException;
  * Pengelolaan role akun, khusus super admin.
  *
  * Aturan:
- *  - Role mahasiswa dan dosen tidak boleh digabung dengan role lain.
+ *  - Role mahasiswa tidak boleh digabung dengan role lain.
+ *  - Role dosen boleh digabung dengan sekprodi dan/atau kaprodi, karena kaprodi dan
+ *    sekprodi juga dosen yang bisa menjadi pembimbing dan penguji. Dosen tidak boleh
+ *    digabung dengan staff.
  *  - Staff, sekprodi, dan kaprodi boleh digabung satu sama lain.
  *  - Role super_admin tidak dapat diberikan atau diubah lewat API (hanya lewat
  *    perintah artisan akun:buat-superadmin).
@@ -27,6 +30,9 @@ use Illuminate\Validation\ValidationException;
 class UserAdminController extends Controller
 {
     private const ROLE_DAPAT_DIATUR = ['mahasiswa', 'dosen', 'staff', 'sekprodi', 'kaprodi'];
+
+    /** Kaprodi dan sekprodi juga dosen (bisa menjadi pembimbing dan penguji). */
+    private const ROLE_BOLEH_DENGAN_DOSEN = ['dosen', 'sekprodi', 'kaprodi'];
 
     /**
      * Daftar akun beserta role-nya.
@@ -102,9 +108,15 @@ class UserAdminController extends Controller
 
         $namaRole = array_values($validated['roles']);
 
-        if (array_intersect($namaRole, ['mahasiswa', 'dosen']) !== [] && count($namaRole) > 1) {
+        if (in_array('mahasiswa', $namaRole, true) && count($namaRole) > 1) {
             throw ValidationException::withMessages([
-                'roles' => ['Role mahasiswa dan dosen tidak dapat digabung dengan role lain.'],
+                'roles' => ['Role mahasiswa tidak dapat digabung dengan role lain.'],
+            ]);
+        }
+
+        if (in_array('dosen', $namaRole, true) && array_diff($namaRole, self::ROLE_BOLEH_DENGAN_DOSEN) !== []) {
+            throw ValidationException::withMessages([
+                'roles' => ['Role dosen hanya dapat digabung dengan role sekprodi atau kaprodi.'],
             ]);
         }
 

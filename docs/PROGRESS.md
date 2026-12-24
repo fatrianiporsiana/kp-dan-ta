@@ -2,13 +2,13 @@
 
 Dokumen ini merangkum posisi project, cara menjalankannya, keputusan desain yang sudah disepakati, dan pekerjaan yang tersisa. Referensi endpoint ada di [`API.md`](API.md). Panduan terkait: [`GOOGLE_LOGIN.md`](GOOGLE_LOGIN.md), [`EMAIL_DEV.md`](EMAIL_DEV.md), dan [`NOTIFIKASI.md`](NOTIFIKASI.md).
 
-Terakhir diperbarui setelah step **4f** (PDF formulir nilai KP, logbook KP, dan kartu kuning).
+Terakhir diperbarui setelah step **4k** (status aktif dosen).
 
 ## 1. Ringkasan
 
 - **Backend:** Laravel 13, PHP 8.3-fpm, MySQL, nginx, phpMyAdmin; semuanya lewat Docker.
 - **Autentikasi:** token Sanctum (`Authorization: Bearer <token>`). Login dengan email atau nomor induk, atau dengan Google. Satu sesi aktif per akun.
-- **Role:** `mahasiswa`, `dosen`, `staff`, `sekprodi`, `kaprodi`, dan `super_admin`. Staff, sekprodi, dan kaprodi berbagi akses yang sama (middleware `full-access`), kecuali **penetapan pembimbing dan penguji** yang hanya boleh kaprodi dan sekprodi. `super_admin` hanya mengelola role akun. "Dosen penguji" bukan role terpisah, melainkan dosen yang ditetapkan pada jadwal sidang.
+- **Role:** `mahasiswa`, `dosen`, `staff`, `sekprodi`, `kaprodi`, dan `super_admin`. Staff, sekprodi, dan kaprodi berbagi akses yang sama (middleware `full-access`), kecuali **penetapan pembimbing dan penguji** yang hanya boleh kaprodi dan sekprodi. `super_admin` hanya mengelola role akun. Kaprodi dan sekprodi boleh merangkap role `dosen`, sehingga bisa menjadi pembimbing dan penguji sekaligus (lihat 4j). "Dosen penguji" bukan role terpisah, melainkan dosen yang ditetapkan pada jadwal sidang.
 - **Frontend:** dikerjakan terpisah (folder `frontend`), saat ini masih memakai data mock dan belum memanggil API ini.
 - **Pembagian kerja:** backend (API, Model, Controller) dikerjakan satu orang; frontend oleh rekan.
 
@@ -139,6 +139,24 @@ docker compose exec app php artisan test
 - Semester dihitung dari angkatan (KP: angkatan pendaftaran KP; TA: angkatan dari pendaftaran KP terbaru mahasiswa). Kosong jika angkatan tidak ada.
 - Bagian "Menyetujui" (tanggal penetapan pembimbing, nama Kaprodi, dosen pembimbing/co) terisi setelah disetujui dan pembimbing ditetapkan; sebelumnya kosong untuk diisi tangan.
 - Nomor telepon mahasiswa dicetak di kolom Telp (KP) atau Hp (TA/jurnal); telepon rumah tidak disimpan sistem.
+
+## 4j. Kaprodi/sekprodi merangkap dosen
+
+- Kaprodi dan sekprodi bisa memegang tiga peran: pimpinan prodi (menetapkan pembimbing, penguji, dan jadwal), dosen pembimbing, dan dosen penguji.
+- Caranya: super admin memberi role `dosen` bersama `kaprodi` dan/atau `sekprodi` (`PUT /api/admin/users/{id}/roles` dengan `{"roles": ["dosen", "kaprodi"]}`). Profil dosen dibuat otomatis, jadi akun itu muncul di `GET /api/dosen` dan bisa dipilih sebagai pembimbing atau penguji.
+- Menu dosen (`/api/kp/dosen/...`, `/api/ta/dosen/...`, `/api/ta/penguji/...`) memakai role `dosen`, sedangkan menu pimpinan memakai `full-access`/`role:kaprodi,sekprodi`. Akun rangkap bisa membuka keduanya dengan token yang sama.
+- Kaprodi boleh menetapkan dirinya sendiri sebagai pembimbing atau penguji. Aturan lama tetap berlaku: pembimbing tidak boleh menguji mahasiswanya sendiri.
+- Role `dosen` tidak boleh digabung dengan `staff` atau `mahasiswa`. Kaprodi tanpa role `dosen` tetap tidak bisa membuka menu dosen.
+- Seeder non-production menambah akun contoh `kaprodi@dosen.com` / `kaprodi123` dengan role `dosen` + `kaprodi`.
+- Endpoint lama `Staff\UserRoleController` (sudah tidak dipakai di route sejak 4e) dihapus.
+- Frontend: field `roles` pada respons login berisi lebih dari satu role untuk akun ini, jadi tampilkan menu pimpinan dan menu dosen (atau pilihan ganti peran).
+
+## 4k. Status aktif dosen
+
+- Kolom `dosens.is_active` (default aktif, termasuk data lama). Ini terpisah dari `users.is_active` yang mengatur login: dosen cuti bisa nonaktif tetapi tetap login.
+- Dosen dianggap aktif jika status dosen dan akunnya sama-sama aktif. `akun_aktif` pada response menunjukkan status akunnya.
+- `GET /api/dosen` default hanya dosen aktif; `?status=nonaktif|semua` untuk staff/sekprodi/kaprodi. Status diubah lewat `PATCH /api/dosen/{id}/status` oleh peran yang sama.
+- Dosen nonaktif ditolak (422) sebagai usulan, pembimbing, dan penguji baru. Bimbingan dan penilaian yang sudah berjalan tidak terpengaruh, dan penguji yang sudah ditetapkan tetap boleh dipakai saat jadwalnya diubah.
 
 ## 5. Konvensi API
 

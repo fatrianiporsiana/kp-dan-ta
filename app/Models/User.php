@@ -81,19 +81,25 @@ class User extends Authenticatable
     {
         $role = Role::where('name', $roleName)->firstOrFail();
 
-        $singleRoleOnly = [
-            'mahasiswa',
-            'dosen',
-        ];
-
-        if (in_array($roleName, $singleRoleOnly)) {
+        // Mahasiswa tidak boleh merangkap role lain.
+        if ($roleName === 'mahasiswa') {
             $this->roles()->sync([$role->id]);
+            return;
+        }
+
+        // Dosen hanya boleh merangkap sekprodi/kaprodi; role lain dilepas.
+        if ($roleName === 'dosen') {
+            $tetap = $this->roles()
+                ->whereIn('name', ['sekprodi', 'kaprodi'])
+                ->pluck('roles.id')
+                ->all();
+
+            $this->roles()->sync([...$tetap, $role->id]);
             return;
         }
 
         $this->roles()->syncWithoutDetaching([$role->id]);
     }
-
 
     public function removeRole(string $roleName): void
     {
