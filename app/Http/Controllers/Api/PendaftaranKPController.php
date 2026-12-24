@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use App\Http\Resources\PenyelesaianKPResource;
 use App\Http\Resources\PerpanjanganKPResource;
 use App\Models\Dosen;
+use App\Models\PembimbingKP;
 use App\Models\PendaftaranKP;
 use App\Rules\DosenAktif;
 use Illuminate\Http\JsonResponse;
@@ -1219,6 +1220,260 @@ class PendaftaranKPController extends Controller
                         'email' => $pembimbing->dosen->user?->email,
                     ]
                     : null,
+            ],
+        ]);
+    }
+
+    /**
+     * Snapshot gabungan dashboard & halaman KP Dosen (advisees, logbooks, grade, canGrade).
+     * Query opsional: ?scope=self|all (all hanya untuk kaprodi/sekprodi).
+     */
+    public function snapshotForDosen(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        if (!$user->is_active) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Akun kamu sedang tidak aktif.',
+            ], 403);
+        }
+
+        $validated = $request->validate([
+            'scope' => ['nullable', 'in:self,all'],
+        ]);
+
+        $isProdi = $user->hasAnyRole(['kaprodi', 'sekprodi']);
+        $requestedScope = $validated['scope'] ?? 'self';
+
+        if ($requestedScope === 'all' && !$isProdi) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Kamu tidak memiliki akses ke seluruh data bimbingan.',
+            ], 403);
+        }
+
+        $dosen = $user->dosen;
+        $includeAll = $requestedScope === 'all' || ($isProdi && !$dosen);
+
+        if (!$includeAll && !$dosen) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Data dosen tidak ditemukan.',
+            ], 404);
+        }
+
+        $pendaftarans = PendaftaranKP::query()
+            ->select([
+                'id',
+                'mahasiswa_id',
+                'alamat',
+                'email_widyatama',
+                'nomor_telepon',
+                'judul_kp',
+                'jenis_kp',
+                'nama_perusahaan',
+                'bidang_usaha',
+                'alamat_perusahaan',
+                'kota',
+                'kontak_perusahaan',
+                'pembimbing_lapangan',
+                'status',
+                'kartu_bimbingan_mulai',
+                'kartu_bimbingan_selesai',
+                'created_at',
+            ])
+            ->whereIn('status', ['APPROVED', 'COMPLETED'])
+            ->when(
+                !$includeAll,
+                fn ($q) => $q->whereIn(
+                    'id',
+                    PembimbingKP::query()
+                        ->where('dosen_id', $dosen->id)
+                        ->select('pendaftaran_kp_id')
+                ),
+                fn ($q) => $q->whereHas('pembimbing')
+            )
+            ->with([
+                'mahasiswa:id,user_id',
+                'mahasiswa.user:id,name,nomor_induk,email',
+                'pembimbing:id,pendaftaran_kp_id,dosen_id,created_at',
+                'pembimbing.dosen:id,user_id,is_active',
+                'pembimbing.dosen.user:id,name',
+                'penilaian:id,pendaftaran_kp_id,nilai_akhir,huruf,status,catatan',
+                'penyelesaian:id,pendaftaran_kp_id,tahap,status,catatan,dosen_confirmed_at,submitted_at',
+                'penyelesaian.dokumen:id,documentable_type,documentable_id,jenis,nama_file',
+                'perpanjangan' => fn ($q) => $q
+                    ->select(['id', 'pendaftaran_kp_id', 'alasan', 'durasi_bulan', 'status', 'catatan', 'submitted_at'])
+                    ->latest('id'),
+                'logbook' => fn ($q) => $q
+                    ->select([
+                        'id',
+                        'pendaftaran_kp_id',
+                        'tanggal',
+                        'bidang_kerja',
+                        'deskripsi_kegiatan',
+                        'proses_penyelesaian',
+                        'luaran_hasil',
+                        'nama_pic',
+                        'status',
+                        'catatan',
+                        'verified_at',
+                        'created_at',
+                    ])
+                    ->orderByRaw("CASE WHEN status = 'PENDING' THEN 0 ELSE 1 END")
+                    ->orderByDesc('created_at')
+                    ->orderByDesc('id'),
+            ])
+            ->orderByDesc(
+                PembimbingKP::query()
+                    ->select('created_at')
+                    ->whereColumn('pembimbing_kps.pendaftaran_kp_id', 'pendaftaran_kps.id')
+                    ->limit(1)
+            )
+            ->orderByDesc('created_at')
+            ->orderByDesc('id')
+            ->get();
+
+        $advisees = [];
+        $logbooks = [];
+
+        foreach ($pendaftarans as $pendaftaran) {
+            $mahasiswaUser = $pendaftaran->mahasiswa?->user;
+            $nim = $mahasiswaUser?->nomor_induk ?? '';
+            $studentName = $mahasiswaUser?->name ?? '-';
+            $email = $pendaftaran->email_widyatama ?: ($mahasiswaUser?->email ?? '-');
+            $phone = $pendaftaran->nomor_telepon ?: '-';
+            $company = $pendaftaran->nama_perusahaan ?: '-';
+            $assignedDosen = $pendaftaran->pembimbing?->dosen?->user?->name;
+
+            $tahap1 = $pendaftaran->penyelesaian->firstWhere('tahap', 1);
+            $tahap2 = $pendaftaran->penyelesaian->firstWhere('tahap', 2);
+            $c1Status = $tahap1?->status;
+            $c2Status = $tahap2?->status;
+
+            $stage1Approved =
+                $c1Status === 'APPROVED' ||
+                in_array($c2Status, ['PENDING', 'APPROVED', 'COMPLETED'], true) ||
+                $pendaftaran->status === 'COMPLETED';
+
+            $c2Dokumen = $tahap2?->dokumen?->keyBy('jenis');
+            $stage2Submitted = $tahap2 !== null && $tahap2->dokumen->isNotEmpty();
+            $stage2Approved =
+                in_array($c2Status, ['APPROVED', 'COMPLETED'], true) ||
+                $pendaftaran->status === 'COMPLETED';
+
+            if (!$stage1Approved) {
+                $canGrade = false;
+                $gradeLockReason = 'Mahasiswa belum mengajukan atau belum di-ACC Staf untuk Penyelesaian Tahap 1.';
+            } elseif (!$stage2Submitted) {
+                $canGrade = false;
+                $gradeLockReason = 'Mahasiswa belum mengumpulkan berkas Penyelesaian Tahap 2 untuk dikirim ke dosen pembimbing.';
+            } elseif (!$stage2Approved) {
+                $canGrade = false;
+                $gradeLockReason = 'Penyelesaian Tahap 2 belum di-ACC oleh Staf.';
+            } else {
+                $canGrade = true;
+                $gradeLockReason = null;
+            }
+
+            $latestExt = $pendaftaran->perpanjangan->first();
+            $penilaian = $pendaftaran->penilaian;
+            $isRekognisi = $pendaftaran->jenis_kp === 'rekognisi';
+
+            $advisees[] = [
+                'pendaftaran_kp_id' => $pendaftaran->id,
+                'nim' => $nim,
+                'name' => $studentName,
+                'email' => $email,
+                'phone' => $phone,
+                'address' => $pendaftaran->alamat ?: '-',
+                'company' => $company,
+                'field' => $pendaftaran->bidang_usaha ?: '-',
+                'company_address' => $pendaftaran->alamat_perusahaan ?: '-',
+                'city' => $pendaftaran->kota ?: '-',
+                'company_contact' => $pendaftaran->kontak_perusahaan ?: '-',
+                'field_supervisor' => $pendaftaran->pembimbing_lapangan ?: '-',
+                'title' => $pendaftaran->judul_kp ?: '-',
+                'jenis_kp' => $pendaftaran->jenis_kp ?: 'non_rekognisi',
+                'jalur_kp' => $isRekognisi ? 'Magang Rekognisi' : 'Magang (Non-Rekognisi)',
+                'track_type' => $isRekognisi ? 'REKOGNISI' : 'NON_REKOGNISI',
+                'assigned_dosen' => $assignedDosen,
+                'reg_status' => $pendaftaran->status,
+                'ext_status' => $latestExt?->status ?? 'NONE',
+                'ext_submitted_at' => $latestExt?->submitted_at?->toIso8601String(),
+                'ext_data' => $latestExt ? [
+                    'alasan' => $latestExt->alasan,
+                    'durasi_bulan' => (string) $latestExt->durasi_bulan,
+                    'catatan' => $latestExt->catatan ?? '',
+                ] : null,
+                'kartu_bimbingan_period' => ($pendaftaran->kartu_bimbingan_mulai && $pendaftaran->kartu_bimbingan_selesai)
+                    ? [
+                        'tanggalMulai' => $pendaftaran->kartu_bimbingan_mulai->format('Y-m-d'),
+                        'tanggalSelesai' => $pendaftaran->kartu_bimbingan_selesai->format('Y-m-d'),
+                    ]
+                    : null,
+                'c1_status' => $c1Status,
+                'c2_status' => $c2Status,
+                'c2_data' => $tahap2 ? [
+                    'suratTandaTerimaPerpus' => $c2Dokumen?->get('surat_tanda_terima_perpus')?->nama_file ?? '',
+                    'fileScanPerpus' => $c2Dokumen?->get('laporan_kp_final')?->nama_file ?? '',
+                ] : null,
+                'grade' => $penilaian ? [
+                    'score' => $penilaian->nilai_akhir,
+                    'gradeLetter' => $penilaian->huruf,
+                    'status' => $penilaian->status,
+                    'note' => $penilaian->catatan,
+                    'gradedBy' => $assignedDosen,
+                ] : null,
+                'can_grade' => $canGrade,
+                'grade_lock_reason' => $gradeLockReason,
+            ];
+
+            foreach ($pendaftaran->logbook as $entry) {
+                $logbooks[] = [
+                    'id' => (string) $entry->id,
+                    'pendaftaran_kp_id' => $pendaftaran->id,
+                    'nim' => $nim,
+                    'student_name' => $studentName,
+                    'company' => $company,
+                    'tanggal' => $entry->tanggal?->format('Y-m-d') ?? '',
+                    'aktivitas' => $entry->deskripsi_kegiatan ?? '',
+                    'bidang_kerja' => $entry->bidang_kerja ?? '',
+                    'proses_penyelesaian' => $entry->proses_penyelesaian ?? '',
+                    'luaran_hasil' => $entry->luaran_hasil ?? '',
+                    'status' => $entry->status,
+                    'catatan_pembimbing' => $entry->catatan,
+                    'verified_at' => $entry->verified_at?->toIso8601String(),
+                    'created_at' => $entry->created_at?->toIso8601String(),
+                ];
+            }
+        }
+
+        usort($logbooks, function (array $a, array $b): int {
+            $statusCmp = ($a['status'] === 'PENDING' ? 0 : 1) <=> ($b['status'] === 'PENDING' ? 0 : 1);
+            if ($statusCmp !== 0) {
+                return $statusCmp;
+            }
+            $tsCmp = strcmp((string) ($b['created_at'] ?? ''), (string) ($a['created_at'] ?? ''));
+            if ($tsCmp !== 0) {
+                return $tsCmp;
+            }
+            return ((int) $b['id']) <=> ((int) $a['id']);
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Snapshot dashboard dosen KP berhasil diambil.',
+            'data' => [
+                'advisees' => $advisees,
+                'logbooks' => $logbooks,
+                'announcements' => [],
+            ],
+            'meta' => [
+                'scope' => $includeAll ? 'all' : 'self',
+                'user_is_active' => (bool) $user->is_active,
+                'dosen_is_active' => $dosen ? (bool) $dosen->is_active : null,
             ],
         ]);
     }

@@ -95,6 +95,16 @@ Route::prefix('kp')
 
 
 Route::prefix('kp')
+    ->middleware(['auth:sanctum', 'role:dosen,kaprodi,sekprodi'])
+    ->group(function () {
+        Route::get(
+            '/dosen/snapshot',
+            [PendaftaranKPController::class, 'snapshotForDosen']
+        );
+    });
+
+
+Route::prefix('kp')
     ->middleware(['auth:sanctum', 'role:dosen'])
     ->group(function () {
         Route::get(

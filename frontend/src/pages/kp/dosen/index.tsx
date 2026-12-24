@@ -1,6 +1,7 @@
 export { DosenDashboardPage } from './Dashboard';
 export {
   DosenBimbinganListPage,
+  DosenLogbookListPage,
   DosenAdviseeDetailPage,
   DosenLogbookDetailPage,
 } from './Logbook';

@@ -49,7 +49,7 @@ const MENU_KP_S: M = [
 
 const MENU_KP_D: M = [
   ['/app', 'Dashboard', LayoutDashboard],
-  ['/app/bimbingan', 'Bimbingan', Users],
+  ['/app/bimbingan', 'Logbook', BookOpen],
   ['/app/nilai-kp', 'Nilai', Award],
 ];
 

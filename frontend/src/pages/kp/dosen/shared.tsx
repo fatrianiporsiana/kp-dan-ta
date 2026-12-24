@@ -3,6 +3,7 @@ import { AlertTriangle, ArrowLeft, Download, X } from 'lucide-react';
 import { useAuth } from '../../../Auth';
 import { Alert } from '../../../components/ui';
 import { DsPrimaryButton, DsSectionCard } from '../../../components/DesignSystem';
+import { HttpError } from '../../../lib/http';
 import { dosenKpApi, type DosenKpSnapshot } from './api';
 import {
   buildPenilaianDocumentHtml,
@@ -36,26 +37,109 @@ export const dosenBtnCls = {
 
 /* ───────────────────────── Hook Snapshot Dosen ───────────────────────── */
 
+const DOSEN_SNAPSHOT_ROLES = new Set([
+  'dosen_pembimbing',
+  'dosen_penguji',
+  'kaprodi',
+  'sekprodi',
+]);
+
+function resolveSnapshotErrorMessage(err: unknown): string {
+  if (err instanceof HttpError) {
+    if (err.status === 401) {
+      return err.message || 'Sesi berakhir. Silakan masuk kembali.';
+    }
+    if (err.status === 403) {
+      return err.message || 'Anda tidak memiliki akses ke dashboard Dosen KP.';
+    }
+    if (err.message) return err.message;
+  }
+  if (err instanceof Error && err.message) {
+    return err.message;
+  }
+  return 'Gagal memuat data bimbingan dan logbook KP.';
+}
+
 export function useDosenKpSnapshot() {
   const { user, role } = useAuth();
-  const [data, setData] = useState<DosenKpSnapshot | null>(null);
-  const [loading, setLoading] = useState(true);
+  const userKey = user?.id ?? user?.name ?? null;
+  const [data, setData] = useState<DosenKpSnapshot | null>(() =>
+    dosenKpApi.getCachedSnapshot(role, userKey),
+  );
+  const [loading, setLoading] = useState(() => !dosenKpApi.getCachedSnapshot(role, userKey));
   const [error, setError] = useState<string | null>(null);
 
-  const reload = useCallback(async () => {
-    try {
-      setError(null);
-      setData(await dosenKpApi.getSnapshot(user?.name, role));
-    } catch {
-      setError('Gagal memuat data bimbingan dan logbook KP.');
-    } finally {
-      setLoading(false);
-    }
-  }, [user?.name, role]);
+  const hasAccess = !role || DOSEN_SNAPSHOT_ROLES.has(role);
+
+  const fetchSnapshot = useCallback(
+    async (force: boolean, isCancelled?: () => boolean) => {
+      if (!hasAccess) {
+        dosenKpApi.invalidateSnapshot();
+        setData(null);
+        setError('Anda tidak memiliki akses ke dashboard Dosen KP.');
+        setLoading(false);
+        return;
+      }
+
+      const cached = force ? null : dosenKpApi.getCachedSnapshot(role, userKey);
+      if (cached) {
+        setData(cached);
+        setLoading(false);
+      }
+
+      try {
+        setError(null);
+        const fresh = await dosenKpApi.getSnapshot(user?.name, role, {
+          force,
+          userKey,
+        });
+        if (!isCancelled?.()) {
+          setData(fresh);
+        }
+      } catch (err) {
+        if (isCancelled?.()) {
+          return;
+        }
+        if (err instanceof HttpError && (err.status === 401 || err.status === 403)) {
+          dosenKpApi.invalidateSnapshot();
+          setData(null);
+        }
+        setError(resolveSnapshotErrorMessage(err));
+      } finally {
+        if (!isCancelled?.()) {
+          setLoading(false);
+        }
+      }
+    },
+    [hasAccess, user?.name, userKey, role],
+  );
+
+  const reload = useCallback(() => fetchSnapshot(true), [fetchSnapshot]);
 
   useEffect(() => {
-    void reload();
-  }, [reload]);
+    let cancelled = false;
+    void fetchSnapshot(false, () => cancelled);
+
+    const onFocus = () => {
+      if (!cancelled) {
+        void fetchSnapshot(true, () => cancelled);
+      }
+    };
+    const onVisibilityChange = () => {
+      if (!cancelled && document.visibilityState === 'visible') {
+        void fetchSnapshot(true, () => cancelled);
+      }
+    };
+
+    window.addEventListener('focus', onFocus);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', onFocus);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [fetchSnapshot]);
 
   return { data, loading, error, reload };
 }

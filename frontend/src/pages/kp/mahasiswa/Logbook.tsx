@@ -159,8 +159,11 @@ export function Logbook() {
         'Logbook Berhasil Dikirim',
         'Catatan logbook harian Anda telah dikirim ke dosen pembimbing untuk ditinjau.',
       );
-    } catch {
-      const msg = 'Gagal mengirim logbook ke dosen pembimbing.';
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Gagal mengirim logbook ke dosen pembimbing.';
       setErr(msg);
       showError('Logbook Gagal Dikirim', msg);
     } finally {

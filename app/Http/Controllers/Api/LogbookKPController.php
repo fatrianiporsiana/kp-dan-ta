@@ -25,6 +25,10 @@ class LogbookKPController extends Controller
      */
     public function index(Request $request): JsonResponse
     {
+        if (!$request->user()->is_active) {
+            return $this->inactiveAccount();
+        }
+
         $mahasiswa = $request->user()->mahasiswa;
 
         if (!$mahasiswa) {
@@ -57,6 +61,10 @@ class LogbookKPController extends Controller
      */
     public function store(Request $request): JsonResponse
     {
+        if (!$request->user()->is_active) {
+            return $this->inactiveAccount();
+        }
+
         $mahasiswa = $request->user()->mahasiswa;
 
         if (!$mahasiswa) {
@@ -80,8 +88,13 @@ class LogbookKPController extends Controller
         }
 
         $validated = $this->validateEntry($request);
+        $namaPic = trim((string) ($validated['nama_pic'] ?? ''));
+        if ($namaPic === '') {
+            $namaPic = $pendaftaran->pembimbing_lapangan ?: ($request->user()->name ?? '-');
+        }
 
         $logbook = $pendaftaran->logbook()->create($validated + [
+            'nama_pic' => $namaPic,
             'status' => 'PENDING',
         ]);
 
@@ -263,7 +276,8 @@ class LogbookKPController extends Controller
         ]);
 
         $query = $pendaftaran->logbook()
-            ->orderByDesc('tanggal')
+            ->orderByRaw("CASE WHEN status = 'PENDING' THEN 0 ELSE 1 END")
+            ->orderByDesc('created_at')
             ->orderByDesc('id');
 
         if (!empty($validated['status'])) {
@@ -286,8 +300,16 @@ class LogbookKPController extends Controller
             'deskripsi_kegiatan' => ['required', 'string'],
             'proses_penyelesaian' => ['nullable', 'string'],
             'luaran_hasil' => ['required', 'string'],
-            'nama_pic' => ['required', 'string', 'max:255'],
+            'nama_pic' => ['nullable', 'string', 'max:255'],
         ]);
+    }
+
+    private function inactiveAccount(): JsonResponse
+    {
+        return response()->json([
+            'success' => false,
+            'message' => 'Akun kamu sedang tidak aktif.',
+        ], 403);
     }
 
     private function ownedBy(LogbookKP $logbook, int $mahasiswaId): bool

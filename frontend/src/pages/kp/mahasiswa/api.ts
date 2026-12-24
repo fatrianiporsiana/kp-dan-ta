@@ -59,6 +59,7 @@ export interface SubmitLogbookInput {
   bidangKerja?: string;
   prosesPenyelesaian?: string;
   luaranHasil?: string;
+  namaPic?: string;
   fotoName?: string;
   fotoFile?: File | null;
 }
@@ -704,12 +705,51 @@ function mapDokumenToRecord(
   return out;
 }
 
+interface BackendLogbookRow {
+  id: number | string;
+  pendaftaran_kp_id?: number;
+  tanggal?: string;
+  bidang_kerja?: string;
+  deskripsi_kegiatan?: string;
+  proses_penyelesaian?: string | null;
+  luaran_hasil?: string;
+  nama_pic?: string;
+  status?: Status;
+  catatan?: string | null;
+}
+
+function mapBackendLogbookRow(
+  row: BackendLogbookRow,
+  nim: string,
+  studentName: string,
+): { entry: LogbookEntry; detail: LogbookDetailItem } {
+  const id = String(row.id);
+  const entry: LogbookEntry = {
+    id,
+    tanggal: row.tanggal ?? '',
+    aktivitas: row.deskripsi_kegiatan ?? '',
+    status: row.status ?? 'PENDING',
+    catatanPembimbing: row.catatan ?? undefined,
+    accMahasiswa: false,
+  };
+  const detail: LogbookDetailItem = {
+    ...entry,
+    namaMahasiswa: studentName,
+    nimMahasiswa: nim,
+    bidangKerja: row.bidang_kerja ?? '',
+    prosesPenyelesaian: row.proses_penyelesaian ?? '',
+    luaranHasil: row.luaran_hasil ?? '',
+  };
+  return { entry, detail };
+}
+
 function mapBackendPendaftaranToSnapshot(
   nim: string,
   p: BackendPendaftaranKP | null,
   notifications: KpNotification[],
   announcements: { id: string; title: string; body: string; at: string }[],
   penilaianRes?: BackendPenilaianResponse | null,
+  logbookRows?: BackendLogbookRow[],
 ): Snapshot {
   if (!p) {
     return {
@@ -835,6 +875,19 @@ function mapBackendPendaftaranToSnapshot(
         }
       : undefined;
 
+  const localLogbookDetails = loadKpLogbookDetails(mhsNim);
+  const logbookEntries: LogbookEntry[] = [];
+  const logbookDetails: Record<string, LogbookDetailItem> = { ...localLogbookDetails };
+
+  for (const row of logbookRows ?? []) {
+    const mapped = mapBackendLogbookRow(row, mhsNim, mhsName);
+    logbookEntries.push(mapped.entry);
+    logbookDetails[mapped.entry.id] = {
+      ...(localLogbookDetails[mapped.entry.id] || {}),
+      ...mapped.detail,
+    };
+  }
+
   return {
     nim: mhsNim,
     name: mhsName,
@@ -860,8 +913,8 @@ function mapBackendPendaftaranToSnapshot(
     extData,
     extSubmittedAt: latestExt?.submitted_at ?? latestExt?.created_at ?? undefined,
     extNote,
-    logbookEntries: [],
-    logbookDetails: loadKpLogbookDetails(mhsNim),
+    logbookEntries,
+    logbookDetails,
     grade,
     notifications,
     announcements,
@@ -931,11 +984,15 @@ export const kpApi = {
         isAnnouncementList,
       );
 
-      const [pendaftaranRes, penilaianRes] = await Promise.all([
+      const [pendaftaranRes, penilaianRes, logbookRes] = await Promise.all([
         http<{ success: boolean; data: BackendPendaftaranKP | null }>('/kp/pendaftaran'),
         http<{ success: boolean; data: BackendPenilaianResponse | null }>('/kp/penilaian').catch(
           () => ({ success: false, data: null }),
         ),
+        http<{ success: boolean; data: BackendLogbookRow[] }>('/kp/logbook').catch(() => ({
+          success: false,
+          data: [],
+        })),
       ]);
 
       const snap = mapBackendPendaftaranToSnapshot(
@@ -944,6 +1001,7 @@ export const kpApi = {
         notifications,
         announcements,
         penilaianRes.data ?? null,
+        Array.isArray(logbookRes.data) ? logbookRes.data : [],
       );
       snapshotCache.set(nim, { data: snap, fetchedAt: Date.now() });
       return snap;
@@ -1199,24 +1257,25 @@ export const kpApi = {
   },
 
   async submitLogbookEntry(nim: string, entry: SubmitLogbookInput): Promise<LogbookEntry> {
-    await delay(250);
-    const students = loadKpStudents();
-    const idx = findOrCreateStudentIndex(students, nim, entry.namaMahasiswa);
-    const current = students[idx].logbookEntries ?? [];
+    const res = await http<{ success?: boolean; data?: BackendLogbookRow }>('/kp/logbook', {
+      method: 'POST',
+      body: JSON.stringify({
+        tanggal: entry.tanggal,
+        bidang_kerja: entry.bidangKerja || '',
+        deskripsi_kegiatan: entry.aktivitas,
+        proses_penyelesaian: entry.prosesPenyelesaian || null,
+        luaran_hasil: entry.luaranHasil || '',
+        ...(entry.namaPic ? { nama_pic: entry.namaPic } : {}),
+      }),
+    });
 
-    const nextEntry: LogbookEntry = {
-      id: `lb-${Date.now()}-${Math.random().toString(36).slice(2, 6)}`,
-      tanggal: entry.tanggal,
-      aktivitas: entry.aktivitas,
-      status: 'PENDING',
-      accMahasiswa: false,
-    };
+    const row = res?.data;
+    if (!row || typeof row.id === 'undefined') {
+      throw new Error('Respons logbook dari server tidak valid.');
+    }
 
-    students[idx] = {
-      ...students[idx],
-      logbookEntries: [nextEntry, ...current],
-    };
-    saveKpStudents(students);
+    const mapped = mapBackendLogbookRow(row, nim, entry.namaMahasiswa || '');
+    const nextEntry = mapped.entry;
 
     let fotoStorageKey: string | undefined;
     if (entry.fotoFile) {
@@ -1225,35 +1284,18 @@ export const kpApi = {
       if (saved) fotoStorageKey = candidateKey;
     }
 
-    const hasDetail = Boolean(
-      entry.bidangKerja ||
-        entry.prosesPenyelesaian ||
-        entry.luaranHasil ||
-        entry.fotoName ||
-        entry.fotoFile ||
-        entry.namaMahasiswa,
-    );
-
-    if (hasDetail) {
+    if (entry.fotoName || entry.fotoFile) {
       saveKpLogbookDetailItem(nim, {
-        ...nextEntry,
-        namaMahasiswa: entry.namaMahasiswa || students[idx].name,
-        nimMahasiswa: nim,
-        bidangKerja: entry.bidangKerja,
-        prosesPenyelesaian: entry.prosesPenyelesaian,
-        luaranHasil: entry.luaranHasil,
+        ...mapped.detail,
         fotoName: entry.fotoName || entry.fotoFile?.name,
         fotoStorageKey,
       });
     }
 
-    pushKpNotification({
-      target: 'dosen',
-      nim,
-      title: 'Logbook KP Baru',
-      body: `${students[idx].name} (${nim}) mengirim logbook tanggal ${entry.tanggal}.`,
-      to: '/app/bimbingan',
-    });
+    invalidateSnapshotCache(nim);
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('kp:logbook-mutated'));
+    }
 
     return nextEntry;
   },

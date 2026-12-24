@@ -159,31 +159,24 @@ export default function Dashboard() {
   const extPending = data.stats.pendingExtension;
   const compPending = data.stats.pendingCompletion;
   const totalPendingQueue = regPending + extPending + compPending;
-  const pendingBase = Math.max(totalPendingQueue, 1);
 
-  const queueSegments = [
+  const queueRows = [
     {
       key: 'reg',
       label: 'Pendaftaran',
       count: regPending,
-      pct: totalPendingQueue > 0 ? Math.round((regPending / pendingBase) * 100) : 0,
-      barCls: 'bg-[#0038BC]',
       dotCls: 'bg-[#0038BC]',
     },
     {
       key: 'ext',
       label: 'Perpanjangan',
       count: extPending,
-      pct: totalPendingQueue > 0 ? Math.round((extPending / pendingBase) * 100) : 0,
-      barCls: 'bg-[#EF8F00]',
       dotCls: 'bg-[#EF8F00]',
     },
     {
       key: 'comp',
       label: 'Penyelesaian',
       count: compPending,
-      pct: totalPendingQueue > 0 ? Math.round((compPending / pendingBase) * 100) : 0,
-      barCls: 'bg-emerald-600',
       dotCls: 'bg-emerald-600',
     },
   ];
@@ -212,7 +205,7 @@ export default function Dashboard() {
   const summarySubtitle =
     totalPendingQueue > 0
       ? `${totalPendingQueue} pengajuan menunggu verifikasi (${regPending} pendaftaran, ${extPending} perpanjangan, ${compPending} penyelesaian).`
-      : 'Semua antrean pendaftaran, perpanjangan, dan penyelesaian KP telah tertangani.';
+      : 'Ringkasan pendaftaran, perpanjangan, dan penyelesaian KP mahasiswa.';
 
   const announcementsSection = (
     <DsSectionCard className="p-4 space-y-2.5 border border-slate-200 bg-white">
@@ -311,13 +304,6 @@ export default function Dashboard() {
               </h2>
               <p className="text-xs text-blue-100">{summarySubtitle}</p>
             </div>
-            <Link
-              to="/app/rekap-kp"
-              className="inline-flex items-center gap-1.5 rounded-xl border border-[#0038BC]/20 bg-white text-[#0038BC] hover:bg-[#0038BC]/10 px-3.5 py-2 text-xs font-bold shrink-0"
-            >
-              <span>Rekap KP</span>
-              <ArrowRight className="w-4 h-4 text-[#EF8F00]" />
-            </Link>
           </div>
 
           <div className="grid grid-cols-2 sm:grid-cols-4 gap-2.5">
@@ -326,8 +312,8 @@ export default function Dashboard() {
                 key={label}
                 className="rounded-xl bg-white/10 border border-white/15 px-3 py-2.5 flex items-center justify-between gap-2"
               >
-                <div>
-                  <p className="text-[11px] text-blue-100">{label}</p>
+                <div className="min-w-0">
+                  <p className="text-[11px] text-blue-100 whitespace-nowrap">{label}</p>
                   <p className="text-lg font-extrabold tabular-nums">{count}</p>
                 </div>
                 <Icon className="w-4 h-4 text-[#EF8F00] shrink-0" />
@@ -411,25 +397,34 @@ export default function Dashboard() {
             </span>
           </div>
 
-          <div className="space-y-2.5 text-xs">
-            {queueSegments.map((seg) => (
-              <div key={seg.key} className="space-y-1">
-                <div className="flex items-center justify-between gap-2">
-                  <span className="inline-flex items-center gap-2 text-slate-700">
-                    <span className={`h-2 w-2 rounded-full shrink-0 ${seg.dotCls}`} />
-                    <span>{seg.label}</span>
+          {totalPendingQueue === 0 ? (
+            <div className="rounded-xl bg-[#EEEEEE]/70 px-3 py-2.5 flex items-center justify-between gap-2 text-xs text-slate-600">
+              <span>Belum ada antrean aktif.</span>
+              <Link
+                to="/app/verifikasi"
+                className="font-bold text-[#0038BC] hover:underline shrink-0"
+              >
+                Buka
+              </Link>
+            </div>
+          ) : (
+            <div className="space-y-2 text-xs">
+              {queueRows.map((row) => (
+                <div
+                  key={row.key}
+                  className="rounded-xl bg-[#EEEEEE]/60 px-3 py-2 flex items-center justify-between gap-2"
+                >
+                  <span className="inline-flex items-center gap-2 text-slate-700 font-medium">
+                    <span className={`h-2 w-2 rounded-full shrink-0 ${row.dotCls}`} />
+                    <span>{row.label}</span>
                   </span>
-                  <span className="font-bold text-slate-900 tabular-nums">{seg.count}</span>
+                  <span className="font-extrabold text-[#0038BC] tabular-nums">
+                    {row.count}
+                  </span>
                 </div>
-                <div className="h-2 w-full rounded-full bg-slate-200 overflow-hidden">
-                  <div
-                    className={`h-full rounded-full transition-all ${seg.barCls}`}
-                    style={{ width: `${seg.pct}%` }}
-                  />
-                </div>
-              </div>
-            ))}
-          </div>
+              ))}
+            </div>
+          )}
         </DsSectionCard>
 
         <DsSectionCard className="p-4 space-y-2.5 border border-slate-200 bg-white">

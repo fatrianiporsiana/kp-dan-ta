@@ -4,6 +4,16 @@ const DEFAULT_TIMEOUT_MS = 15000;
 
 const TOKEN_KEY = 'auth_token';
 
+export class HttpError extends Error {
+  readonly status: number;
+
+  constructor(message: string, status: number) {
+    super(message);
+    this.name = 'HttpError';
+    this.status = status;
+  }
+}
+
 let onUnauthorizedHandler: (() => void) | null = null;
 
 export function setOnUnauthorized(cb: (() => void) | null): void {
@@ -119,11 +129,11 @@ export async function http<T>(path: string, init: RequestInit = {}): Promise<T> 
   if (res.status === 401) {
     clearAuthToken();
     onUnauthorizedHandler?.();
-    throw new Error(extractErrorMessage(body, res.status));
+    throw new HttpError(extractErrorMessage(body, res.status), res.status);
   }
 
   if (!res.ok) {
-    throw new Error(extractErrorMessage(body, res.status));
+    throw new HttpError(extractErrorMessage(body, res.status), res.status);
   }
 
   return body as T;
