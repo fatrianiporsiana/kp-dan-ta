@@ -7,6 +7,7 @@ use App\Http\Resources\PenyelesaianKPResource;
 use App\Http\Resources\PerpanjanganKPResource;
 use App\Models\Dosen;
 use App\Models\PendaftaranKP;
+use App\Rules\DosenAktif;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -168,13 +169,13 @@ class PendaftaranKPController extends Controller
             'dosen_usulan_1_id' => [
                 'required',
                 'integer',
-                'exists:dosens,id',
+                'exists:dosens,id', new DosenAktif(),
             ],
 
             'dosen_usulan_2_id' => [
                 'nullable',
                 'integer',
-                'exists:dosens,id',
+                'exists:dosens,id', new DosenAktif(),
                 'different:dosen_usulan_1_id',
             ],
 
@@ -837,7 +838,7 @@ class PendaftaranKPController extends Controller
             'dosen_id' => [
                 'required',
                 'integer',
-                'exists:dosens,id',
+                'exists:dosens,id', new DosenAktif(),
             ],
         ]);
 

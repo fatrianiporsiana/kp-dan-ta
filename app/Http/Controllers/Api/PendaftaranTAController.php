@@ -9,6 +9,7 @@ use App\Models\PembimbingTA;
 use App\Models\PendaftaranKP;
 use App\Models\PendaftaranTA;
 use App\Support\LampiranTA;
+use App\Rules\DosenAktif;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -472,11 +473,11 @@ class PendaftaranTAController extends Controller
     public function assignPembimbing(Request $request, PendaftaranTA $pendaftaran): JsonResponse
     {
         $validated = $request->validate([
-            'dosen_utama_id' => ['required', 'integer', 'exists:dosens,id'],
+            'dosen_utama_id' => ['required', 'integer', 'exists:dosens,id', new DosenAktif()],
             'dosen_co_id' => [
                 'required',
                 'integer',
-                'exists:dosens,id',
+                'exists:dosens,id', new DosenAktif(),
                 'different:dosen_utama_id',
             ],
         ]);
@@ -542,11 +543,11 @@ class PendaftaranTAController extends Controller
             'skor_toefl' => ['required', 'integer', 'min:0', 'max:700'],
             'judul_ta' => ['required', 'string'],
 
-            'dosen_usulan_1_id' => ['required', 'integer', 'exists:dosens,id'],
+            'dosen_usulan_1_id' => ['required', 'integer', 'exists:dosens,id', new DosenAktif()],
             'dosen_usulan_2_id' => [
                 'required',
                 'integer',
-                'exists:dosens,id',
+                'exists:dosens,id', new DosenAktif(),
                 'different:dosen_usulan_1_id',
             ],
         ]);

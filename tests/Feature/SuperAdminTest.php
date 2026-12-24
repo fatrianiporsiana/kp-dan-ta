@@ -165,7 +165,7 @@ class SuperAdminTest extends TestCase
         $this->assertSame([], $target->fresh()->roleNames());
     }
 
-    public function test_mahasiswa_atau_dosen_tidak_boleh_digabung_dengan_role_lain(): void
+    public function test_mahasiswa_tidak_boleh_digabung_dan_dosen_tidak_boleh_digabung_dengan_staff(): void
     {
         $target = $this->akunTanpaRole();
 
@@ -174,10 +174,50 @@ class SuperAdminTest extends TestCase
         $this->putJson($this->urlRole($target), ['roles' => ['mahasiswa', 'staff']])
             ->assertStatus(422)->assertJsonValidationErrors('roles');
 
-        $this->putJson($this->urlRole($target), ['roles' => ['dosen', 'kaprodi']])
+        $this->putJson($this->urlRole($target), ['roles' => ['mahasiswa', 'dosen']])
+            ->assertStatus(422)->assertJsonValidationErrors('roles');
+
+        $this->putJson($this->urlRole($target), ['roles' => ['dosen', 'staff']])
+            ->assertStatus(422)
+            ->assertJsonPath('errors.roles.0', 'Role dosen hanya dapat digabung dengan role sekprodi atau kaprodi.');
+
+        $this->putJson($this->urlRole($target), ['roles' => ['dosen', 'kaprodi', 'staff']])
             ->assertStatus(422)->assertJsonValidationErrors('roles');
 
         $this->assertSame([], $target->fresh()->roleNames());
+        $this->assertNull(Dosen::where('user_id', $target->id)->first());
+    }
+
+    public function test_kaprodi_dan_sekprodi_boleh_merangkap_dosen(): void
+    {
+        $kaprodi = $this->akunTanpaRole();
+        $sekprodi = $this->akunTanpaRole();
+        $keduanya = $this->akunTanpaRole();
+
+        Sanctum::actingAs($this->makeUser('super_admin'));
+
+        $this->putJson($this->urlRole($kaprodi), ['roles' => ['dosen', 'kaprodi']])
+            ->assertOk()
+            ->assertJsonPath('data.roles', ['dosen', 'kaprodi'])
+            ->assertJsonPath('data.dosen_id', Dosen::where('user_id', $kaprodi->id)->value('id'));
+
+        $this->putJson($this->urlRole($sekprodi), ['roles' => ['sekprodi', 'dosen']])
+            ->assertOk()
+            ->assertJsonPath('data.roles', ['dosen', 'sekprodi']);
+
+        $this->putJson($this->urlRole($keduanya), ['roles' => ['dosen', 'sekprodi', 'kaprodi']])
+            ->assertOk()
+            ->assertJsonPath('data.roles', ['dosen', 'kaprodi', 'sekprodi']);
+
+        foreach ([$kaprodi, $sekprodi, $keduanya] as $akun) {
+            $this->assertNotNull(Dosen::where('user_id', $akun->id)->first());
+        }
+
+        // role kaprodi dilepas, profil dosen tetap
+        $this->putJson($this->urlRole($kaprodi), ['roles' => ['dosen']])
+            ->assertOk()
+            ->assertJsonPath('data.roles', ['dosen']);
+        $this->assertNotNull(Dosen::where('user_id', $kaprodi->id)->first());
     }
 
     public function test_validasi_isian_role(): void
@@ -227,6 +267,24 @@ class SuperAdminTest extends TestCase
         $admin = User::where('email', 'superadmin@admin.com')->firstOrFail();
 
         $this->assertSame(['super_admin'], $admin->roleNames());
+
+        $kaprodi = User::where('email', 'kaprodi@dosen.com')->firstOrFail();
+        $this->assertEqualsCanonicalizing(['dosen', 'kaprodi'], $kaprodi->roleNames());
+        $this->assertNotNull($kaprodi->dosen);
+    }
+
+    public function test_seeder_tidak_gagal_jika_nomor_induk_contoh_sudah_dipakai_dan_aman_diulang(): void
+    {
+        $lama = $this->makeUser('dosen');
+        $lama->update(['nomor_induk' => 'KD0001']);
+
+        $this->seed(DatabaseSeeder::class);
+        $jumlah = User::count();
+        $this->seed(DatabaseSeeder::class);
+
+        $this->assertSame($jumlah, User::count());
+        $this->assertSame('KD0001', $lama->fresh()->nomor_induk);
+        $this->assertSame('KD0001-2', User::where('email', 'kaprodi@dosen.com')->value('nomor_induk'));
     }
 
     public function test_perintah_membuat_super_admin_baru_dengan_password_dari_prompt(): void

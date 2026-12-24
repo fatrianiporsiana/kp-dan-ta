@@ -8,6 +8,7 @@ use App\Models\Dosen;
 use App\Models\JadwalSidangTA;
 use App\Models\PengajuanSidangTA;
 use App\Support\BentrokJadwalSidang;
+use App\Rules\DosenAktif;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -371,6 +372,11 @@ class JadwalSidangTAController extends Controller
      */
     private function validateJadwal(Request $request, PengajuanSidangTA $sidang): array
     {
+        $pengujiLama = $sidang->jadwal?->penguji
+            ->pluck('dosen_id')
+            ->map(fn ($id) => (int) $id)
+            ->all() ?? [];
+
         $validated = $request->validate([
             'tanggal' => ['required', 'date_format:Y-m-d', 'after_or_equal:today'],
             'waktu_mulai' => ['required', 'date_format:H:i'],
@@ -382,7 +388,8 @@ class JadwalSidangTAController extends Controller
                 'min:' . self::MIN_PENGUJI,
                 'max:' . self::MAKS_PENGUJI,
             ],
-            'dosen_penguji_ids.*' => ['integer', 'distinct', 'exists:dosens,id'],
+            // Penguji yang sudah ditetapkan tetap boleh dipakai saat jadwal diubah.
+            'dosen_penguji_ids.*' => ['integer', 'distinct', 'exists:dosens,id', new DosenAktif($pengujiLama)],
         ]);
 
         $idPenguji = array_map('intval', $validated['dosen_penguji_ids']);

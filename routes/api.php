@@ -55,6 +55,10 @@ Route::prefix('auth')->group(function () {
 Route::middleware(['auth:sanctum', 'role:mahasiswa,staff,sekprodi,kaprodi'])
     ->get('/dosen', [DosenController::class, 'index']);
 
+// Menandai dosen aktif/nonaktif.
+Route::middleware(['auth:sanctum', 'full-access'])
+    ->patch('/dosen/{dosen}/status', [DosenController::class, 'updateStatus']);
+
 
 Route::prefix('kp')
     ->middleware(['auth:sanctum', 'role:mahasiswa'])
