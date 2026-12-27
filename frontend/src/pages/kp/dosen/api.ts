@@ -1,9 +1,6 @@
 import { http } from '../../../lib/http';
 import { type Status } from '../../../types';
 import {
-  kpApi,
-  loadKpStudents,
-  saveKpStudents,
   type KartuBimbinganPeriod,
   type KpGradeInfo,
   type LogbookEntry,
@@ -42,8 +39,20 @@ export interface AdviseeKP {
   c1Status?: string;
   c2Status?: string;
   c1Data?: Record<string, string>;
-  c2Data?: Record<string, string>;
-  grade?: KpGradeInfo;
+  c2Data?: Record<string, string | number | null | undefined>;
+  grade?: KpGradeInfo & {
+    curriculum?: '2019' | '2024';
+    formNilaiStatus?: 'DRAFT_DOSEN' | 'MENUNGGU_TTD_KAPRODI' | 'TERKIRIM_STAF';
+    rubric?: StoredKpGradePayload['rubric'];
+    batasWaktuBimbingan?: string | null;
+    gradedAt?: string;
+    signedByKaprodi?: string;
+    kaprodiSignedAt?: string;
+    dosenSignatureDataUri?: string | null;
+    kaprodiSignatureDataUri?: string | null;
+    kaprodiSignaturePath?: string | null;
+    pdfUrl?: string | null;
+  };
   autoData: ReturnType<typeof buildAutoStudentData>;
   canGrade: boolean;
   gradeLockReason?: string;
@@ -54,6 +63,7 @@ export interface DosenLogbookItem extends LogbookEntry {
   nim: string;
   studentName: string;
   company: string;
+  parafApplied?: boolean;
   namaMahasiswa?: string;
   nimMahasiswa?: string;
   bidangKerja?: string;
@@ -73,6 +83,7 @@ export interface AnnouncementItem {
 
 export interface DosenKpSnapshot {
   advisees: AdviseeKP[];
+  nilaiAdvisees: AdviseeKP[];
   logbooks: DosenLogbookItem[];
   announcements?: AnnouncementItem[];
 }
@@ -102,13 +113,26 @@ interface BackendAdviseeItem {
   kartu_bimbingan_period?: KartuBimbinganPeriod | null;
   c1_status?: string | null;
   c2_status?: string | null;
-  c2_data?: Record<string, string> | null;
+  c1_data?: Record<string, string> | null;
+  c2_data?: Record<string, string | number | null> | null;
   grade?: {
+    curriculum?: '2019' | '2024' | null;
     score?: number | string | null;
     gradeLetter?: string | null;
     status?: string | null;
+    formNilaiStatus?: 'DRAFT_DOSEN' | 'MENUNGGU_TTD_KAPRODI' | 'TERKIRIM_STAF' | null;
+    rubric?: StoredKpGradePayload['rubric'] | null;
     note?: string | null;
+    batasWaktuBimbingan?: string | null;
     gradedBy?: string | null;
+    gradedAt?: string | null;
+    signedByKaprodi?: string | null;
+    kaprodiSignedAt?: string | null;
+    dosenSignatureDataUri?: string | null;
+    kaprodi_signature_data_url?: string | null;
+    kaprodi_signature_path?: string | null;
+    kaprodiSignatureDataUri?: string | null;
+    pdf_url?: string | null;
   } | null;
   can_grade?: boolean;
   grade_lock_reason?: string | null;
@@ -126,6 +150,7 @@ interface BackendLogbookItem {
   proses_penyelesaian?: string;
   luaran_hasil?: string;
   status?: Status;
+  paraf_applied?: boolean;
   catatan_pembimbing?: string | null;
 }
 
@@ -134,6 +159,7 @@ interface BackendSnapshotResponse {
   message?: string;
   data?: {
     advisees?: BackendAdviseeItem[];
+    nilai_advisees?: BackendAdviseeItem[];
     logbooks?: BackendLogbookItem[];
     announcements?: AnnouncementItem[];
   };
@@ -190,13 +216,25 @@ function mapAdvisee(raw: BackendAdviseeItem): AdviseeKP {
   const jalurKp =
     raw.jalur_kp || (trackType === 'REKOGNISI' ? 'Magang Rekognisi' : 'Magang (Non-Rekognisi)');
 
-  const grade: KpGradeInfo | undefined = raw.grade
+  const grade: AdviseeKP['grade'] = raw.grade
     ? {
+        curriculum: raw.grade.curriculum ?? undefined,
         score: raw.grade.score ?? undefined,
         gradeLetter: raw.grade.gradeLetter ?? undefined,
         status: raw.grade.status ?? undefined,
+        formNilaiStatus: raw.grade.formNilaiStatus ?? undefined,
+        rubric: raw.grade.rubric ?? undefined,
         note: raw.grade.note ?? undefined,
+        batasWaktuBimbingan: raw.grade.batasWaktuBimbingan ?? undefined,
         gradedBy: raw.grade.gradedBy ?? undefined,
+        gradedAt: raw.grade.gradedAt ?? undefined,
+        signedByKaprodi: raw.grade.signedByKaprodi ?? undefined,
+        kaprodiSignedAt: raw.grade.kaprodiSignedAt ?? undefined,
+        dosenSignatureDataUri: raw.grade.dosenSignatureDataUri ?? null,
+        kaprodiSignatureDataUri:
+          raw.grade.kaprodi_signature_data_url ?? raw.grade.kaprodiSignatureDataUri ?? null,
+        kaprodiSignaturePath: raw.grade.kaprodi_signature_path ?? null,
+        pdfUrl: raw.grade.pdf_url ?? null,
       }
     : undefined;
 
@@ -223,6 +261,7 @@ function mapAdvisee(raw: BackendAdviseeItem): AdviseeKP {
     kartuBimbinganPeriod: raw.kartu_bimbingan_period ?? undefined,
     c1Status: raw.c1_status ?? undefined,
     c2Status: raw.c2_status ?? undefined,
+    c1Data: raw.c1_data ?? undefined,
     c2Data: raw.c2_data ?? undefined,
     grade,
     autoData: {
@@ -254,6 +293,7 @@ function mapLogbook(raw: BackendLogbookItem): DosenLogbookItem {
     prosesPenyelesaian: raw.proses_penyelesaian ?? '',
     luaranHasil: raw.luaran_hasil ?? '',
     status: raw.status ?? 'PENDING',
+    parafApplied: Boolean(raw.paraf_applied),
     catatanPembimbing: raw.catatan_pembimbing ?? undefined,
   };
 }
@@ -262,16 +302,180 @@ const snapshotCache = new Map<string, DosenKpSnapshot>();
 const inflightSnapshot = new Map<string, Promise<DosenKpSnapshot>>();
 
 if (typeof window !== 'undefined') {
-  window.addEventListener('kp:logbook-mutated', () => {
+  const clearCache = () => {
     snapshotCache.clear();
     inflightSnapshot.clear();
-  });
+  };
+  window.addEventListener('kp:logbook-mutated', clearCache);
+  window.addEventListener('kp:grade-finalized', clearCache);
+  window.addEventListener('kp:settings-updated', clearCache);
 }
 
 export interface GetSnapshotOptions {
   force?: boolean;
   userKey?: string | number | null;
 }
+
+export interface DosenSignatureSettings {
+  has_signature: boolean;
+  signature_url: string | null;
+  signature_data_url: string | null;
+  has_paraf: boolean;
+  paraf_url: string | null;
+  paraf_data_url: string | null;
+  use_signature_form_nilai: boolean;
+  auto_paraf_logbook: boolean;
+}
+
+const settingsCache = new Map<string, DosenSignatureSettings>();
+const inflightSettings = new Map<string, Promise<DosenSignatureSettings>>();
+
+function resolveSettingsKey(userKey?: string | number | null): string {
+  return userKey != null && String(userKey).trim() !== '' ? String(userKey).trim() : 'anon';
+}
+
+function notifySettingsChanged(
+  updated?: DosenSignatureSettings,
+  userKey?: string | number | null,
+): void {
+  snapshotCache.clear();
+  inflightSnapshot.clear();
+  settingsCache.clear();
+  inflightSettings.clear();
+  if (updated) {
+    settingsCache.set(resolveSettingsKey(userKey), updated);
+  }
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('kp:settings-updated'));
+  }
+}
+
+export interface GetSettingsOptions {
+  force?: boolean;
+  userKey?: string | number | null;
+}
+
+export const dosenSettingsApi = {
+  getCachedSettings(userKey?: string | number | null): DosenSignatureSettings | null {
+    return settingsCache.get(resolveSettingsKey(userKey)) ?? null;
+  },
+
+  invalidateSettings(userKey?: string | number | null): void {
+    if (userKey !== undefined) {
+      const key = resolveSettingsKey(userKey);
+      settingsCache.delete(key);
+      inflightSettings.delete(key);
+    } else {
+      settingsCache.clear();
+      inflightSettings.clear();
+    }
+  },
+
+  async getSettings(options: GetSettingsOptions = {}): Promise<DosenSignatureSettings> {
+    const key = resolveSettingsKey(options.userKey);
+    const { force = false } = options;
+
+    if (!force) {
+      const existing = inflightSettings.get(key);
+      if (existing) return existing;
+    }
+
+    const req = (async () => {
+      const res = await http<{ success: boolean; data: DosenSignatureSettings }>(
+        '/dosen/pengaturan',
+      );
+      settingsCache.set(key, res.data);
+      return res.data;
+    })();
+
+    inflightSettings.set(key, req);
+    try {
+      return await req;
+    } finally {
+      if (inflightSettings.get(key) === req) {
+        inflightSettings.delete(key);
+      }
+    }
+  },
+
+  async updateSettings(
+    payload: {
+      use_signature_form_nilai?: boolean;
+      auto_paraf_logbook?: boolean;
+    },
+    userKey?: string | number | null,
+  ): Promise<DosenSignatureSettings> {
+    const res = await http<{ success: boolean; data: DosenSignatureSettings }>(
+      '/dosen/pengaturan',
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      },
+    );
+    notifySettingsChanged(res.data, userKey);
+    return res.data;
+  },
+
+  async uploadSignature(
+    file: File,
+    userKey?: string | number | null,
+  ): Promise<DosenSignatureSettings> {
+    const formData = new FormData();
+    formData.append('signature', file);
+    const res = await http<{ success: boolean; data: DosenSignatureSettings }>(
+      '/dosen/pengaturan/signature',
+      {
+        method: 'POST',
+        body: formData,
+      },
+    );
+    notifySettingsChanged(res.data, userKey);
+    return res.data;
+  },
+
+  async deleteSignature(
+    userKey?: string | number | null,
+  ): Promise<DosenSignatureSettings> {
+    const res = await http<{ success: boolean; data: DosenSignatureSettings }>(
+      '/dosen/pengaturan/signature',
+      {
+        method: 'DELETE',
+      },
+    );
+    notifySettingsChanged(res.data, userKey);
+    return res.data;
+  },
+
+  async uploadParaf(
+    file: File,
+    userKey?: string | number | null,
+  ): Promise<DosenSignatureSettings> {
+    const formData = new FormData();
+    formData.append('paraf', file);
+    const res = await http<{ success: boolean; data: DosenSignatureSettings }>(
+      '/dosen/pengaturan/paraf',
+      {
+        method: 'POST',
+        body: formData,
+      },
+    );
+    notifySettingsChanged(res.data, userKey);
+    return res.data;
+  },
+
+  async deleteParaf(
+    userKey?: string | number | null,
+  ): Promise<DosenSignatureSettings> {
+    const res = await http<{ success: boolean; data: DosenSignatureSettings }>(
+      '/dosen/pengaturan/paraf',
+      {
+        method: 'DELETE',
+      },
+    );
+    notifySettingsChanged(res.data, userKey);
+    return res.data;
+  },
+};
 
 export const dosenKpApi = {
   getCachedSnapshot(
@@ -310,8 +514,14 @@ export const dosenKpApi = {
         throw new Error('Format snapshot dashboard dosen KP tidak valid.');
       }
 
+      const mappedAdvisees = payload.advisees.map(mapAdvisee);
+      const mappedNilaiAdvisees = Array.isArray(payload.nilai_advisees)
+        ? payload.nilai_advisees.map(mapAdvisee)
+        : mappedAdvisees.filter((m) => m.canGrade || Boolean(m.grade?.gradeLetter));
+
       const snapshot: DosenKpSnapshot = {
-        advisees: payload.advisees.map(mapAdvisee),
+        advisees: mappedAdvisees,
+        nilaiAdvisees: mappedNilaiAdvisees,
         logbooks: payload.logbooks.map(mapLogbook),
         announcements: Array.isArray(payload.announcements) ? payload.announcements : [],
       };
@@ -359,19 +569,27 @@ export const dosenKpApi = {
     nim: string,
     payload: StoredKpGradePayload,
     _isUpdate = false,
+    useSignature?: boolean,
   ): Promise<void> {
     const previousDetail = getDetailedKpGrade(nim);
     saveDetailedKpGrade(nim, payload);
 
     try {
-      await kpApi.saveKpGrade(nim, {
-        score: payload.score,
-        gradeLetter: payload.gradeLetter,
-        curriculum: payload.curriculum,
-        trackType: payload.trackType,
-        jalurKp: payload.jalurKp,
-        note: payload.note,
-        gradedBy: payload.gradedBy,
+      await http(`/kp/dosen/nilai/${encodeURIComponent(nim)}`, {
+        method: 'PUT',
+        body: JSON.stringify({
+          curriculum: payload.curriculum,
+          track_type: payload.trackType,
+          jalur_kp: payload.jalurKp,
+          score: payload.score,
+          grade_letter: payload.gradeLetter,
+          rubric: payload.rubric,
+          catatan: payload.note ?? '',
+          batas_waktu_bimbingan: payload.batasWaktuBimbingan || undefined,
+          use_signature: useSignature,
+          graded_by: payload.gradedBy,
+          graded_at: payload.gradedAt,
+        }),
       });
       this.invalidateSnapshot();
     } catch (err) {
@@ -388,18 +606,29 @@ export const dosenKpApi = {
     }
   },
 
+  async kirimKaprodi(nim: string, useSignature: boolean): Promise<void> {
+    await http(`/kp/dosen/nilai/${encodeURIComponent(nim)}/kirim-kaprodi`, {
+      method: 'POST',
+      body: JSON.stringify({ use_signature: useSignature }),
+    });
+    const current = getDetailedKpGrade(nim);
+    if (current) {
+      saveDetailedKpGrade(nim, {
+        ...current,
+        formNilaiStatus: 'MENUNGGU_TTD_KAPRODI',
+      });
+    }
+    this.invalidateSnapshot();
+  },
+
   async deleteGrade(nim: string): Promise<void> {
     const previousDetail = getDetailedKpGrade(nim);
     deleteDetailedKpGrade(nim);
 
     try {
-      const students = loadKpStudents();
-      const idx = students.findIndex((s) => s.nim === nim);
-      if (idx === -1) throw new Error('Mahasiswa tidak ditemukan.');
-
-      const { grade: _removed, ...rest } = students[idx];
-      students[idx] = rest;
-      saveKpStudents(students);
+      await http(`/kp/dosen/nilai/${encodeURIComponent(nim)}`, {
+        method: 'DELETE',
+      });
       this.invalidateSnapshot();
     } catch (err) {
       if (previousDetail) {

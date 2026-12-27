@@ -50,26 +50,58 @@ export const fmtDate = (iso?: string) =>
 
 export function useSnapshot() {
   const { role, user } = useAuth();
-  const [data, setData] = useState<Snapshot | null>(null);
-  const [loading, setLoading] = useState(true);
+  const initialCached = prodiApi.getCachedSnapshot(role, user);
+  const [data, setData] = useState<Snapshot | null>(initialCached);
+  const [loading, setLoading] = useState(!initialCached);
   const [error, setError] = useState<string | null>(null);
+  const inFlightReloadRef = useRef(false);
 
-  const reload = useCallback(async () => {
-    try {
-      setError(null);
-      setData(await prodiApi.getSnapshot(role, user));
-    } catch {
-      setError('Data tidak dapat dimuat. Coba lagi.');
-    } finally {
-      setLoading(false);
-    }
-  }, [role, user]);
+  const reload = useCallback(
+    async (force = false) => {
+      if (force && inFlightReloadRef.current) {
+        return;
+      }
+      if (force) {
+        inFlightReloadRef.current = true;
+      }
+      try {
+        setError(null);
+        setData(await prodiApi.getSnapshot(role, user, { force }));
+      } catch {
+        setError('Data tidak dapat dimuat. Coba lagi.');
+      } finally {
+        if (force) {
+          inFlightReloadRef.current = false;
+        }
+        setLoading(false);
+      }
+    },
+    [role, user],
+  );
 
   useEffect(() => {
-    void reload();
+    void reload(false);
+
+    let scheduled = false;
+    const onInvalidate = () => {
+      if (scheduled) return;
+      scheduled = true;
+      queueMicrotask(() => {
+        scheduled = false;
+        void reload(false);
+      });
+    };
+    window.addEventListener('kp:grade-finalized', onInvalidate);
+    window.addEventListener('kp:prodi-mutated', onInvalidate);
+    window.addEventListener('kp:settings-updated', onInvalidate);
+    return () => {
+      window.removeEventListener('kp:grade-finalized', onInvalidate);
+      window.removeEventListener('kp:prodi-mutated', onInvalidate);
+      window.removeEventListener('kp:settings-updated', onInvalidate);
+    };
   }, [reload]);
 
-  return { data, loading, error, reload };
+  return { data, loading, error, reload: () => reload(true) };
 }
 
 /** Debounce untuk search */

@@ -398,7 +398,7 @@ interface BackendStaffDokumen {
   mime_type?: string;
 }
 
-interface BackendStaffPendaftaran {
+export interface BackendStaffPendaftaran {
   id: number;
   status: string;
   catatan?: string | null;
@@ -460,7 +460,7 @@ interface BackendStaffPendaftaran {
   } | null;
 }
 
-function mapStaffPendaftaranToStudent(item: BackendStaffPendaftaran): StudentKP {
+export function mapStaffPendaftaranToStudent(item: BackendStaffPendaftaran): StudentKP {
   const nim = item.mahasiswa?.nomor_induk || '';
   const name = item.mahasiswa?.name || '';
   const email = item.data_pribadi?.email_widyatama || item.mahasiswa?.email || '';
@@ -671,6 +671,12 @@ function invalidateStaffSnapshotCache(nim?: string): void {
   }
 }
 
+if (typeof window !== 'undefined') {
+  window.addEventListener('kp:grade-finalized', () => {
+    invalidateStaffSnapshotCache();
+  });
+}
+
 export const kpStaffApi = {
   getCachedSnapshot(): StaffSnapshot | null {
     return staffSnapshotCache?.data ?? null;
@@ -690,6 +696,26 @@ export const kpStaffApi = {
     });
     if (!res.ok) {
       await throwBlobResponseError(res, 'Gagal mengunduh dokumen');
+    }
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
+  },
+
+  async fetchFormNilaiPdfUrl(
+    pendaftaranId: string | number,
+    cacheBust?: string | number,
+  ): Promise<string> {
+    const token = getAuthToken();
+    const v = encodeURIComponent(String(cacheBust ?? Date.now()));
+    const res = await fetch(`${API}/kp/staff/penilaian/${pendaftaranId}/pdf?v=${v}`, {
+      cache: 'no-store',
+      headers: {
+        Accept: 'application/pdf,*/*',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    });
+    if (!res.ok) {
+      await throwBlobResponseError(res, 'Gagal mengunduh Form Nilai KP PDF');
     }
     const blob = await res.blob();
     return URL.createObjectURL(blob);
@@ -909,13 +935,25 @@ export const kpStaffApi = {
             skema?: { kode?: string | null } | null;
             status?: string;
             penilaian?: {
+              nilai_komponen?: Array<{
+                kode: string;
+                nama: string;
+                bobot: number;
+                nilai: number | null;
+              }>;
               nilai_akhir?: number | string | null;
               huruf?: string | null;
               status_khusus?: string | null;
               catatan?: string | null;
+              form_nilai_status?: string | null;
+              signed_by_kaprodi?: string | null;
+              kaprodi_signed_at?: string | null;
             } | null;
           }>;
-        }>('/kp/staff/penilaian?status=FINAL').catch(() => ({ success: false, data: [] })),
+        }>(`/kp/staff/penilaian?status=FINAL&_=${Date.now()}`).catch(() => ({
+          success: false,
+          data: [],
+        })),
       ]);
 
       const gradeByNim = new Map<string, StudentKP['grade']>();
@@ -923,9 +961,14 @@ export const kpStaffApi = {
         const nim = item.mahasiswa?.nomor_induk || '';
         if (!nim || item.status !== 'FINAL' || !item.penilaian) continue;
         gradeByNim.set(nim, {
+          pendaftaranKpId: item.pendaftaran_kp_id,
           score: item.penilaian.nilai_akhir ?? item.penilaian.status_khusus ?? '',
           gradeLetter: item.penilaian.huruf ?? undefined,
           status: item.status,
+          formNilaiStatus: item.penilaian.form_nilai_status ?? undefined,
+          signedByKaprodi: item.penilaian.signed_by_kaprodi ?? undefined,
+          kaprodiSignedAt: item.penilaian.kaprodi_signed_at ?? undefined,
+          komponen: item.penilaian.nilai_komponen ?? undefined,
           curriculum: item.skema?.kode?.includes('2019') ? '2019' : '2024',
           trackType: item.jenis_kp === 'rekognisi' ? 'REKOGNISI' : 'NON_REKOGNISI',
           note: item.penilaian.catatan ?? undefined,

@@ -20,7 +20,7 @@ import { Alert, Badge } from '../../../components/ui';
 import { DsSectionCard } from '../../../components/DesignSystem';
 import { type Status } from '../../../types';
 import { kpApi } from '../mahasiswa/api';
-import { dosenKpApi } from './api';
+import { dosenKpApi, dosenSettingsApi, type DosenSignatureSettings } from './api';
 import {
   DosenLoadError,
   DosenLoadingCard,
@@ -145,7 +145,7 @@ export function DosenBimbinganListPage() {
                 className={fieldCls}
               >
                 <option value="ALL">Semua Status</option>
-                <option value="PENDING">Menunggu ACC</option>
+                <option value="PENDING">Menunggu</option>
                 <option value="APPROVED">Disetujui</option>
                 <option value="REJECTED">Revisi</option>
               </select>
@@ -492,6 +492,7 @@ export function DosenLogbookDetailPage() {
   const [note, setNote] = useState('');
   const [busy, setBusy] = useState(false);
   const [photoUrl, setPhotoUrl] = useState<string | null>(null);
+  const [dosenSettings, setDosenSettings] = useState<DosenSignatureSettings | null>(null);
 
   const item =
     data?.logbooks.find((l) => l.nim === decodedNim && l.id === decodedLogId) || null;
@@ -499,6 +500,26 @@ export function DosenLogbookDetailPage() {
   useEffect(() => {
     setNote(item?.catatanPembimbing || '');
   }, [item?.id, item?.catatanPembimbing]);
+
+  useEffect(() => {
+    let active = true;
+    const fetchSettings = () => {
+      dosenSettingsApi
+        .getSettings()
+        .then((s) => {
+          if (active) setDosenSettings(s);
+        })
+        .catch(() => {
+          // Abaikan jika pengaturan belum tersedia
+        });
+    };
+    fetchSettings();
+    window.addEventListener('kp:settings-updated', fetchSettings);
+    return () => {
+      active = false;
+      window.removeEventListener('kp:settings-updated', fetchSettings);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;
@@ -633,6 +654,21 @@ export function DosenLogbookDetailPage() {
             <Alert t={item.status === 'REJECTED' ? 'error' : 'info'}>
               <b>Catatan:</b> {item.catatanPembimbing}
             </Alert>
+          )}
+
+          {item.parafApplied && (
+            <div className="rounded-xl border border-emerald-200 bg-emerald-50/60 p-3 flex items-center justify-between gap-3 text-xs">
+              <span className="font-semibold text-emerald-700">
+                Paraf digital pembimbing terpasang pada logbook ini.
+              </span>
+              {(dosenSettings?.paraf_data_url || dosenSettings?.signature_data_url) && (
+                <img
+                  src={dosenSettings.paraf_data_url || dosenSettings.signature_data_url || ''}
+                  alt="Paraf Pembimbing"
+                  className="max-h-10 max-w-28 object-contain bg-white rounded border border-emerald-200 px-1.5 py-0.5"
+                />
+              )}
+            </div>
           )}
         </div>
 

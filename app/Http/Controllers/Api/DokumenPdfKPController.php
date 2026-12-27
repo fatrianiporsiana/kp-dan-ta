@@ -11,6 +11,7 @@ use App\Support\PdfRenderer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -93,21 +94,39 @@ class DokumenPdfKPController extends Controller
         $skema = $penilaian->skema;
         $nilaiPerKode = collect($penilaian->nilai_komponen ?? [])->pluck('nilai', 'kode');
         $mahasiswa = $pendaftaran->mahasiswa?->user;
+        $dosenUser = $pendaftaran->pembimbing?->dosen?->user;
+
+        $dosenSignatureDataUri = ($dosenUser && $dosenUser->use_signature_form_nilai)
+            ? $this->signatureDataUri($dosenUser->signature_path)
+            : null;
+
+        $kaprodiSignatureDataUri = null;
+        if ($penilaian->kaprodi_signed_at) {
+            $kaprodiUser = User::query()
+                ->where('is_active', true)
+                ->whereHas('roles', fn ($q) => $q->where('name', 'kaprodi'))
+                ->when($penilaian->signed_by_kaprodi, fn ($q) => $q->where('name', $penilaian->signed_by_kaprodi))
+                ->orderBy('id')
+                ->first();
+            $kaprodiSignatureDataUri = $this->signatureDataUri($kaprodiUser?->signature_path);
+        }
 
         $data = [
             'prodi' => config('prodi.nama'),
             'kota' => config('prodi.kota'),
-            'namaKaprodi' => $this->namaKaprodi(),
+            'namaKaprodi' => $penilaian->signed_by_kaprodi ?: $this->namaKaprodi(),
             'mahasiswa' => $mahasiswa,
             'pendaftaran' => $pendaftaran,
-            'pembimbingKampus' => $pendaftaran->pembimbing?->dosen?->user?->name,
+            'pembimbingKampus' => $dosenUser?->name,
+            'dosenSignatureDataUri' => $dosenSignatureDataUri,
+            'kaprodiSignatureDataUri' => $kaprodiSignatureDataUri,
             'skema' => $skema,
-            'komponen' => $skema->komponen->map(fn ($k) => [
+            'komponen' => $skema ? $skema->komponen->map(fn ($k) => [
                 'nama' => $k->nama,
                 'bobot' => $k->bobot,
                 'nilai' => $nilaiPerKode[$k->kode] ?? null,
-            ])->all(),
-            'formatKurikulum2019' => $skema->kode === 'kp-2019',
+            ])->all() : [],
+            'formatKurikulum2019' => $skema?->kode === 'kp-2019',
             'penilaian' => $penilaian,
             'skala' => KonversiNilai::SKALA,
             'draft' => $penilaian->status !== 'FINAL',
@@ -168,6 +187,8 @@ class DokumenPdfKPController extends Controller
         }
 
         $mahasiswa = $pendaftaran->mahasiswa?->user;
+        $dosenUser = $pendaftaran->pembimbing?->dosen?->user;
+        $parafDataUri = $this->signatureDataUri($dosenUser?->paraf_path ?: $dosenUser?->signature_path);
 
         return PdfRenderer::unduh(
             'pdf.logbook-kp',
@@ -176,7 +197,8 @@ class DokumenPdfKPController extends Controller
                 'kota' => config('prodi.kota'),
                 'mahasiswa' => $mahasiswa,
                 'pendaftaran' => $pendaftaran,
-                'pembimbingKampus' => $pendaftaran->pembimbing?->dosen?->user?->name,
+                'pembimbingKampus' => $dosenUser?->name,
+                'parafDataUri' => $parafDataUri,
                 'entri' => $entri,
                 'bidangKerja' => $entri->pluck('bidang_kerja')->filter()->unique()->implode(', '),
                 'tanggalCetak' => $this->tanggalIndonesia(now()),
@@ -287,6 +309,43 @@ class DokumenPdfKPController extends Controller
     private function tanggalIndonesia(mixed $tanggal): string
     {
         return Carbon::parse($tanggal)->locale('id')->translatedFormat('j F Y');
+    }
+
+    private function signatureDataUri(?string $path): ?string
+    {
+        if (!$path) {
+            return null;
+        }
+
+        $disk = null;
+        if (Storage::disk('local')->exists($path)) {
+            $disk = 'local';
+        } elseif (Storage::disk('public')->exists($path)) {
+            $disk = 'public';
+        }
+
+        if ($disk === null) {
+            return null;
+        }
+
+        $bytes = (string) Storage::disk($disk)->get($path);
+        if ($bytes === '') {
+            return null;
+        }
+
+        $ext = strtolower(pathinfo($path, PATHINFO_EXTENSION));
+        $mime = match ($ext) {
+            'jpg', 'jpeg' => 'image/jpeg',
+            'webp' => 'image/webp',
+            default => 'image/png',
+        };
+
+        // Dompdf requires PHP GD for PNG images; skip PNG embedding if GD is unavailable to prevent 500 errors.
+        if ($mime === 'image/png' && !extension_loaded('gd')) {
+            return null;
+        }
+
+        return 'data:' . $mime . ';base64,' . base64_encode($bytes);
     }
 
     private function gagal(string $pesan, int $status): JsonResponse

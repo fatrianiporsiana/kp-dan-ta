@@ -1,10 +1,12 @@
+import { useEffect, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import { Alert } from '../../../components/ui';
 import { DsSectionCard } from '../../../components/DesignSystem';
+import { kpStaffApi } from './api';
 import { RegistrationDetail } from './RegistrationDetail';
 import ExtensionDetail from './ExtensionDetail';
 import { CompletionDetailPage } from './Completion';
-import { LoadError, StaffLoadingCard, useSnapshot } from './shared';
+import { LoadError, StaffFileReaderModal, StaffLoadingCard, useSnapshot } from './shared';
 
 function RekapStageNav({
   nim,
@@ -148,5 +150,106 @@ export function RekapCompletionDetailPage() {
       )}
       <CompletionDetailPage />
     </div>
+  );
+}
+
+export function RekapNilaiDetailPage() {
+  const nav = useNavigate();
+  const { nim = '' } = useParams<{ nim: string }>();
+  const decodedNim = decodeURIComponent(nim);
+  const { data, loading, error, reload } = useSnapshot();
+  const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  const [pdfLoading, setPdfLoading] = useState(false);
+  const [pdfError, setPdfError] = useState('');
+  const [retryTick, setRetryTick] = useState(0);
+
+  const student = data?.students.find((s) => s.nim === decodedNim) ?? null;
+  const grade = student?.grade;
+  const pendaftaranKpId = grade?.pendaftaranKpId;
+  const cacheBust = grade?.kaprodiSignedAt || grade?.formNilaiStatus || '';
+
+  useEffect(() => {
+    if (!pendaftaranKpId) {
+      setPdfUrl(null);
+      setPdfError('');
+      setPdfLoading(false);
+      return;
+    }
+    let active = true;
+    let createdUrl: string | null = null;
+    setPdfUrl(null);
+    setPdfError('');
+    setPdfLoading(true);
+    kpStaffApi
+      .fetchFormNilaiPdfUrl(pendaftaranKpId, cacheBust || Date.now())
+      .then((url) => {
+        if (!active) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+        createdUrl = url;
+        setPdfUrl(url);
+        setPdfError('');
+      })
+      .catch((err) => {
+        if (active) {
+          setPdfUrl(null);
+          setPdfError(err instanceof Error ? err.message : 'Gagal memuat PDF Form Nilai KP.');
+        }
+      })
+      .finally(() => {
+        if (active) {
+          setPdfLoading(false);
+        }
+      });
+
+    return () => {
+      active = false;
+      if (createdUrl) URL.revokeObjectURL(createdUrl);
+    };
+  }, [pendaftaranKpId, cacheBust, retryTick]);
+
+  if (loading) {
+    return <StaffLoadingCard text="Memuat detail nilai KP…" />;
+  }
+
+  if (error || !data) {
+    return <LoadError message={error || 'Data tidak tersedia.'} onRetry={() => void reload()} />;
+  }
+
+  if (!student || !grade) {
+    return (
+      <DsSectionCard className="p-5 sm:p-6 border border-slate-200 bg-white">
+        <Alert t="info">Nilai KP untuk NIM {decodedNim || '-'} belum tersedia.</Alert>
+      </DsSectionCard>
+    );
+  }
+
+  if (pdfLoading) {
+    return <StaffLoadingCard text="Memuat Form Nilai KP Final…" />;
+  }
+
+  if (pdfError) {
+    return <LoadError message={pdfError} onRetry={() => setRetryTick((t) => t + 1)} />;
+  }
+
+  if (!pdfUrl) {
+    return (
+      <DsSectionCard className="p-5 sm:p-6 border border-slate-200 bg-white">
+        <Alert t="info">Pratinjau PDF Form Nilai KP belum tersedia.</Alert>
+      </DsSectionCard>
+    );
+  }
+
+  return (
+    <StaffFileReaderModal
+      preview={{
+        label: `Form Nilai KP — ${student.name}`,
+        fileName: `Form_Nilai_KP_${student.nim}.pdf`,
+        url: pdfUrl,
+        kind: 'pdf',
+      }}
+      onClose={() => nav('/app/rekap-kp')}
+    />
   );
 }

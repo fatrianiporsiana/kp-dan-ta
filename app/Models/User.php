@@ -22,6 +22,10 @@ class User extends Authenticatable
         'email',
         'password',
         'is_active',
+        'signature_path',
+        'paraf_path',
+        'use_signature_form_nilai',
+        'auto_paraf_logbook',
     ];
 
     protected $hidden = [
@@ -36,6 +40,8 @@ class User extends Authenticatable
             'email_verified_at' => 'datetime',
             'password' => 'hashed',
             'is_active' => 'boolean',
+            'use_signature_form_nilai' => 'boolean',
+            'auto_paraf_logbook' => 'boolean',
         ];
     }
 

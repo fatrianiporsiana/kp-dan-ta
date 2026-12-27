@@ -7,6 +7,10 @@ use App\Http\Controllers\Api\GoogleAuthController;
 use App\Http\Controllers\Api\PasswordResetController;
 use App\Http\Controllers\Api\ProfileController;
 use App\Http\Controllers\Api\DosenController;
+use App\Http\Controllers\Api\DosenKpController;
+use App\Http\Controllers\Api\DosenSettingsController;
+use App\Http\Controllers\Api\KaprodiNilaiController;
+use App\Http\Controllers\Api\KaprodiPlottingController;
 use App\Http\Controllers\Api\DokumenPdfKPController;
 use App\Http\Controllers\Api\FormulirPermohonanController;
 use App\Http\Controllers\Api\LogbookKPController;
@@ -103,6 +107,32 @@ Route::prefix('kp')
         );
     });
 
+Route::prefix('dosen')
+    ->middleware(['auth:sanctum', 'role:dosen,kaprodi,sekprodi'])
+    ->group(function () {
+        Route::get('/pengaturan', [DosenSettingsController::class, 'show']);
+        Route::put('/pengaturan', [DosenSettingsController::class, 'update']);
+        Route::get('/pengaturan/signature', [DosenSettingsController::class, 'showSignature']);
+        Route::post('/pengaturan/signature', [DosenSettingsController::class, 'uploadSignature']);
+        Route::delete('/pengaturan/signature', [DosenSettingsController::class, 'deleteSignature']);
+        Route::get('/pengaturan/paraf', [DosenSettingsController::class, 'showParaf']);
+        Route::post('/pengaturan/paraf', [DosenSettingsController::class, 'uploadParaf']);
+        Route::delete('/pengaturan/paraf', [DosenSettingsController::class, 'deleteParaf']);
+    });
+
+Route::prefix('kp/prodi')
+    ->middleware(['auth:sanctum', 'role:kaprodi,sekprodi'])
+    ->group(function () {
+        Route::get('/plotting', [KaprodiPlottingController::class, 'index']);
+        Route::get('/plotting/{nim}', [KaprodiPlottingController::class, 'show']);
+        Route::put('/plotting/{nim}', [KaprodiPlottingController::class, 'assign']);
+        Route::patch('/plotting/{nim}/reject', [KaprodiPlottingController::class, 'reject']);
+
+        Route::get('/nilai', [KaprodiNilaiController::class, 'index']);
+        Route::get('/nilai/{nim}', [KaprodiNilaiController::class, 'show']);
+        Route::post('/nilai/{nim}/sahkan', [KaprodiNilaiController::class, 'sahkan']);
+    });
+
 
 Route::prefix('kp')
     ->middleware(['auth:sanctum', 'role:dosen'])
@@ -157,6 +187,9 @@ Route::prefix('kp')
         Route::get('/dosen/penilaian/{pendaftaran}', [PenilaianKPController::class, 'showForDosen']);
         Route::put('/dosen/penilaian/{pendaftaran}', [PenilaianKPController::class, 'simpan']);
         Route::post('/dosen/penilaian/{pendaftaran}/final', [PenilaianKPController::class, 'finalkan']);
+        Route::put('/dosen/nilai/{nim}', [DosenKpController::class, 'saveNilai']);
+        Route::post('/dosen/nilai/{nim}/kirim-kaprodi', [DosenKpController::class, 'kirimKaprodi']);
+        Route::delete('/dosen/nilai/{nim}', [DosenKpController::class, 'deleteNilai']);
 
         // Dokumen PDF
         Route::get('/dosen/penilaian/{pendaftaran}/pdf', [DokumenPdfKPController::class, 'formulirNilaiDosen']);

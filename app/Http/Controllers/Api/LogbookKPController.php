@@ -206,8 +206,12 @@ class LogbookKPController extends Controller
             return $this->notPending();
         }
 
+        $user = $request->user();
+        $applyParaf = (bool) $user->auto_paraf_logbook && (bool) ($user->paraf_path ?: $user->signature_path);
+
         $logbook->update([
             'status' => 'APPROVED',
+            'paraf_applied' => $applyParaf,
             'catatan' => null,
             'verified_at' => now(),
         ]);

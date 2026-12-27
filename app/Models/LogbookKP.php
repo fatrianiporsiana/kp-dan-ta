@@ -18,6 +18,7 @@ class LogbookKP extends Model
         'luaran_hasil',
         'nama_pic',
         'status',
+        'paraf_applied',
         'catatan',
         'verified_at',
     ];
@@ -26,6 +27,7 @@ class LogbookKP extends Model
     {
         return [
             'tanggal' => 'date',
+            'paraf_applied' => 'boolean',
             'verified_at' => 'datetime',
         ];
     }

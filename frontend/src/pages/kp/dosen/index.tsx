@@ -5,4 +5,7 @@ export {
   DosenAdviseeDetailPage,
   DosenLogbookDetailPage,
 } from './Logbook';
-export { DosenNilaiListPage, DosenNilaiDetailPage } from './Nilai';
+export { DosenNilaiListPage } from './Nilai';
+export { DosenNilaiDetailPage } from './NilaiDetail';
+export { DosenSettingsPage } from './Settings';
+

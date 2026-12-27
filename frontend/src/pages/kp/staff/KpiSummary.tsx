@@ -201,11 +201,7 @@ export default function KpiSummary() {
                 {filtered.map((s, idx) => {
                   const encodedNim = encodeURIComponent(s.nim);
                   const dosen = s.assignedDosen || s.regData?.dosen || '-';
-                  const gradeLabel = s.grade?.gradeLetter
-                    ? `${s.grade.gradeLetter}${s.grade.score !== undefined ? ` (${s.grade.score})` : ''}${
-                        s.grade.curriculum ? ` · K${s.grade.curriculum}` : ''
-                      }`
-                    : '-';
+                  const letterGrade = s.grade?.gradeLetter?.trim() || '';
                   const hasExt = Boolean(s.extStatus && s.extStatus !== 'NONE');
                   const compStatus =
                     s.c2Status && s.c2Status !== 'NONE'
@@ -280,7 +276,18 @@ export default function KpiSummary() {
                         )}
                       </td>
                       <td className="py-3.5 px-3 font-bold text-[#0038BC] whitespace-nowrap">
-                        {gradeLabel}
+                        {letterGrade ? (
+                          <button
+                            type="button"
+                            onClick={() => nav(`/app/rekap-kp/${encodedNim}/nilai`)}
+                            title="Lihat Form Nilai KP & Rincian Penilaian"
+                            className="inline-flex items-center justify-center rounded-lg border border-[#0038BC]/25 bg-[#eef2fa] hover:bg-[#0038BC] hover:text-white px-2.5 py-0.5 text-xs font-extrabold text-[#0038BC] cursor-pointer transition"
+                          >
+                            {letterGrade}
+                          </button>
+                        ) : (
+                          '-'
+                        )}
                       </td>
                       <td className="py-3.5 px-3 text-right whitespace-nowrap">
                         <div className="inline-flex items-center justify-end gap-1.5">

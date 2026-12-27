@@ -21,6 +21,9 @@ class PenilaianKP extends Model
         'tanggal_penyerahan_laporan',
         'batas_waktu_bimbingan',
         'status',
+        'form_nilai_status',
+        'signed_by_kaprodi',
+        'kaprodi_signed_at',
         'finalized_at',
     ];
 
@@ -31,6 +34,7 @@ class PenilaianKP extends Model
             'nilai_akhir' => 'float',
             'tanggal_penyerahan_laporan' => 'date',
             'batas_waktu_bimbingan' => 'date',
+            'kaprodi_signed_at' => 'datetime',
             'finalized_at' => 'datetime',
         ];
     }

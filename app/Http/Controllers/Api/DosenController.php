@@ -38,6 +38,13 @@ class DosenController extends Controller
         }
 
         $dosens = Dosen::query()
+            ->with('user:id,name,nomor_induk,email,is_active')
+            ->withCount([
+                'pembimbingKps' => fn ($q) => $q->whereHas(
+                    'pendaftaranKP',
+                    fn ($p) => $p->where('status', 'APPROVED')
+                ),
+            ])
             ->whereHas('user', function ($user) use ($term) {
                 if ($term !== null && $term !== '') {
                     $like = '%' . addcslashes($term, '%_\\') . '%';
@@ -55,7 +62,7 @@ class DosenController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Data dosen berhasil diambil.',
-            'data' => $this->bentuk($dosens),
+            'data' => $this->formatDosens($dosens),
         ]);
     }
 
@@ -72,10 +79,20 @@ class DosenController extends Controller
 
         $dosen->update(['is_active' => (bool) $validated['is_active']]);
 
+        $fresh = Dosen::query()
+            ->with('user:id,name,nomor_induk,email,is_active')
+            ->withCount([
+                'pembimbingKps' => fn ($q) => $q->whereHas(
+                    'pendaftaranKP',
+                    fn ($p) => $p->where('status', 'APPROVED')
+                ),
+            ])
+            ->findOrFail($dosen->id);
+
         return response()->json([
             'success' => true,
-            'message' => $dosen->is_active ? 'Dosen diaktifkan.' : 'Dosen dinonaktifkan.',
-            'data' => $this->bentuk(collect([$dosen]))->first(),
+            'message' => $fresh->is_active ? 'Dosen diaktifkan.' : 'Dosen dinonaktifkan.',
+            'data' => $this->formatDosens(collect([$fresh]))->first(),
         ]);
     }
 
@@ -83,13 +100,8 @@ class DosenController extends Controller
      * @param Collection<int, Dosen> $dosens
      * @return Collection<int, array<string, mixed>>
      */
-    private function bentuk(Collection $dosens): Collection
+    private function formatDosens(Collection $dosens): Collection
     {
-        $dosens = Dosen::query()
-            ->with('user:id,name,nomor_induk,email,is_active')
-            ->withCount('pembimbingKps')
-            ->findMany($dosens->pluck('id'));
-
         $jumlahTa = PembimbingTA::query()
             ->whereIn('dosen_id', $dosens->pluck('id'))
             ->selectRaw('dosen_id, COUNT(*) as total')
@@ -108,7 +120,7 @@ class DosenController extends Controller
                 // Aktif jika status dosen dan akunnya sama-sama aktif.
                 'is_active' => $dosen->is_active && (bool) $dosen->user?->is_active,
                 'akun_aktif' => (bool) $dosen->user?->is_active,
-                'jumlah_bimbingan_kp' => $dosen->pembimbing_kps_count,
+                'jumlah_bimbingan_kp' => (int) ($dosen->pembimbing_kps_count ?? 0),
                 'jumlah_bimbingan_ta' => (int) ($jumlahTa[$dosen->id] ?? 0),
             ]);
     }

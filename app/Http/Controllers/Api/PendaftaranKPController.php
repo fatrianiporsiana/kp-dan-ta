@@ -1299,8 +1299,9 @@ class PendaftaranKPController extends Controller
                 'mahasiswa.user:id,name,nomor_induk,email',
                 'pembimbing:id,pendaftaran_kp_id,dosen_id,created_at',
                 'pembimbing.dosen:id,user_id,is_active',
-                'pembimbing.dosen.user:id,name',
-                'penilaian:id,pendaftaran_kp_id,nilai_akhir,huruf,status,catatan',
+                'pembimbing.dosen.user:id,name,signature_path,use_signature_form_nilai',
+                'penilaian:id,pendaftaran_kp_id,skema_penilaian_id,nilai_komponen,nilai_akhir,huruf,status,form_nilai_status,catatan,batas_waktu_bimbingan,signed_by_kaprodi,kaprodi_signed_at,finalized_at,updated_at',
+                'penilaian.skema:id,kode',
                 'penyelesaian:id,pendaftaran_kp_id,tahap,status,catatan,dosen_confirmed_at,submitted_at',
                 'penyelesaian.dokumen:id,documentable_type,documentable_id,jenis,nama_file',
                 'perpanjangan' => fn ($q) => $q
@@ -1317,6 +1318,7 @@ class PendaftaranKPController extends Controller
                         'luaran_hasil',
                         'nama_pic',
                         'status',
+                        'paraf_applied',
                         'catatan',
                         'verified_at',
                         'created_at',
@@ -1337,6 +1339,17 @@ class PendaftaranKPController extends Controller
 
         $advisees = [];
         $logbooks = [];
+        $dosenSigCache = [];
+        $kaprodiSigCache = [];
+
+        $resolveSignatureDataUrl = static function (?string $path): ?string {
+            if (!$path || !\Illuminate\Support\Facades\Storage::disk('local')->exists($path)) {
+                return null;
+            }
+            return 'data:image/png;base64,' . base64_encode(
+                (string) \Illuminate\Support\Facades\Storage::disk('local')->get($path)
+            );
+        };
 
         foreach ($pendaftarans as $pendaftaran) {
             $mahasiswaUser = $pendaftaran->mahasiswa?->user;
@@ -1381,6 +1394,80 @@ class PendaftaranKPController extends Controller
             $penilaian = $pendaftaran->penilaian;
             $isRekognisi = $pendaftaran->jenis_kp === 'rekognisi';
 
+            $gradePayload = null;
+            if ($penilaian) {
+                $dosenUser = $pendaftaran->pembimbing?->dosen?->user;
+                $dosenSigDataUrl = null;
+                if ($dosenUser && $dosenUser->use_signature_form_nilai && $dosenUser->signature_path) {
+                    $dosenSigCache[$dosenUser->id] ??= $resolveSignatureDataUrl($dosenUser->signature_path);
+                    $dosenSigDataUrl = $dosenSigCache[$dosenUser->id];
+                }
+
+                $kaprodiSigPath = null;
+                $kaprodiSigDataUrl = null;
+                if ($penilaian->form_nilai_status === 'TERKIRIM_STAF') {
+                    $kaprodiKey = $penilaian->signed_by_kaprodi ?: '__default__';
+                    if (!array_key_exists($kaprodiKey, $kaprodiSigCache)) {
+                        $kaprodiUser = \App\Models\User::query()
+                            ->where('is_active', true)
+                            ->whereHas('roles', fn ($q) => $q->where('name', 'kaprodi'))
+                            ->when(
+                                $penilaian->signed_by_kaprodi,
+                                fn ($q) => $q->orderByRaw('CASE WHEN name = ? THEN 0 ELSE 1 END', [$penilaian->signed_by_kaprodi])
+                            )
+                            ->orderBy('id')
+                            ->first(['id', 'name', 'signature_path']);
+                        $kaprodiSigCache[$kaprodiKey] = [
+                            'path' => $kaprodiUser?->signature_path,
+                            'data_url' => $resolveSignatureDataUrl($kaprodiUser?->signature_path),
+                        ];
+                    }
+                    $kaprodiSigPath = $kaprodiSigCache[$kaprodiKey]['path'];
+                    $kaprodiSigDataUrl = $kaprodiSigCache[$kaprodiKey]['data_url'];
+                }
+
+                $skemaKode = $penilaian->skema?->kode;
+                $nilaiPerKode = collect($penilaian->nilai_komponen ?? [])->pluck('nilai', 'kode');
+                $rubric = $skemaKode === 'kp-2019'
+                    ? [
+                        'bimbinganTataTulis' => $nilaiPerKode['bimbingan_tata_tulis'] ?? null,
+                        'presentasiHasil' => $nilaiPerKode['presentasi'] ?? null,
+                    ]
+                    : [
+                        'komunikasi' => $nilaiPerKode['komunikasi'] ?? null,
+                        'problemSolving' => $nilaiPerKode['problem_solving'] ?? null,
+                        'adaptasi' => $nilaiPerKode['adaptasi'] ?? null,
+                        'berfikirKritis' => $nilaiPerKode['berfikir_kritis'] ?? null,
+                        'kerjasamaTim' => $nilaiPerKode['kerjasama_tim'] ?? null,
+                        'kreativitas' => $nilaiPerKode['kreativitas'] ?? null,
+                    ];
+
+                $pdfVersion = $penilaian->kaprodi_signed_at?->timestamp
+                    ?? $penilaian->updated_at?->timestamp
+                    ?? time();
+
+                $gradePayload = [
+                    'curriculum' => $skemaKode === 'kp-2019' ? '2019' : '2024',
+                    'score' => $penilaian->nilai_akhir,
+                    'gradeLetter' => $penilaian->huruf,
+                    'status' => $penilaian->status,
+                    'formNilaiStatus' => $penilaian->form_nilai_status,
+                    'rubric' => $rubric,
+                    'note' => $penilaian->catatan,
+                    'batasWaktuBimbingan' => $penilaian->batas_waktu_bimbingan?->format('Y-m-d')
+                        ?? $pendaftaran->kartu_bimbingan_selesai?->format('Y-m-d'),
+                    'gradedBy' => $assignedDosen,
+                    'gradedAt' => ($penilaian->finalized_at ?? $penilaian->updated_at)?->toIso8601String(),
+                    'signedByKaprodi' => $penilaian->signed_by_kaprodi,
+                    'kaprodiSignedAt' => $penilaian->kaprodi_signed_at?->toIso8601String(),
+                    'dosenSignatureDataUri' => $dosenSigDataUrl,
+                    'kaprodi_signature_path' => $kaprodiSigPath,
+                    'kaprodi_signature_data_url' => $kaprodiSigDataUrl,
+                    'kaprodiSignatureDataUri' => $kaprodiSigDataUrl,
+                    'pdf_url' => "/api/kp/dosen/penilaian/{$pendaftaran->id}/pdf?v={$pdfVersion}",
+                ];
+            }
+
             $advisees[] = [
                 'pendaftaran_kp_id' => $pendaftaran->id,
                 'nim' => $nim,
@@ -1417,15 +1504,11 @@ class PendaftaranKPController extends Controller
                 'c2_status' => $c2Status,
                 'c2_data' => $tahap2 ? [
                     'suratTandaTerimaPerpus' => $c2Dokumen?->get('surat_tanda_terima_perpus')?->nama_file ?? '',
+                    'suratTandaTerimaPerpusDocId' => $c2Dokumen?->get('surat_tanda_terima_perpus')?->id,
                     'fileScanPerpus' => $c2Dokumen?->get('laporan_kp_final')?->nama_file ?? '',
+                    'fileScanPerpusDocId' => $c2Dokumen?->get('laporan_kp_final')?->id,
                 ] : null,
-                'grade' => $penilaian ? [
-                    'score' => $penilaian->nilai_akhir,
-                    'gradeLetter' => $penilaian->huruf,
-                    'status' => $penilaian->status,
-                    'note' => $penilaian->catatan,
-                    'gradedBy' => $assignedDosen,
-                ] : null,
+                'grade' => $gradePayload,
                 'can_grade' => $canGrade,
                 'grade_lock_reason' => $gradeLockReason,
             ];
@@ -1443,6 +1526,7 @@ class PendaftaranKPController extends Controller
                     'proses_penyelesaian' => $entry->proses_penyelesaian ?? '',
                     'luaran_hasil' => $entry->luaran_hasil ?? '',
                     'status' => $entry->status,
+                    'paraf_applied' => (bool) $entry->paraf_applied,
                     'catatan_pembimbing' => $entry->catatan,
                     'verified_at' => $entry->verified_at?->toIso8601String(),
                     'created_at' => $entry->created_at?->toIso8601String(),
@@ -1462,11 +1546,17 @@ class PendaftaranKPController extends Controller
             return ((int) $b['id']) <=> ((int) $a['id']);
         });
 
+        $nilaiAdvisees = array_values(array_filter(
+            $advisees,
+            static fn (array $item): bool => (bool) ($item['can_grade'] ?? false) || !empty($item['grade']['gradeLetter'])
+        ));
+
         return response()->json([
             'success' => true,
             'message' => 'Snapshot dashboard dosen KP berhasil diambil.',
             'data' => [
                 'advisees' => $advisees,
+                'nilai_advisees' => $nilaiAdvisees,
                 'logbooks' => $logbooks,
                 'announcements' => [],
             ],

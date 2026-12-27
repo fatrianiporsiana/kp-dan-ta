@@ -27,6 +27,7 @@ import {
   KpStaffRekapPendaftaranDetail,
   KpStaffRekapPerpanjanganDetail,
   KpStaffRekapCompletionDetail,
+  KpStaffRekapNilaiDetail,
   KpStaffDocumentSettings,
 } from './pages/kp/staff';
 
@@ -38,6 +39,7 @@ import {
   DosenLogbookDetailPage,
   DosenNilaiListPage,
   DosenNilaiDetailPage,
+  DosenSettingsPage,
 } from './pages/kp/dosen';
 
 // ─── TA Mahasiswa ───
@@ -83,6 +85,9 @@ import {
   TaProdiPlottingPembimbing,
   TaProdiPlottingPenguji,
   TaProdiRekap,
+  KaprodiPengesahanNilaiListPage,
+  KaprodiPengesahanNilaiDetailPage,
+  KaprodiPengaturanPage,
 } from './pages/prodi';
 
 // ─── Forgot Password ───
@@ -206,6 +211,7 @@ export default function App() {
               <Route path=":nim/pendaftaran" element={<Only r="s"><KpStaffRekapPendaftaranDetail /></Only>} />
               <Route path=":nim/perpanjangan" element={<Only r="s"><KpStaffRekapPerpanjanganDetail /></Only>} />
               <Route path=":nim/penyelesaian" element={<Only r="s"><KpStaffRekapCompletionDetail /></Only>} />
+              <Route path=":nim/nilai" element={<Only r="s"><KpStaffRekapNilaiDetail /></Only>} />
             </Route>
             <Route path="verifikasi" element={<Only r="s"><KpStaffVerify /></Only>} />
             <Route path="penyelesaian-kp">
@@ -236,6 +242,7 @@ export default function App() {
               <Route index element={<Only r="d"><DosenNilaiListPage /></Only>} />
               <Route path=":nim" element={<Only r="d"><DosenNilaiDetailPage /></Only>} />
             </Route>
+            <Route path="pengaturan-dosen" element={<Only r="d"><DosenSettingsPage /></Only>} />
 
             <Route path="notifikasi" element={<Notifications />} />
             <Route path="profil" element={<Profile />} />
@@ -335,6 +342,12 @@ export default function App() {
             <Route path="penetapan-dosen" element={<ProdiPenetapanDosen />} />
             <Route path="penetapan-dosen/:nim" element={<ProdiPlottingDetail />} />
             <Route path="rekap-kp" element={<ProdiRekapKP />} />
+            <Route path="pengesahan-nilai-kp" element={<KaprodiPengesahanNilaiListPage />} />
+            <Route
+              path="pengesahan-nilai-kp/:nim"
+              element={<KaprodiPengesahanNilaiDetailPage />}
+            />
+            <Route path="pengaturan" element={<KaprodiPengaturanPage />} />
             <Route path="notifikasi" element={<Notifications />} />
             <Route path="profil" element={<Profile />} />
           </Route>

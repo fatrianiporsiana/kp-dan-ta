@@ -1,10 +1,15 @@
 import { http } from '../../lib/http';
 import {
-  DOSEN_QUOTAS,
   type DosenOption,
   type StudentKP,
 } from '../kp/mahasiswa/api';
-import { kpStaffApi } from '../kp/staff/api';
+import {
+  kpStaffApi,
+  mapStaffPendaftaranToStudent,
+  type BackendStaffPendaftaran,
+  type KpAnnouncement,
+  type KpDocumentSettings,
+} from '../kp/staff/api';
 import {
   TA_LECTURERS,
   findDefenseScheduleConflicts,
@@ -90,10 +95,28 @@ export interface TaProdiStats {
 }
 
 export interface DosenQuotaSummary {
+  id?: number;
   name: string;
+  nomorInduk?: string | null;
   used: number;
   maxQuota: number;
   isFull: boolean;
+}
+
+export interface KpPlottingListResult {
+  items: PendingKpSupervisorAcc[];
+  dosenQuotas: DosenQuotaSummary[];
+}
+
+export interface KpPlottingDetailResult {
+  item: PendingKpSupervisorAcc;
+  dosenQuotas: DosenQuotaSummary[];
+}
+
+export interface KaprodiNilaiSummary {
+  nim: string;
+  nama: string;
+  formNilaiStatus: 'MENUNGGU_TTD_KAPRODI' | 'TERKIRIM_STAF';
 }
 
 export interface Stats {
@@ -101,6 +124,8 @@ export interface Stats {
   kpSelesai: number;
   kpBerjalan: number;
   menungguAcc: number;
+  menungguPlotting: number;
+  menungguPengesahanNilai: number;
 }
 
 export interface Snapshot {
@@ -109,6 +134,9 @@ export interface Snapshot {
   taStats: TaProdiStats;
   rekapKP: RekapKP[];
   pendingKpAcc: PendingKpSupervisorAcc[];
+  kaprodiNilai: KaprodiNilaiSummary[];
+  kpAnnouncements: KpAnnouncement[];
+  kpDocumentSettings: KpDocumentSettings;
   pendingTaAcc: PendingTaSupervisorAcc[];
   taStudents: StudentTA[];
   pendingTaSidang: StudentTA[];
@@ -121,28 +149,10 @@ export interface Snapshot {
   taLecturers: TaLecturer[];
 }
 
-const LECTURERS: Lecturer[] = [
-  { id: 'd1', name: 'Dr. Ratna Wulandari, S.T., M.T.', nidn: '0411038201' },
-  { id: 'd2', name: 'Ir. Hendra Gunawan, M.Kom.', nidn: '0415067502' },
-  { id: 'd3', name: 'Dr. Agus Prasetyo, S.Kom., M.Sc.', nidn: '0421098003' },
-  { id: 'd4', name: 'Siti Nurhaliza, S.T., M.Cs.', nidn: '0403128804' },
-  { id: 'd5', name: 'Prof. Dedi Kurniawan, Ph.D.', nidn: '0409077005' },
-];
-
-const byId = (id: string) => LECTURERS.find((l) => l.id === id);
-
-const BASE_REKAP_KP: RekapKP[] = [
-  { nim: '2210001', name: 'Budi Santoso', company: 'PT Teknologi Nusantara', field: 'Pengembangan Perangkat Lunak', supervisor: byId('d1'), fieldSupervisor: 'Bapak Andi Pratama, S.T.', stage: 'SELESAI', finalScore: 87, grade: 'A', submittedAt: '2026-07-10T10:00:00.000Z' },
-  { nim: '2210002', name: 'Siti Nurhaliza', company: 'CV Digital Kreatif', field: 'Desain & Multimedia', supervisor: byId('d2'), fieldSupervisor: 'Ibu Rina Marlina', stage: 'PENYELESAIAN', submittedAt: '2026-09-15T09:00:00.000Z' },
-  { nim: '2210003', name: 'Andi Wijaya', company: 'PT Bank Mandiri', field: 'Perbankan', supervisor: byId('d3'), fieldSupervisor: 'Bapak Surya Wijaya', stage: 'SELESAI', finalScore: 90, grade: 'A', submittedAt: '2026-08-20T14:00:00.000Z' },
-  { nim: '2210004', name: 'Dewi Lestari', company: 'RSUD Kota Bandung', field: 'Kesehatan', supervisor: byId('d4'), fieldSupervisor: 'Ibu Kartika Sari, S.Kep.', stage: 'BIMBINGAN', submittedAt: '2026-09-25T11:00:00.000Z' },
-];
-
-const delay = (ms = 300) => new Promise<void>((r) => setTimeout(r, ms));
 const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
 
-function buildMergedRekapKP(students: StudentKP[]): RekapKP[] {
-  const registeredFromStorage: RekapKP[] = students
+function buildRekapKP(students: StudentKP[]): RekapKP[] {
+  return students
     .filter((s) => s.regStatus && s.regStatus !== 'NONE')
     .map((s) => {
       const dosenName = s.assignedDosen || s.regData?.dosen;
@@ -168,37 +178,178 @@ function buildMergedRekapKP(students: StudentKP[]): RekapKP[] {
         submittedAt: s.regSubmittedAt || new Date().toISOString(),
       };
     });
-
-  const byNim = new Map<string, RekapKP>();
-  for (const row of BASE_REKAP_KP) byNim.set(row.nim, row);
-  for (const row of registeredFromStorage) byNim.set(row.nim, row);
-  return Array.from(byNim.values());
 }
 
-function computeStats(rekapKP: RekapKP[], menungguAcc: number): Stats {
+function computeStats(
+  rekapKP: RekapKP[],
+  menungguPlotting: number,
+  menungguPengesahanNilai: number,
+): Stats {
   const kpSelesai = rekapKP.filter((r) => r.stage === 'SELESAI').length;
   return {
     totalKP: rekapKP.length,
     kpSelesai,
     kpBerjalan: rekapKP.length - kpSelesai,
-    menungguAcc,
+    menungguAcc: menungguPlotting,
+    menungguPlotting,
+    menungguPengesahanNilai,
   };
 }
 
+interface BackendPlottingQuota {
+  id: number;
+  name: string;
+  nomor_induk?: string | null;
+  used: number;
+  max_quota: number;
+  is_full: boolean;
+}
+
+function mapPlottingStudent(raw: BackendStaffPendaftaran): PendingKpSupervisorAcc {
+  const s = mapStaffPendaftaranToStudent(raw);
+  return {
+    nim: s.nim,
+    name: s.name,
+    jalurKp:
+      (s.regData?.jalurKp || '').toLowerCase().includes('rekognisi')
+        ? 'Rekognisi'
+        : 'Non-Rekognisi',
+    company: s.company || '-',
+    title: s.regData?.judul || '-',
+    proposedDosen: s.regData?.dosen || '',
+    proposedDosen2: s.regData?.dosen2 || '',
+    assignedDosen: s.assignedDosen,
+    prodiApprovalStatus: s.prodiApprovalStatus || 'PENDING',
+    student: s,
+  };
+}
+
+function mapPlottingQuotas(raw: BackendPlottingQuota[] | undefined): DosenQuotaSummary[] {
+  return (Array.isArray(raw) ? raw : []).map((q) => ({
+    id: q.id,
+    name: q.name,
+    nomorInduk: q.nomor_induk ?? null,
+    used: Number(q.used ?? 0),
+    maxQuota: Number(q.max_quota ?? 4),
+    isFull: Boolean(q.is_full),
+  }));
+}
+
+const PRODI_SNAPSHOT_FRESH_TTL_MS = 20_000;
+const PRODI_PLOTTING_CACHE_TTL_MS = 15_000;
+
+interface CachedProdiSnapshot {
+  key: string;
+  data: Snapshot;
+  fetchedAt: number;
+}
+
+let prodiSnapshotCache: CachedProdiSnapshot | null = null;
+const prodiSnapshotInFlight = new Map<string, Promise<Snapshot>>();
+
+const plottingListCache = new Map<string, { data: KpPlottingListResult; fetchedAt: number }>();
+const plottingListInFlight = new Map<string, Promise<KpPlottingListResult>>();
+
+const plottingDetailCache = new Map<string, { data: KpPlottingDetailResult; fetchedAt: number }>();
+const plottingDetailInFlight = new Map<string, Promise<KpPlottingDetailResult>>();
+
+function getProdiUserKey(
+  role?: string | null,
+  authUser?: { name?: string | null; email?: string | null } | null,
+): string {
+  const activeRole = role === 'sekprodi' ? 'sekprodi' : 'kaprodi';
+  const email = authUser?.email?.trim().toLowerCase() || '';
+  return `${activeRole}:${email}`;
+}
+
 export const prodiApi = {
+  getCachedSnapshot(
+    role?: string | null,
+    authUser?: { name?: string | null; email?: string | null } | null,
+  ): Snapshot | null {
+    const key = getProdiUserKey(role, authUser);
+    if (prodiSnapshotCache && prodiSnapshotCache.key === key) {
+      return clone(prodiSnapshotCache.data);
+    }
+    return null;
+  },
+
+  getCachedKpPlottingList(params?: {
+    q?: string;
+    status?: 'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED';
+    jalur?: 'ALL' | 'rekognisi' | 'non_rekognisi';
+  }): KpPlottingListResult | null {
+    const query = new URLSearchParams();
+    if (params?.q?.trim()) query.set('q', params.q.trim());
+    if (params?.status && params.status !== 'ALL') query.set('status', params.status);
+    if (params?.jalur && params.jalur !== 'ALL') query.set('jalur', params.jalur);
+    const cacheKey = query.toString() || '__ALL__';
+    const cached = plottingListCache.get(cacheKey);
+    return cached ? clone(cached.data) : null;
+  },
+
+  getCachedKpPlottingDetail(nim: string): KpPlottingDetailResult | null {
+    const cached = plottingDetailCache.get(nim.trim());
+    return cached ? clone(cached.data) : null;
+  },
+
+  invalidateSnapshot(): void {
+    prodiSnapshotCache = null;
+    prodiSnapshotInFlight.clear();
+    plottingListCache.clear();
+    plottingListInFlight.clear();
+    plottingDetailCache.clear();
+    plottingDetailInFlight.clear();
+    kpStaffApi.invalidateSnapshot();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('kp:prodi-mutated'));
+    }
+  },
+
   async getSnapshot(
     role?: string | null,
     authUser?: { name?: string | null; email?: string | null } | null,
+    opts?: { force?: boolean },
   ): Promise<Snapshot> {
-    let students: StudentKP[] = [];
-    try {
-      const kpSnap = await kpStaffApi.getSnapshot();
-      students = kpSnap.students;
-    } catch {
-      students = [];
+    const force = Boolean(opts?.force);
+    const userKey = getProdiUserKey(role, authUser);
+
+    if (
+      !force &&
+      prodiSnapshotCache &&
+      prodiSnapshotCache.key === userKey &&
+      Date.now() - prodiSnapshotCache.fetchedAt < PRODI_SNAPSHOT_FRESH_TTL_MS
+    ) {
+      return clone(prodiSnapshotCache.data);
     }
 
-    const rekapKP = buildMergedRekapKP(students);
+    if (!force) {
+      const existing = prodiSnapshotInFlight.get(userKey);
+      if (existing) {
+        return existing.then((snap) => clone(snap));
+      }
+    }
+
+    const promise = (async (): Promise<Snapshot> => {
+      const [kpSnap, dosenRes, nilaiRes, taSnapshot] = await Promise.all([
+        kpStaffApi.getSnapshot({ force }),
+        http<{
+          success: boolean;
+          data: Array<DosenOption & { jumlah_bimbingan_kp?: number }>;
+        }>('/dosen').catch(() => ({ success: false, data: [] as Array<DosenOption & { jumlah_bimbingan_kp?: number }> })),
+        http<{
+          success: boolean;
+          data: KaprodiNilaiSummary[];
+        }>('/kp/prodi/nilai').catch(() => ({ success: false, data: [] as KaprodiNilaiSummary[] })),
+        taStaffApi.getSnapshot().catch(() => ({
+          students: [] as StudentTA[],
+          announcements: [] as TaAnnouncement[],
+          documentSettings: {} as TaDocumentSettings,
+        })),
+      ]);
+
+    const students = kpSnap.students;
+    const rekapKP = buildRekapKP(students);
 
     const isSekprodi = role === 'sekprodi';
     const isKaprodi = !isSekprodi;
@@ -221,7 +372,17 @@ export const prodiApi = {
         student: s,
       }));
 
-    const taSnapshot = await taStaffApi.getSnapshot();
+    const waitingPlottingCount = pendingKpAcc.filter(
+      (item) =>
+        item.prodiApprovalStatus !== 'APPROVED' &&
+        item.prodiApprovalStatus !== 'REJECTED',
+    ).length;
+
+    const kaprodiNilai = Array.isArray(nilaiRes.data) ? nilaiRes.data : [];
+    const waitingNilaiCount = kaprodiNilai.filter(
+      (item) => item.formNilaiStatus === 'MENUNGGU_TTD_KAPRODI',
+    ).length;
+
     const taStudents = taSnapshot.students;
 
     const pendingTaAcc: PendingTaSupervisorAcc[] = taStudents
@@ -254,120 +415,224 @@ export const prodiApi = {
       scheduledDefense: scheduledTaSidang.length,
     };
 
-    let backendDosens: Array<DosenOption & { jumlah_bimbingan_kp?: number }> = [];
-    try {
+    const backendDosens = Array.isArray(dosenRes.data) ? dosenRes.data : [];
+    const dosenQuotas: DosenQuotaSummary[] = backendDosens.map((d) => {
+      const used = Number(d.jumlah_bimbingan_kp ?? 0);
+      const maxQuota = 4;
+      return {
+        id: d.id,
+        name: d.name,
+        nomorInduk: d.nomor_induk ?? null,
+        used,
+        maxQuota,
+        isFull: used >= maxQuota,
+      };
+    });
+
+      const snapshot: Snapshot = {
+        user: {
+          name:
+            authUser?.name?.trim() ||
+            (isSekprodi ? 'Sekretaris Program Studi' : 'Ketua Program Studi'),
+          email: authUser?.email?.trim() || '',
+          isKaprodi,
+          isSekprodi,
+          activeRole: isSekprodi ? 'sekprodi' : 'kaprodi',
+        },
+        stats: computeStats(rekapKP, waitingPlottingCount, waitingNilaiCount),
+        taStats,
+        rekapKP,
+        pendingKpAcc,
+        kaprodiNilai,
+        kpAnnouncements: kpSnap.announcements,
+        kpDocumentSettings: kpSnap.documentSettings,
+        pendingTaAcc,
+        taStudents,
+        pendingTaSidang,
+        scheduledTaSidang,
+        taAnnouncements: taSnapshot.announcements,
+        taDocumentSettings: taSnapshot.documentSettings,
+        dosenQuotas,
+        taLecturerQuotas,
+        taLecturerWorkloads,
+        taLecturers: TA_LECTURERS,
+      };
+
+      prodiSnapshotCache = {
+        key: userKey,
+        data: snapshot,
+        fetchedAt: Date.now(),
+      };
+
+      return clone(snapshot);
+    })().finally(() => {
+      prodiSnapshotInFlight.delete(userKey);
+    });
+
+    prodiSnapshotInFlight.set(userKey, promise);
+    return promise.then((snap) => clone(snap));
+  },
+
+  async getKpPlottingList(
+    params?: {
+      q?: string;
+      status?: 'ALL' | 'PENDING' | 'APPROVED' | 'REJECTED';
+      jalur?: 'ALL' | 'rekognisi' | 'non_rekognisi';
+    },
+    opts?: { force?: boolean },
+  ): Promise<KpPlottingListResult> {
+    const query = new URLSearchParams();
+    if (params?.q?.trim()) query.set('q', params.q.trim());
+    if (params?.status && params.status !== 'ALL') query.set('status', params.status);
+    if (params?.jalur && params.jalur !== 'ALL') query.set('jalur', params.jalur);
+    const qs = query.toString();
+    const cacheKey = qs || '__ALL__';
+    const force = Boolean(opts?.force);
+
+    if (!force) {
+      const cached = plottingListCache.get(cacheKey);
+      if (cached && Date.now() - cached.fetchedAt < PRODI_PLOTTING_CACHE_TTL_MS) {
+        return clone(cached.data);
+      }
+      const inFlight = plottingListInFlight.get(cacheKey);
+      if (inFlight) {
+        return inFlight.then((res) => clone(res));
+      }
+    }
+
+    const promise = (async (): Promise<KpPlottingListResult> => {
       const res = await http<{
         success: boolean;
-        data: Array<DosenOption & { jumlah_bimbingan_kp?: number }>;
-      }>('/dosen');
-      if (Array.isArray(res.data)) backendDosens = res.data;
-    } catch {
-      backendDosens = [];
-    }
+        data: {
+          items: BackendStaffPendaftaran[];
+          dosen_quotas: BackendPlottingQuota[];
+        };
+      }>(`/kp/prodi/plotting${qs ? `?${qs}` : ''}`);
 
-    const dosenQuotas: DosenQuotaSummary[] =
-      backendDosens.length > 0
-        ? backendDosens.map((d) => {
-            const used = Number(d.jumlah_bimbingan_kp ?? 0);
-            const maxQuota = 4;
-            return {
-              name: d.name,
-              used,
-              maxQuota,
-              isFull: used >= maxQuota,
-            };
-          })
-        : DOSEN_QUOTAS.map((q) => ({
-            name: q.name,
-            used: 0,
-            maxQuota: q.maxQuota,
-            isFull: false,
-          }));
-
-    return clone({
-      user: {
-        name:
-          authUser?.name?.trim() ||
-          (isSekprodi ? 'Ir. Dewi Lestari, M.Kom.' : 'Dr. Andi Wijaya, M.T.'),
-        email:
-          authUser?.email?.trim() ||
-          (isSekprodi ? 'sekprodi@widyatama.ac.id' : 'kaprodi@widyatama.ac.id'),
-        isKaprodi,
-        isSekprodi,
-        activeRole: isSekprodi ? 'sekprodi' : 'kaprodi',
-      },
-      stats: computeStats(rekapKP, pendingKpAcc.length + pendingTaAcc.length),
-      taStats,
-      rekapKP,
-      pendingKpAcc,
-      pendingTaAcc,
-      taStudents,
-      pendingTaSidang,
-      scheduledTaSidang,
-      taAnnouncements: taSnapshot.announcements,
-      taDocumentSettings: taSnapshot.documentSettings,
-      dosenQuotas,
-      taLecturerQuotas,
-      taLecturerWorkloads,
-      taLecturers: TA_LECTURERS,
+      const result: KpPlottingListResult = {
+        items: (Array.isArray(res.data?.items) ? res.data.items : []).map(mapPlottingStudent),
+        dosenQuotas: mapPlottingQuotas(res.data?.dosen_quotas),
+      };
+      plottingListCache.set(cacheKey, { data: result, fetchedAt: Date.now() });
+      return clone(result);
+    })().finally(() => {
+      plottingListInFlight.delete(cacheKey);
     });
+
+    plottingListInFlight.set(cacheKey, promise);
+    return promise.then((res) => clone(res));
   },
 
-  async approveKpSupervisor(nim: string, dosenName: string, _approverName: string): Promise<void> {
-    const trimmedDosen = dosenName.trim();
-    if (!trimmedDosen) {
-      throw new Error('Pilih dosen pembimbing terlebih dahulu.');
+  async getKpPlottingDetail(
+    nim: string,
+    opts?: { force?: boolean },
+  ): Promise<KpPlottingDetailResult> {
+    const cacheKey = nim.trim();
+    const force = Boolean(opts?.force);
+
+    if (!force) {
+      const cached = plottingDetailCache.get(cacheKey);
+      if (cached && Date.now() - cached.fetchedAt < PRODI_PLOTTING_CACHE_TTL_MS) {
+        return clone(cached.data);
+      }
+      const inFlight = plottingDetailInFlight.get(cacheKey);
+      if (inFlight) {
+        return inFlight.then((res) => clone(res));
+      }
     }
 
-    const [kpSnap, dosenRes] = await Promise.all([
-      kpStaffApi.getSnapshot(),
-      http<{
+    const promise = (async (): Promise<KpPlottingDetailResult> => {
+      const res = await http<{
         success: boolean;
-        data: Array<DosenOption & { jumlah_bimbingan_kp?: number }>;
-      }>('/dosen'),
-    ]);
+        data: {
+          item: BackendStaffPendaftaran;
+          dosen_quotas: BackendPlottingQuota[];
+        };
+      }>(`/kp/prodi/plotting/${encodeURIComponent(nim)}`);
 
-    const student = kpSnap.students.find((s) => s.nim === nim);
-    const pendaftaranId = student?.regData?.pendaftaranId;
-    if (!pendaftaranId) {
-      throw new Error('Data pendaftaran KP mahasiswa tidak ditemukan.');
-    }
-
-    const targetDosen = (dosenRes.data ?? []).find(
-      (d) => d.name.trim().toLowerCase() === trimmedDosen.toLowerCase(),
-    );
-    if (!targetDosen) {
-      throw new Error(`Dosen "${trimmedDosen}" tidak ditemukan di server.`);
-    }
-
-    const isAlreadyAssignedSameDosen =
-      student.assignedDosen?.trim().toLowerCase() === trimmedDosen.toLowerCase();
-    const used = Number(targetDosen.jumlah_bimbingan_kp ?? 0);
-    if (!isAlreadyAssignedSameDosen && used >= 4) {
-      throw new Error(`Kuota ${trimmedDosen} sudah penuh (${used}/4).`);
-    }
-
-    await http(`/kp/staff/pendaftaran/${pendaftaranId}/pembimbing`, {
-      method: 'POST',
-      body: JSON.stringify({ dosen_id: targetDosen.id }),
+      const result: KpPlottingDetailResult = {
+        item: mapPlottingStudent(res.data.item),
+        dosenQuotas: mapPlottingQuotas(res.data?.dosen_quotas),
+      };
+      plottingDetailCache.set(cacheKey, { data: result, fetchedAt: Date.now() });
+      return clone(result);
+    })().finally(() => {
+      plottingDetailInFlight.delete(cacheKey);
     });
+
+    plottingDetailInFlight.set(cacheKey, promise);
+    return promise.then((res) => clone(res));
   },
 
-  async rejectKpSupervisor(nim: string, note: string): Promise<void> {
+  async approveKpSupervisor(
+    nim: string,
+    dosenIdOrName: string | number,
+    _approverName: string,
+  ): Promise<KpPlottingDetailResult> {
+    let dosenId: number | undefined;
+    if (typeof dosenIdOrName === 'number' && Number.isFinite(dosenIdOrName)) {
+      dosenId = dosenIdOrName;
+    } else {
+      const trimmed = String(dosenIdOrName).trim();
+      if (!trimmed) {
+        throw new Error('Pilih dosen pembimbing terlebih dahulu.');
+      }
+      if (/^\d+$/.test(trimmed)) {
+        dosenId = Number(trimmed);
+      } else {
+        const dosenRes = await http<{
+          success: boolean;
+          data: Array<DosenOption & { jumlah_bimbingan_kp?: number }>;
+        }>('/dosen');
+        const target = (dosenRes.data ?? []).find(
+          (d) => d.name.trim().toLowerCase() === trimmed.toLowerCase(),
+        );
+        if (!target) {
+          throw new Error(`Dosen "${trimmed}" tidak ditemukan di server.`);
+        }
+        dosenId = target.id;
+      }
+    }
+
+    const res = await http<{
+      success: boolean;
+      data: {
+        item: BackendStaffPendaftaran;
+        dosen_quotas: BackendPlottingQuota[];
+      };
+    }>(`/kp/prodi/plotting/${encodeURIComponent(nim)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ dosen_id: dosenId }),
+    });
+    this.invalidateSnapshot();
+
+    return {
+      item: mapPlottingStudent(res.data.item),
+      dosenQuotas: mapPlottingQuotas(res.data?.dosen_quotas),
+    };
+  },
+
+  async rejectKpSupervisor(nim: string, note: string): Promise<KpPlottingDetailResult> {
     const cleanNote = note.trim();
     if (!cleanNote) {
       throw new Error('Tuliskan alasan penolakan terlebih dahulu.');
     }
-    const kpSnap = await kpStaffApi.getSnapshot();
-    const student = kpSnap.students.find((s) => s.nim === nim);
-    const pendaftaranId = student?.regData?.pendaftaranId;
-    if (!pendaftaranId) {
-      throw new Error('Data pendaftaran KP mahasiswa tidak ditemukan.');
-    }
-    await http(`/kp/staff/pendaftaran/${pendaftaranId}/pembimbing/reject`, {
+    const res = await http<{
+      success: boolean;
+      data: {
+        item: BackendStaffPendaftaran;
+        dosen_quotas: BackendPlottingQuota[];
+      };
+    }>(`/kp/prodi/plotting/${encodeURIComponent(nim)}/reject`, {
       method: 'PATCH',
       body: JSON.stringify({ catatan: cleanNote }),
     });
+    this.invalidateSnapshot();
+
+    return {
+      item: mapPlottingStudent(res.data.item),
+      dosenQuotas: mapPlottingQuotas(res.data?.dosen_quotas),
+    };
   },
 
   async saveTaSupervisorDraft(

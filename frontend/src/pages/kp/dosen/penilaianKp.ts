@@ -4,10 +4,8 @@ export type KpCurriculum = '2019' | '2024';
 export type KpTrackType = 'NON_REKOGNISI' | 'REKOGNISI';
 
 export interface KpRubricScores {
-  // Kurikulum 2019
   bimbinganTataTulis?: number;
   presentasiHasil?: number;
-  // Kurikulum 2024
   komunikasi?: number;
   problemSolving?: number;
   adaptasi?: number;
@@ -26,6 +24,11 @@ export interface StoredKpGradePayload {
   note?: string;
   gradedBy?: string;
   gradedAt?: string;
+  kaprodiName?: string;
+  formNilaiStatus?: 'DRAFT_DOSEN' | 'MENUNGGU_TTD_KAPRODI' | 'TERKIRIM_STAF';
+  batasWaktuBimbingan?: string | null;
+  dosenSignatureDataUri?: string | null;
+  kaprodiSignatureDataUri?: string | null;
   autoData: {
     nama: string;
     nim: string;
@@ -103,21 +106,25 @@ export function computeWeightedKpScore(
 
   if (curriculum === '2019') {
     const w = KP_GRADING_WEIGHTS['2019'][trackType];
-    const total =
-      clamp(rubric.bimbinganTataTulis) * w.bimbinganTataTulis +
-      clamp(rubric.presentasiHasil) * w.presentasiHasil;
-    return Number(total.toFixed(2));
+    return Number(
+      (
+        clamp(rubric.bimbinganTataTulis) * w.bimbinganTataTulis +
+        clamp(rubric.presentasiHasil) * w.presentasiHasil
+      ).toFixed(2),
+    );
   }
 
   const w = KP_GRADING_WEIGHTS['2024'][trackType];
-  const total =
-    clamp(rubric.komunikasi) * w.komunikasi +
-    clamp(rubric.problemSolving) * w.problemSolving +
-    clamp(rubric.adaptasi) * w.adaptasi +
-    clamp(rubric.berfikirKritis) * w.berfikirKritis +
-    clamp(rubric.kerjasamaTim) * w.kerjasamaTim +
-    clamp(rubric.kreativitas) * w.kreativitas;
-  return Number(total.toFixed(2));
+  return Number(
+    (
+      clamp(rubric.komunikasi) * w.komunikasi +
+      clamp(rubric.problemSolving) * w.problemSolving +
+      clamp(rubric.adaptasi) * w.adaptasi +
+      clamp(rubric.berfikirKritis) * w.berfikirKritis +
+      clamp(rubric.kerjasamaTim) * w.kerjasamaTim +
+      clamp(rubric.kreativitas) * w.kreativitas
+    ).toFixed(2),
+  );
 }
 
 export function computeGradeLetter(score: number): string {
@@ -178,14 +185,12 @@ function writeGradeMap(map: Record<string, StoredKpGradePayload>): void {
     window.localStorage.setItem(GRADE_STORAGE_KEY, JSON.stringify(map));
   } catch (err) {
     if (isQuotaExceededError(err)) {
-      throw new Error(
-        'Penyimpanan browser penuh (kuota localStorage terlampaui). Nilai tidak dapat disimpan.',
-      );
+      throw new Error('Penyimpanan browser penuh (kuota localStorage terlampaui).');
     }
     throw new Error(
       err instanceof Error && err.message
-        ? `Gagal menyimpan data nilai ke localStorage: ${err.message}`
-        : 'Gagal menyimpan data nilai ke localStorage.',
+        ? `Gagal menyimpan data nilai: ${err.message}`
+        : 'Gagal menyimpan data nilai.',
     );
   }
 }
@@ -204,8 +209,7 @@ export function deleteDetailedKpGrade(nim: string): void {
 }
 
 export function getDetailedKpGrade(nim: string): StoredKpGradePayload | null {
-  const map = readGradeMap();
-  return map[nim] || null;
+  return readGradeMap()[nim] || null;
 }
 
 export function resolveKpGradeDocument(student: StudentKP): StoredKpGradePayload | null {
@@ -215,19 +219,10 @@ export function resolveKpGradeDocument(student: StudentKP): StoredKpGradePayload
       student.c2Status === 'COMPLETED' ||
       student.regStatus === 'COMPLETED');
   const hasFinalGrade =
-    Boolean(student.grade) &&
-    (!student.grade?.status || student.grade.status === 'FINAL');
+    Boolean(student.grade) && (!student.grade?.status || student.grade.status === 'FINAL');
 
-  if (!isCompletionApproved || !hasFinalGrade || !student.grade) {
-    return null;
-  }
-
-  if (
-    student.grade.score === undefined &&
-    !student.grade.gradeLetter
-  ) {
-    return null;
-  }
+  if (!isCompletionApproved || !hasFinalGrade || !student.grade) return null;
+  if (student.grade.score === undefined && !student.grade.gradeLetter) return null;
 
   const trackType = student.grade.trackType || resolveKpTrackType(student);
   const numericScore = Number(student.grade.score) || 0;
@@ -256,11 +251,8 @@ export function buildPenilaianDocumentHtml(
       .replace(/"/g, '&quot;');
 
   const origin =
-    typeof window !== 'undefined' && window.location?.origin
-      ? window.location.origin
-      : '';
+    typeof window !== 'undefined' && window.location?.origin ? window.location.origin : '';
   const baseTag = origin ? `<base href="${esc(origin)}/"/>` : '';
-
   const trackType: KpTrackType = detail.trackType || 'NON_REKOGNISI';
   const trackLabel = detail.jalurKp || resolveKpTrackLabel(trackType);
   const pct = (val: number) => `${Math.round(val * 100)}%`;
@@ -277,30 +269,89 @@ export function buildPenilaianDocumentHtml(
         year: 'numeric',
       });
 
+  const penyerahanText = detail.gradedAt ? formattedDate : 'di isi otomatis';
+  const kaprodiName = detail.kaprodiName || 'He Tian, S.Kom., M.Kom.';
+  const pembimbingName = detail.gradedBy || detail.autoData.pembimbingKampus;
+
   let rowsHtml = '';
+  let rowSpan = 0;
+  let formulaLabel = '';
+
   if (detail.curriculum === '2019') {
     const w = KP_GRADING_WEIGHTS['2019'][trackType];
+    rowSpan = 3;
+    formulaLabel = '(60% Komponen a + 40% Komponen b)';
     rowsHtml = `
       <tr>
-        <th>1. Bimbingan &amp; Tata Tulis (${pct(w.bimbinganTataTulis)})</th>
+        <td class="bg-soft" rowspan="${rowSpan}" style="width:34%; vertical-align:top;">
+          <div style="text-align:center; font-size:11.5px;">NILAI KERJA PRAKTEK<br>(dalam angka)</div>
+          <br>:<br><br>${esc(formulaLabel)}<br>:
+        </td>
+        <td>A. Bimbingan &amp; Tata Tulis (${pct(w.bimbinganTataTulis)})</td>
         <td class="num">${esc(detail.rubric.bimbinganTataTulis ?? '-')}</td>
       </tr>
       <tr>
-        <th>2. Presentasi Hasil KP (${pct(w.presentasiHasil)})</th>
+        <td>B. Presentasi Hasil KP (${pct(w.presentasiHasil)})</td>
         <td class="num">${esc(detail.rubric.presentasiHasil ?? '-')}</td>
+      </tr>
+      <tr>
+        <td class="bg-soft"><b>60% Komponen A + 40% Komponen B</b></td>
+        <td class="num">${esc(detail.score)}</td>
       </tr>
     `;
   } else {
     const w = KP_GRADING_WEIGHTS['2024'][trackType];
+    rowSpan = 7;
+    formulaLabel = '(Rata-rata 6 Komponen)';
     rowsHtml = `
-      <tr><th>1. Komunikasi (${pct(w.komunikasi)})</th><td class="num">${esc(detail.rubric.komunikasi ?? '-')}</td></tr>
-      <tr><th>2. Problem Solving (${pct(w.problemSolving)})</th><td class="num">${esc(detail.rubric.problemSolving ?? '-')}</td></tr>
-      <tr><th>3. Adaptasi (${pct(w.adaptasi)})</th><td class="num">${esc(detail.rubric.adaptasi ?? '-')}</td></tr>
-      <tr><th>4. Berfikir Kritis (${pct(w.berfikirKritis)})</th><td class="num">${esc(detail.rubric.berfikirKritis ?? '-')}</td></tr>
-      <tr><th>5. Kerjasama Tim (${pct(w.kerjasamaTim)})</th><td class="num">${esc(detail.rubric.kerjasamaTim ?? '-')}</td></tr>
-      <tr><th>6. Kreativitas (${pct(w.kreativitas)})</th><td class="num">${esc(detail.rubric.kreativitas ?? '-')}</td></tr>
+      <tr>
+        <td class="bg-soft" rowspan="${rowSpan}" style="width:34%; vertical-align:top;">
+          <div style="text-align:center; font-size:11.5px;">NILAI KERJA PRAKTEK<br>(dalam angka)</div>
+          <br>:<br><br>${esc(formulaLabel)}<br>:
+        </td>
+        <td>A. Komunikasi (${pct(w.komunikasi)})</td>
+        <td class="num">${esc(detail.rubric.komunikasi ?? '-')}</td>
+      </tr>
+      <tr>
+        <td>B. Problem Solving (${pct(w.problemSolving)})</td>
+        <td class="num">${esc(detail.rubric.problemSolving ?? '-')}</td>
+      </tr>
+      <tr>
+        <td>C. Adaptasi (${pct(w.adaptasi)})</td>
+        <td class="num">${esc(detail.rubric.adaptasi ?? '-')}</td>
+      </tr>
+      <tr>
+        <td>D. Berfikir Kritis (${pct(w.berfikirKritis)})</td>
+        <td class="num">${esc(detail.rubric.berfikirKritis ?? '-')}</td>
+      </tr>
+      <tr>
+        <td>E. Kerjasama Tim (${pct(w.kerjasamaTim)})</td>
+        <td class="num">${esc(detail.rubric.kerjasamaTim ?? '-')}</td>
+      </tr>
+      <tr>
+        <td>F. Kreativitas (${pct(w.kreativitas)})</td>
+        <td class="num">${esc(detail.rubric.kreativitas ?? '-')}</td>
+      </tr>
+      <tr>
+        <td class="bg-soft"><b>Nilai Akhir Kerja Praktek</b></td>
+        <td class="num">${esc(detail.score)}</td>
+      </tr>
     `;
   }
+
+  const sigImgHtml = detail.dosenSignatureDataUri
+    ? `<img src="${esc(detail.dosenSignatureDataUri)}" alt="Tanda Tangan Dosen" style="max-height:46px;max-width:140px;display:block;margin:2px 0;" />`
+    : `<div class="sign-space"></div>`;
+  const kaprodiSigHtml = detail.kaprodiSignatureDataUri
+    ? `<img src="${esc(detail.kaprodiSignatureDataUri)}" alt="Tanda Tangan Kaprodi" style="max-height:46px;max-width:140px;display:block;margin:2px 0;" />`
+    : `<div class="kaprodi-space"></div>`;
+  const batasWaktuText = detail.batasWaktuBimbingan
+    ? new Date(detail.batasWaktuBimbingan).toLocaleDateString('id-ID', {
+        day: 'numeric',
+        month: 'long',
+        year: 'numeric',
+      })
+    : 'Di isi otomatis';
 
   const printScript = autoPrint
     ? `<script>window.onload = function(){ setTimeout(function(){ window.print(); }, 150); };</script>`
@@ -311,68 +362,94 @@ export function buildPenilaianDocumentHtml(
 <head>
   <meta charset="UTF-8" />
   ${baseTag}
-  <title>Formulir Penilaian KP - ${esc(detail.autoData.nim)}</title>
+  <title>Formulir Nilai Laporan Kerja Praktek - ${esc(detail.autoData.nim)}</title>
   <style>
-    @page { size: A4 portrait; margin: 18mm; }
+    @page { size: A4 portrait; margin: 16mm 18mm; }
     * { box-sizing: border-box; }
-    body { font-family: Arial, sans-serif; margin: 24px; color: #0f172a; font-size: 12px; line-height: 1.45; }
-    .header { display: flex; align-items: center; gap: 14px; border-bottom: 2px solid #1d399c; padding-bottom: 10px; margin-bottom: 16px; }
-    .header img { height: 50px; width: auto; object-fit: contain; }
-    .header-text h1 { font-size: 15px; margin: 0 0 2px 0; color: #1d399c; text-transform: uppercase; }
-    .header-text p { font-size: 11px; color: #475569; margin: 0; }
-    .section-title { font-size: 12px; font-weight: bold; color: #1d399c; margin: 14px 0 6px 0; text-transform: uppercase; }
-    table { width: 100%; border-collapse: collapse; margin-bottom: 12px; }
-    th, td { border: 1px solid #cbd5e1; padding: 7px 10px; text-align: left; vertical-align: top; }
-    th { width: 250px; background: #f8fafc; color: #1e293b; font-weight: 600; }
-    td.num { font-weight: bold; width: 110px; }
-    .nilai-box { padding: 12px 14px; border: 1.5px solid #1d399c; border-radius: 6px; background: #eff6ff; font-weight: bold; color: #1d399c; display: flex; justify-content: space-between; align-items: center; margin-top: 10px; }
-    .note-box { margin-top: 10px; padding: 9px 12px; border: 1px solid #e2e8f0; border-radius: 6px; background: #f8fafc; }
-    .sign-wrap { margin-top: 28px; display: flex; justify-content: flex-end; }
-    .sign-box { width: 240px; text-align: left; }
-    .sign-space { height: 54px; }
+    body { font-family: Arial, sans-serif; margin: 20px; color: #111; font-size: 11px; line-height: 1.4; }
+    h1 { font-size: 15px; text-align: center; margin: 0 0 12px 0; color: #002060; letter-spacing: 0.3px; }
+    table { width: 100%; border-collapse: collapse; }
+    .info td { border: 1px solid #111; padding: 5px 8px; vertical-align: middle; }
+    .info td.label { width: 28%; }
+    .info td.sublabel { width: 14%; }
+    .kaprodi-wrap { margin-top: 12px; width: 48%; }
+    .kaprodi-space { height: 48px; }
+    .diisi-note { text-align: right; color: #1f4e79; font-size: 10px; margin: 8px 0 3px 0; }
+    .nilai td, .nilai th { border: 1px solid #111; padding: 5px 7px; vertical-align: middle; }
+    .bg-soft { background: #e8f1fa; }
+    td.num { text-align: center; font-weight: bold; width: 18%; }
+    .te-table td, .skala td, .skala th { border: 1px solid #111; padding: 2px 5px; font-size: 9.5px; }
+    .te-table td.kode { width: 22px; text-align: center; font-weight: bold; }
+    .skala td, .skala th { text-align: center; }
+    .sign-wrap { margin-top: 14px; display: flex; justify-content: flex-end; }
+    .sign-box { width: 42%; text-align: left; }
+    .sign-space { height: 48px; }
+    .footer-note { margin-top: 16px; font-size: 9.5px; color: #1f4e79; }
   </style>
 </head>
 <body>
-  <div class="header">
-    <img src="/images/logo.png" alt="Universitas Widyatama" onerror="this.style.display='none'" />
-    <div class="header-text">
-      <h1>Formulir Penilaian Kerja Praktek (Kurikulum ${esc(detail.curriculum)})</h1>
-      <p>Program Studi Teknik Informatika — Fakultas Teknik Universitas Widyatama</p>
-    </div>
-  </div>
-
-  <div class="section-title">A. Identitas Mahasiswa &amp; Kerja Praktek</div>
-  <table>
-    <tr><th>Nama / NIM</th><td>${esc(detail.autoData.nama)} / ${esc(detail.autoData.nim)}</td></tr>
-    <tr><th>Jalur KP</th><td>${esc(trackLabel)}</td></tr>
-    <tr><th>Topik / Judul KP</th><td>${esc(detail.autoData.topik)}</td></tr>
-    <tr><th>Instansi / Perusahaan</th><td>${esc(detail.autoData.instansi)}</td></tr>
-    <tr><th>Pembimbing Kampus</th><td>${esc(detail.autoData.pembimbingKampus)}</td></tr>
-    <tr><th>Pembimbing Lapangan</th><td>${esc(detail.autoData.pembimbingLapangan)}</td></tr>
+  <h1>FORMULIR NILAI LAPORAN KERJA PRAKTEK</h1>
+  <table class="info">
+    <tr><td class="label" colspan="2">Nama Mahasiswa / NIM</td><td>${esc(detail.autoData.nama)}/${esc(detail.autoData.nim)}</td></tr>
+    <tr><td class="label" colspan="2">Alamat Mahasiswa</td><td>${esc(detail.autoData.alamat)}<br><b>Telp.</b> ${esc(detail.autoData.telp)}<br><b>e-mail:</b> ${esc(detail.autoData.email)}</td></tr>
+    <tr><td class="label" colspan="2">Topik / Judul KP</td><td><i>${esc(detail.autoData.topik)}</i></td></tr>
+    <tr><td class="label" colspan="2">Tempat KP</td><td>${esc(detail.autoData.instansi)}</td></tr>
+    <tr><td class="label" rowspan="2">Pembimbing</td><td class="sublabel">Kampus</td><td>${esc(detail.autoData.pembimbingKampus)}</td></tr>
+    <tr><td class="sublabel">Lapangan</td><td>${esc(detail.autoData.pembimbingLapangan)}</td></tr>
+    <tr><td class="label" colspan="2">Batas Waktu Bimbingan</td><td>${esc(batasWaktuText)}</td></tr>
   </table>
-
-  <div class="section-title">B. Komponen Penilaian</div>
-  <table>
-    <tr><th>Komponen &amp; Bobot</th><th>Nilai (0–100)</th></tr>
+  <div class="kaprodi-wrap">
+    <p style="margin:0;">Bandung, ${esc(formattedDate)}</p>
+    <p style="margin:2px 0 0 0;">Ka. Prodi. Informatika,</p>
+    ${kaprodiSigHtml}
+    <p style="margin:0; text-decoration:underline;">${esc(kaprodiName)}</p>
+  </div>
+  <div class="diisi-note">Diisi oleh pembimbing kampus</div>
+  <table class="nilai">
     ${rowsHtml}
+    <tr>
+      <td class="bg-soft" style="vertical-align:top;">
+        <div style="text-align:center; font-size:11.5px; margin-bottom:6px;">NILAI KERJA PRAKTEK<br><span style="font-size:10px;">(dalam huruf)</span></div>
+        <table class="te-table">
+          <tr><td class="kode">T</td><td>jika pelaksanaan KP <u>belum selesai</u> &amp; batas waktu bimbingan telah terlampaui.</td></tr>
+          <tr><td class="kode">E</td><td>Jika proses bimbingan <u>tdk terjadi</u> selama batas waktu bimbingan.</td></tr>
+        </table>
+      </td>
+      <td colspan="2" style="vertical-align:top;">
+        <table style="width:100%; border-collapse:collapse;">
+          <tr>
+            <td style="border:none; padding:0; width:64%;">
+              <table class="skala">
+                <tr><th style="background:#f5f5f5;">NILAI ANGKA</th><th style="background:#f5f5f5;">NILAI HURUF</th></tr>
+                <tr><td>85–100</td><td><b>A</b></td></tr>
+                <tr><td>80–84,99</td><td><b>A-</b></td></tr>
+                <tr><td>75–79,99</td><td><b>B+</b></td></tr>
+                <tr><td>70–74,99</td><td><b>B</b></td></tr>
+                <tr><td>60–69,99</td><td><b>C+</b></td></tr>
+                <tr><td>55–59,99</td><td><b>C</b></td></tr>
+              </table>
+            </td>
+            <td style="border:none; text-align:center; vertical-align:middle; font-size:22px; font-weight:bold;">${esc(detail.gradeLetter)}</td>
+          </tr>
+        </table>
+      </td>
+    </tr>
+    <tr>
+      <td>Tgl. Penyerahan Laporan</td>
+      <td colspan="2">${esc(penyerahanText)}</td>
+    </tr>
+    ${detail.note ? `<tr><td colspan="3"><b>Catatan:</b> ${esc(detail.note)}</td></tr>` : ''}
   </table>
-
-  <div class="nilai-box">
-    <span>NILAI AKHIR KERJA PRAKTEK</span>
-    <span>Nilai Angka: ${esc(detail.score)} &nbsp;|&nbsp; Nilai Huruf: ${esc(detail.gradeLetter)}</span>
-  </div>
-
-  ${detail.note ? `<div class="note-box"><b>Catatan Dosen Pembimbing:</b> ${esc(detail.note)}</div>` : ''}
-
   <div class="sign-wrap">
     <div class="sign-box">
       <p style="margin:0;">Bandung, ${esc(formattedDate)}</p>
-      <p style="margin:2px 0 0 0;">Dosen Pembimbing KP,</p>
-      <div class="sign-space"></div>
-      <p style="margin:0; font-weight:bold; text-decoration:underline;">${esc(detail.gradedBy || detail.autoData.pembimbingKampus)}</p>
+      <p style="margin:10px 0 0 0;">Menyetujui,</p>
+      <p style="margin:2px 0 0 0;">Pembimbing Kampus,</p>
+      ${sigImgHtml}
+      <p style="margin:0; text-decoration:underline;">${esc(pembimbingName)}</p>
     </div>
   </div>
-
+  <p class="footer-note">Formulir ini (yang telah diisi oleh pembimbing) diserahkan kembali ke jurusan setelah pelaksanaan KP <u>dinyatakan selesai</u> atau jika sudah melewati batas waktu bimbingan. (${esc(trackLabel)})</p>
   ${printScript}
 </body>
 </html>`;

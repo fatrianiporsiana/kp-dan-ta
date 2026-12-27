@@ -131,12 +131,23 @@ export function useDosenKpSnapshot() {
       }
     };
 
+    const onGradeFinalized = () => {
+      if (!cancelled) {
+        dosenKpApi.invalidateSnapshot();
+        void fetchSnapshot(true, () => cancelled);
+      }
+    };
+
     window.addEventListener('focus', onFocus);
+    window.addEventListener('kp:grade-finalized', onGradeFinalized);
+    window.addEventListener('kp:settings-updated', onGradeFinalized);
     document.addEventListener('visibilitychange', onVisibilityChange);
 
     return () => {
       cancelled = true;
       window.removeEventListener('focus', onFocus);
+      window.removeEventListener('kp:grade-finalized', onGradeFinalized);
+      window.removeEventListener('kp:settings-updated', onGradeFinalized);
       document.removeEventListener('visibilitychange', onVisibilityChange);
     };
   }, [fetchSnapshot]);

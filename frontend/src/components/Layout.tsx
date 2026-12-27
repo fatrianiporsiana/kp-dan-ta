@@ -51,6 +51,7 @@ const MENU_KP_D: M = [
   ['/app', 'Dashboard', LayoutDashboard],
   ['/app/bimbingan', 'Logbook', BookOpen],
   ['/app/nilai-kp', 'Nilai', Award],
+  ['/app/pengaturan-dosen', 'Pengaturan', Settings],
 ];
 
 const MENU_KP: Record<string, M> = {
@@ -92,6 +93,8 @@ const MENU_PRODI: M = [
   ['/app/prodi', 'Dashboard', LayoutDashboard],
   ['/app/prodi/penetapan-dosen', 'Plotting', UserCheck],
   ['/app/prodi/rekap-kp', 'Rekap', BarChart3],
+  ['/app/prodi/pengesahan-nilai-kp', 'Pengesahan Nilai', FileCheck2],
+  ['/app/prodi/pengaturan', 'Pengaturan', Settings],
 ];
 
 type ProdiTaNavEntry =
@@ -232,7 +235,12 @@ export default function Layout() {
 
   const baseMenu: M =
     role === 'kaprodi' || role === 'sekprodi'
-      ? MENU_PRODI
+      ? role === 'kaprodi'
+        ? MENU_PRODI
+        : MENU_PRODI.filter(
+            ([to]) =>
+              to !== '/app/prodi/pengesahan-nilai-kp' && to !== '/app/prodi/pengaturan',
+          )
       : role === 'mahasiswa' && mod === 'kp'
       ? menuKpMahasiswa
       : mod === 'ta'

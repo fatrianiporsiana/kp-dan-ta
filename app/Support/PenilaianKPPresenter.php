@@ -79,6 +79,9 @@ final class PenilaianKPPresenter
             'catatan' => $penilaian->catatan,
             'tanggal_penyerahan_laporan' => $penilaian->tanggal_penyerahan_laporan?->format('Y-m-d'),
             'batas_waktu_bimbingan' => $penilaian->batas_waktu_bimbingan?->format('Y-m-d'),
+            'form_nilai_status' => $penilaian->form_nilai_status,
+            'signed_by_kaprodi' => $penilaian->signed_by_kaprodi,
+            'kaprodi_signed_at' => $penilaian->kaprodi_signed_at?->toIso8601String(),
             'finalized_at' => $penilaian->finalized_at,
             'updated_at' => $penilaian->updated_at,
         ];

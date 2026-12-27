@@ -1,5 +1,5 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { useNavigate } from 'react-router-dom';
 import {
   ArrowRight,
   Award,
@@ -10,14 +10,11 @@ import {
   CheckCircle2,
   ChevronLeft,
   ChevronRight,
-  Eye,
   Megaphone,
   Users,
 } from 'lucide-react';
 import { useAuth } from '../../../Auth';
-import { Alert, Badge } from '../../../components/ui';
 import { DsSectionCard } from '../../../components/DesignSystem';
-import { type Status } from '../../../types';
 import {
   DosenLoadError,
   DosenLoadingCard,
@@ -117,7 +114,7 @@ export function DosenDashboardPage() {
   const { user } = useAuth();
   const nav = useNavigate();
   const { data, loading, error, reload } = useDosenKpSnapshot();
-  const [tab, setTab] = useState<'all' | 'students' | 'logbooks'>('all');
+  const [tab, setTab] = useState<'all' | 'announcements'>('all');
 
   if (loading) {
     return <DosenLoadingCard />;
@@ -148,27 +145,6 @@ export function DosenDashboardPage() {
   ).length;
   const gradedCount = advisees.filter((m) => Boolean(m.grade?.gradeLetter)).length;
 
-  const summaryRows = [
-    {
-      key: 'logbook',
-      label: 'ACC Logbook',
-      count: pendingLogbooks.length,
-      dotCls: 'bg-[#EF8F00]',
-    },
-    {
-      key: 'grade',
-      label: 'Siap Dinilai',
-      count: readyToGradeCount,
-      dotCls: 'bg-[#0038BC]',
-    },
-    {
-      key: 'graded',
-      label: 'Nilai Selesai',
-      count: gradedCount,
-      dotCls: 'bg-emerald-600',
-    },
-  ];
-
   const kpis = [
     { label: 'Bimbingan', count: advisees.length, Icon: Users },
     { label: 'Selesai KP', count: completedCount, Icon: CheckCircle2 },
@@ -193,121 +169,41 @@ export function DosenDashboardPage() {
 
   const greetingName = user?.name || 'Dosen';
 
-  const renderStudentList = () =>
-    advisees.length === 0 ? (
-      <div className="rounded-xl border border-slate-200 bg-[#EEEEEE]/60 px-3.5 py-3 flex items-center justify-between gap-3 text-xs text-slate-600">
-        <span>Belum ada mahasiswa bimbingan.</span>
-        <Link to="/app/bimbingan" className="font-bold text-[#0038BC] hover:underline shrink-0">
-          Buka
-        </Link>
+  const announcementCards =
+    announcements.length === 0 ? (
+      <div className="rounded-xl bg-[#0038BC] text-white px-3.5 py-3">
+        <p className="text-xs font-bold">Penetapan Bimbingan</p>
+        <p className="text-[11px] text-blue-100 mt-0.5">
+          Diatur oleh Staff/Kaprodi.
+        </p>
       </div>
     ) : (
-      <div className="space-y-2">
-        {advisees.slice(0, 4).map((m) => (
-          <div
-            key={m.nim}
-            className="rounded-xl border border-slate-200 bg-[#EEEEEE]/60 hover:border-[#0038BC] px-3.5 py-3 flex items-center justify-between gap-3 transition"
-          >
-            <div className="min-w-0">
-              <div className="flex flex-wrap items-center gap-2">
-                <span className="font-bold text-sm text-[#0038BC]">{m.name}</span>
-                <span className="font-mono text-xs text-slate-500">{m.nim}</span>
-                <Badge s={m.regStatus as Status} />
-                {m.grade?.gradeLetter && (
-                  <span className="rounded-full bg-white border border-slate-200 px-2 py-0.5 text-[11px] font-bold text-[#0038BC]">
-                    {m.grade.gradeLetter}
-                  </span>
-                )}
-              </div>
-              <p className="text-xs text-slate-600 truncate mt-0.5">{m.company}</p>
-            </div>
-            <button
-              type="button"
-              onClick={() => nav(`/app/bimbingan/${encodeURIComponent(m.nim)}`)}
-              className="inline-flex items-center gap-1 rounded-xl border border-[#0038BC]/25 bg-white hover:bg-[#0038BC]/10 px-3 py-1.5 text-xs font-bold text-[#0038BC] shrink-0 cursor-pointer"
-            >
-              <Eye className="w-3.5 h-3.5 text-[#EF8F00]" />
-              Detail
-            </button>
+      announcements.slice(0, 2).map((item) => (
+        <div key={item.id} className="rounded-xl bg-[#0038BC] text-white px-3.5 py-3">
+          <div className="flex items-start justify-between gap-2">
+            <p className="text-xs font-bold">{item.title}</p>
+            {item.at && (
+              <span className="text-[10px] text-blue-100 shrink-0">{item.at}</span>
+            )}
           </div>
-        ))}
-      </div>
+          <p className="text-[11px] text-blue-100 mt-0.5">{item.body}</p>
+        </div>
+      ))
     );
-
-  const renderLogbookList = () =>
-    logbooks.length === 0 ? (
-      <Alert>Belum ada logbook masuk.</Alert>
-    ) : (
-      <div className="space-y-2">
-        {logbooks.slice(0, 4).map((item) => (
-          <button
-            key={`${item.nim}-${item.id}`}
-            type="button"
-            onClick={() =>
-              nav(
-                `/app/bimbingan/${encodeURIComponent(item.nim)}/logbook/${encodeURIComponent(
-                  item.id,
-                )}`,
-              )
-            }
-            className="w-full text-left rounded-xl border border-slate-200 bg-[#EEEEEE]/60 hover:border-[#0038BC] px-3.5 py-3 flex items-center justify-between gap-3 transition cursor-pointer"
-          >
-            <div className="min-w-0">
-              <p className="text-xs font-bold text-[#0038BC] truncate">{item.studentName}</p>
-              <p className="text-[11px] text-slate-600 truncate">{item.aktivitas}</p>
-            </div>
-            <Badge s={item.status} />
-          </button>
-        ))}
-      </div>
-    );
-
-  const activitySection = (
-    <DsSectionCard className="p-4 space-y-3 border border-slate-200 bg-white">
-      <h3 className="text-sm font-bold text-[#0038BC] inline-flex items-center gap-1.5">
-        {tab === 'logbooks' ? (
-          <>
-            <BookOpen className="w-4 h-4 text-[#EF8F00]" />
-            Logbook ({logbooks.length})
-          </>
-        ) : (
-          <>
-            <Users className="w-4 h-4 text-[#EF8F00]" />
-            Mahasiswa Bimbingan ({advisees.length})
-          </>
-        )}
-      </h3>
-      {tab === 'logbooks' ? renderLogbookList() : renderStudentList()}
-    </DsSectionCard>
-  );
 
   const announcementsSection = (
     <DsSectionCard className="p-4 space-y-2.5 border border-slate-200 bg-white">
-      <h3 className="text-sm font-bold text-[#0038BC] inline-flex items-center gap-1.5">
-        <Megaphone className="w-4 h-4 text-[#EF8F00]" />
-        Pengumuman KP
-      </h3>
+      <div className="flex items-center gap-2">
+        <span
+          className="rounded-lg p-1.5 shrink-0 inline-flex items-center justify-center"
+          style={{ backgroundColor: '#FDF5EC', color: '#EF8F00' }}
+        >
+          <Megaphone className="w-4 h-4" style={{ color: '#EF8F00' }} />
+        </span>
+        <h3 className="text-sm font-bold text-[#0038BC]">Pengumuman KP</h3>
+      </div>
 
-      {announcements.length === 0 ? (
-        <div className="rounded-xl bg-[#0038BC] text-white px-3.5 py-3">
-          <p className="text-xs font-bold">Penetapan Bimbingan</p>
-          <p className="text-[11px] text-blue-100 mt-0.5">
-            Diatur oleh Staff/Kaprodi.
-          </p>
-        </div>
-      ) : (
-        announcements.slice(0, 2).map((item) => (
-          <div key={item.id} className="rounded-xl bg-[#0038BC] text-white px-3.5 py-3">
-            <div className="flex items-start justify-between gap-2">
-              <p className="text-xs font-bold">{item.title}</p>
-              {item.at && (
-                <span className="text-[10px] text-blue-100 shrink-0">{item.at}</span>
-              )}
-            </div>
-            <p className="text-[11px] text-blue-100 mt-0.5">{item.body}</p>
-          </div>
-        ))
-      )}
+      {announcementCards}
     </DsSectionCard>
   );
 
@@ -344,8 +240,7 @@ export function DosenDashboardPage() {
           {(
             [
               ['all', 'Ringkasan'],
-              ['students', 'Mahasiswa'],
-              ['logbooks', 'Logbook'],
+              ['announcements', 'Pengumuman'],
             ] as const
           ).map(([key, label]) => (
             <button
@@ -390,68 +285,27 @@ export function DosenDashboardPage() {
                 </button>
               ))}
             </div>
-            {activitySection}
             {announcementsSection}
           </>
         )}
 
-        {tab === 'students' && activitySection}
-        {tab === 'logbooks' && activitySection}
+        {tab === 'announcements' && announcementsSection}
       </div>
 
       <aside className="lg:col-span-4 p-4 sm:p-5 space-y-4 bg-[#EEEEEE]/70">
-        <DsSectionCard className="p-4 space-y-3 border border-slate-200 bg-white">
-          <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-[#0038BC]">
-              Ringkasan Bimbingan
-            </span>
-            <span className="text-xs font-extrabold text-[#EF8F00] tabular-nums">
-              {advisees.length > 0 ? `${gradedCount}/${advisees.length}` : '0 mhs'}
-            </span>
-          </div>
-
-          {advisees.length === 0 && pendingLogbooks.length === 0 ? (
-            <div className="rounded-xl bg-[#EEEEEE]/70 px-3 py-2.5 flex items-center justify-between gap-2 text-xs text-slate-600">
-              <span>Belum ada antrean aktif.</span>
-              <Link
-                to="/app/bimbingan"
-                className="font-bold text-[#0038BC] hover:underline shrink-0"
-              >
-                Buka
-              </Link>
-            </div>
-          ) : (
-            <div className="space-y-2 text-xs">
-              {summaryRows.map((row) => (
-                <div
-                  key={row.key}
-                  className="rounded-xl bg-[#EEEEEE]/60 px-3 py-2 flex items-center justify-between gap-2"
-                >
-                  <span className="inline-flex items-center gap-2 text-slate-700 font-medium">
-                    <span className={`h-2 w-2 rounded-full shrink-0 ${row.dotCls}`} />
-                    <span>{row.label}</span>
-                  </span>
-                  <span className="font-extrabold text-[#0038BC] tabular-nums">
-                    {row.count}
-                  </span>
-                </div>
-              ))}
-            </div>
-          )}
-        </DsSectionCard>
-
         <DsSectionCard className="p-4 space-y-2.5 border border-slate-200 bg-white">
           <div className="flex items-center justify-between gap-2">
             <h3 className="text-xs font-bold uppercase tracking-wider text-[#0038BC] inline-flex items-center gap-1.5">
               <CalendarClock className="w-4 h-4 text-[#EF8F00]" />
               Ringkasan Nilai
             </h3>
-            <Link
-              to="/app/nilai-kp"
-              className="text-xs font-semibold text-[#0038BC] hover:underline"
+            <button
+              type="button"
+              onClick={() => nav('/app/nilai-kp')}
+              className="text-xs font-semibold text-[#0038BC] hover:underline cursor-pointer"
             >
               Buka
-            </Link>
+            </button>
           </div>
           <div className="grid grid-cols-2 gap-2 text-xs">
             <div className="rounded-xl bg-[#EEEEEE]/70 p-2.5">

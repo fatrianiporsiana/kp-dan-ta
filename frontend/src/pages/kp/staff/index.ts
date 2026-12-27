@@ -8,5 +8,6 @@ export {
   RekapPendaftaranDetailPage as KpStaffRekapPendaftaranDetail,
   RekapPerpanjanganDetailPage as KpStaffRekapPerpanjanganDetail,
   RekapCompletionDetailPage as KpStaffRekapCompletionDetail,
+  RekapNilaiDetailPage as KpStaffRekapNilaiDetail,
 } from './RekapDetailPages';
 export { default as KpStaffDocumentSettings } from './DocumentSettingsPage';

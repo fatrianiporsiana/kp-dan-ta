@@ -65,9 +65,19 @@ export interface SubmitLogbookInput {
 }
 
 export interface KpGradeInfo {
+  pendaftaranKpId?: number;
   score?: string | number;
   gradeLetter?: string;
   status?: string;
+  formNilaiStatus?: string;
+  signedByKaprodi?: string;
+  kaprodiSignedAt?: string;
+  komponen?: Array<{
+    kode: string;
+    nama: string;
+    bobot: number;
+    nilai: number | null;
+  }>;
   curriculum?: '2019' | '2024';
   trackType?: 'NON_REKOGNISI' | 'REKOGNISI';
   jalurKp?: string;
