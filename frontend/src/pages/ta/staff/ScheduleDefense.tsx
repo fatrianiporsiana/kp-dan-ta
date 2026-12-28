@@ -1,8 +1,20 @@
 import { useMemo, useState } from 'react';
-import { Calendar, CalendarClock, Clock, Edit3, MapPin, Printer, Save, Search, UserCheck, X } from 'lucide-react';
+import {
+  Calendar,
+  CalendarClock,
+  Clock,
+  Edit3,
+  MapPin,
+  Printer,
+  RotateCcw,
+  Save,
+  Search,
+  UserCheck,
+  X,
+} from 'lucide-react';
 import { ActionPopup, useActionPopup } from '../../../components/ActionPopup';
 import { Alert, Badge } from '../../../components/ui';
-import { DsSectionCard } from '../../../components/DesignSystem';
+import { DsPrimaryButton, DsSectionCard } from '../../../components/DesignSystem';
 import { generateTaJadwalSidangPdf } from '../taDocumentsPdf';
 import { taStaffApi, type StudentTA } from './api';
 import {
@@ -23,6 +35,10 @@ function getIndoDayName(dateIso?: string): string {
   return DAY_NAMES[d.getDay()] || '';
 }
 
+function formatTrackLabel(track?: string): string {
+  return track === 'JURNAL' ? 'Jurnal Mandiri' : 'Skripsi';
+}
+
 export default function ScheduleDefense() {
   const { data, loading, error, reload } = useSnapshot();
   const { popup, showSuccess, showError, closePopup } = useActionPopup();
@@ -36,15 +52,15 @@ export default function ScheduleDefense() {
   const [editingStudent, setEditingStudent] = useState<StudentTA | null>(null);
   const [editDate, setEditDate] = useState('');
   const [editTime, setEditTime] = useState('');
+  const [editEndTime, setEditEndTime] = useState('');
   const [editRoom, setEditRoom] = useState('');
-  const [editNomorSurat, setEditNomorSurat] = useState('');
   const [savingEdit, setSavingEdit] = useState(false);
 
-  const students = data?.students ?? [];
-  const pending = students.filter(
-    (s) => s.defenseStatus === 'APPROVED' && !s.schedule,
+  const students = useMemo(() => data?.students ?? [], [data?.students]);
+  const scheduled = useMemo(
+    () => students.filter((s) => Boolean(s.schedule)),
+    [students],
   );
-  const scheduled = students.filter((s) => Boolean(s.schedule));
 
   const roomOptions = useMemo(
     () =>
@@ -68,7 +84,6 @@ export default function ScheduleDefense() {
         s.name,
         s.title,
         s.schedule?.room,
-        s.suratPermohonan?.nomorSurat,
         s.mainSupervisor?.name,
         ...(s.examiners ?? []).map((e) => e.name),
       ]
@@ -78,6 +93,23 @@ export default function ScheduleDefense() {
         .includes(q);
     });
   }, [scheduled, query, trackFilter, dateFilter, dayFilter, roomFilter, timeFilter]);
+
+  const hasActiveFilter =
+    Boolean(dateFilter) ||
+    dayFilter !== 'ALL' ||
+    roomFilter !== 'ALL' ||
+    Boolean(timeFilter) ||
+    trackFilter !== 'ALL' ||
+    query.trim() !== '';
+
+  const resetFilters = () => {
+    setQuery('');
+    setDateFilter('');
+    setDayFilter('ALL');
+    setRoomFilter('ALL');
+    setTimeFilter('');
+    setTrackFilter('ALL');
+  };
 
   if (loading) {
     return <StaffLoadingCard text="Memuat jadwal sidang TA…" />;
@@ -100,7 +132,7 @@ export default function ScheduleDefense() {
       room: s.schedule?.room || '-',
     }));
     const parts = [
-      trackFilter === 'ALL' ? 'Semua Jalur' : trackFilter,
+      trackFilter === 'ALL' ? 'Semua Jalur' : formatTrackLabel(trackFilter),
       dayFilter !== 'ALL' ? `Hari ${dayFilter}` : '',
       roomFilter !== 'ALL' ? `Ruang ${roomFilter}` : '',
       timeFilter ? `Jam ${timeFilter}` : '',
@@ -117,8 +149,8 @@ export default function ScheduleDefense() {
     setEditingStudent(s);
     setEditDate(s.schedule?.date || '');
     setEditTime(s.schedule?.time || '');
+    setEditEndTime(s.schedule?.endTime || '');
     setEditRoom(s.schedule?.room || '');
-    setEditNomorSurat(s.suratPermohonan?.nomorSurat || '');
   };
 
   const handleSaveScheduleEdit = async () => {
@@ -127,15 +159,21 @@ export default function ScheduleDefense() {
     try {
       await taStaffApi.updateScheduleMetadataByStaff(
         editingStudent.nim,
-        { date: editDate, time: editTime, room: editRoom },
-        editNomorSurat,
+        {
+          date: editDate,
+          time: editTime,
+          endTime: editEndTime || undefined,
+          room: editRoom,
+        },
+        undefined,
+        editingStudent.defenseId,
       );
       showSuccess(
-        'Jadwal & No. Surat Diperbarui',
-        `Jadwal dan nomor surat sidang ${editingStudent.name} (${editingStudent.nim}) berhasil diperbarui.`,
+        'Jadwal Sidang Diperbarui',
+        `Jadwal sidang ${editingStudent.name} (${editingStudent.nim}) berhasil diperbarui.`,
       );
       setEditingStudent(null);
-      await reload();
+      await reload(true);
     } catch (err) {
       showError(
         'Gagal Memperbarui Jadwal',
@@ -148,86 +186,68 @@ export default function ScheduleDefense() {
 
   return (
     <div className="space-y-4">
-      <DsSectionCard className="p-4 sm:p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+      <DsSectionCard className="p-5 sm:p-6 space-y-5 border border-[#EEEEEE] bg-white rounded-3xl shadow-lg">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EEEEEE] pb-4">
           <div className="flex items-center gap-3">
-            <span className="rounded-xl bg-orange-50 text-[#e07016] p-2.5">
-              <CalendarClock className="h-5 w-5" />
+            <span
+              className="rounded-xl p-2.5 shrink-0 inline-flex items-center justify-center"
+              style={{ backgroundColor: '#FDF5EC', color: '#EF8F00' }}
+            >
+              <CalendarClock className="h-5 w-5" strokeWidth={2} style={{ color: '#EF8F00' }} />
             </span>
             <div>
-              <h2 className="font-bold text-lg text-[#1d399c]">Jadwal Sidang Tugas Akhir</h2>
-              <p className="text-xs text-slate-500">
-                Kelola jadwal, ruangan, nomor surat sidang, serta cetak Jadwal Sidang (Landscape). Plotting dosen penguji ditetapkan oleh Prodi.
-              </p>
+              <h2 className="font-bold text-xl text-[#0038BC] leading-tight">
+                Jadwal Sidang Tugas Akhir
+              </h2>
             </div>
           </div>
-          <span className="text-xs font-bold text-[#1d399c]">
-            Menunggu Plotting Prodi: {pending.length} • Terjadwal: {scheduled.length}
-          </span>
-        </div>
 
-        {pending.length === 0 ? (
-          <Alert t="info">
-            Semua mahasiswa yang lolos verifikasi berkas sidang sudah dijadwalkan oleh Prodi.
-          </Alert>
-        ) : (
-          <div className="space-y-2">
-            <Alert t="info">
-              {pending.length} mahasiswa telah lolos verifikasi berkas sidang dan sedang menunggu plotting dosen penguji oleh Prodi.
-            </Alert>
-            <div className="grid gap-2 sm:grid-cols-2">
-              {pending.map((s) => (
-                <div
-                  key={s.nim}
-                  className="rounded-xl border border-slate-200 bg-slate-50/60 px-3.5 py-2.5 text-xs"
-                >
-                  <p className="font-bold text-[#1d399c]">
-                    {s.name} <span className="font-mono font-normal text-slate-500">({s.nim})</span>
-                  </p>
-                  <p className="text-slate-600 truncate">{s.title}</p>
-                  <p className="text-[11px] text-slate-500 mt-0.5">
-                    Pembimbing: {s.mainSupervisor?.name || '-'}
-                  </p>
-                </div>
-              ))}
-            </div>
-          </div>
-        )}
-      </DsSectionCard>
-
-      {scheduled.length > 0 && (
-        <DsSectionCard className="p-4 sm:p-5 space-y-3">
-          <div className="flex flex-wrap items-center justify-between gap-2">
-            <h3 className="font-bold text-sm sm:text-base text-[#1d399c]">
-              Sidang Terjadwal ({filteredScheduled.length} / {scheduled.length})
-            </h3>
-            <button
+          <div className="flex flex-wrap items-center gap-2.5">
+            <span className="rounded-full bg-[#eef2fa] border border-[#0038BC]/20 px-3 py-1 text-xs font-bold text-[#0038BC] tabular-nums">
+              Total: {filteredScheduled.length}
+            </span>
+            <DsPrimaryButton
               type="button"
               onClick={handlePrintSchedulePdf}
               disabled={filteredScheduled.length === 0}
-              className={staffBtnCls.primary}
             >
               <Printer className="w-4 h-4" />
               Print Jadwal Sidang (Landscape)
-            </button>
+            </DsPrimaryButton>
           </div>
+        </div>
 
-          <div className="grid grid-cols-1 sm:grid-cols-12 gap-2.5">
-            <div className="relative sm:col-span-4">
-              <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
+        <div className="space-y-2.5">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+            <div className="md:col-span-4 relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
               <input
-                type="search"
+                type="text"
                 value={query}
                 onChange={(e) => setQuery(e.target.value)}
-                placeholder="Cari NIM, nama, judul, penguji, no. surat..."
-                className={`${staffInputCls} pl-9`}
+                placeholder="Cari NIM, nama, judul, penguji, ruang..."
+                className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 py-2.5 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 hover:border-[#0038BC]/50 focus:border-[#0038BC] focus:outline-none focus:ring-2 focus:ring-[#0038BC]/15 transition"
               />
             </div>
-            <div className="sm:col-span-2">
+
+            <div className="md:col-span-2">
+              <select
+                value={trackFilter}
+                onChange={(e) => setTrackFilter(e.target.value as 'ALL' | 'SKRIPSI' | 'JURNAL')}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs sm:text-sm font-medium text-slate-700 hover:border-[#0038BC]/50 focus:border-[#0038BC] focus:outline-none focus:ring-2 focus:ring-[#0038BC]/15 transition"
+                aria-label="Filter jalur TA"
+              >
+                <option value="ALL">Semua Jalur</option>
+                <option value="SKRIPSI">Skripsi</option>
+                <option value="JURNAL">Jurnal Mandiri</option>
+              </select>
+            </div>
+
+            <div className="md:col-span-2">
               <select
                 value={dayFilter}
                 onChange={(e) => setDayFilter(e.target.value)}
-                className={staffInputCls}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs sm:text-sm font-medium text-slate-700 hover:border-[#0038BC]/50 focus:border-[#0038BC] focus:outline-none focus:ring-2 focus:ring-[#0038BC]/15 transition"
                 aria-label="Filter hari sidang"
               >
                 <option value="ALL">Semua Hari</option>
@@ -238,11 +258,12 @@ export default function ScheduleDefense() {
                 ))}
               </select>
             </div>
-            <div className="sm:col-span-2">
+
+            <div className="md:col-span-2">
               <select
                 value={roomFilter}
                 onChange={(e) => setRoomFilter(e.target.value)}
-                className={staffInputCls}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs sm:text-sm font-medium text-slate-700 hover:border-[#0038BC]/50 focus:border-[#0038BC] focus:outline-none focus:ring-2 focus:ring-[#0038BC]/15 transition"
                 aria-label="Filter ruangan sidang"
               >
                 <option value="ALL">Semua Ruangan</option>
@@ -253,129 +274,123 @@ export default function ScheduleDefense() {
                 ))}
               </select>
             </div>
-            <div className="sm:col-span-2">
+
+            <div className="md:col-span-2">
               <input
                 type="time"
                 value={timeFilter}
                 onChange={(e) => setTimeFilter(e.target.value)}
-                className={staffInputCls}
+                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2.5 text-xs sm:text-sm text-slate-700 hover:border-[#0038BC]/50 focus:border-[#0038BC] focus:outline-none focus:ring-2 focus:ring-[#0038BC]/15 transition"
                 aria-label="Filter jam sidang"
                 title="Filter jam sidang"
               />
             </div>
-            <div className="sm:col-span-2">
-              <select
-                value={trackFilter}
-                onChange={(e) => setTrackFilter(e.target.value as 'ALL' | 'SKRIPSI' | 'JURNAL')}
-                className={staffInputCls}
-                aria-label="Filter jalur TA"
-              >
-                <option value="ALL">Semua Jalur</option>
-                <option value="SKRIPSI">Skripsi</option>
-                <option value="JURNAL">Jurnal Mandiri</option>
-              </select>
-            </div>
           </div>
 
-          <div className="flex flex-wrap items-center gap-2 text-xs">
-            <label className="inline-flex items-center gap-1.5 text-slate-600">
+          <div className="flex flex-wrap items-center justify-between gap-2 text-xs">
+            <label className="inline-flex items-center gap-2 text-slate-600">
               <span>Tanggal spesifik:</span>
               <input
                 type="date"
                 value={dateFilter}
                 onChange={(e) => setDateFilter(e.target.value)}
-                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs"
+                className="rounded-lg border border-slate-300 bg-white px-2.5 py-1 text-xs focus:border-[#0038BC] focus:outline-none"
               />
             </label>
-            {(dateFilter || dayFilter !== 'ALL' || roomFilter !== 'ALL' || timeFilter || trackFilter !== 'ALL' || query) && (
+            {hasActiveFilter && (
               <button
                 type="button"
-                onClick={() => {
-                  setQuery('');
-                  setDateFilter('');
-                  setDayFilter('ALL');
-                  setRoomFilter('ALL');
-                  setTimeFilter('');
-                  setTrackFilter('ALL');
-                }}
-                className="text-xs font-semibold text-[#e07016] hover:underline cursor-pointer"
+                onClick={resetFilters}
+                className="inline-flex items-center gap-1 rounded-lg border border-[#EF8F00]/50 bg-white px-2.5 py-1 font-semibold text-[#EF8F00] hover:bg-[#FDF5EC] transition cursor-pointer"
               >
+                <RotateCcw className="w-3.5 h-3.5" />
                 Reset Filter
               </button>
             )}
           </div>
+        </div>
 
-          {filteredScheduled.length === 0 ? (
-            <Alert t="info">Tidak ada jadwal sidang yang sesuai dengan filter.</Alert>
-          ) : (
-            <div className="space-y-3">
-              {filteredScheduled.map((s) => (
-              <div
-                key={s.nim}
-                className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-3"
-              >
-                <div className="flex flex-wrap items-center justify-between gap-2">
-                  <div>
-                    <div className="flex flex-wrap items-center gap-2">
-                      <span className="font-bold text-sm text-[#1d399c]">{s.name}</span>
-                      <span className="font-mono text-xs text-slate-500">({s.nim})</span>
-                      <Badge s="APPROVED" />
-                    </div>
-                    <p className="text-xs text-slate-700 mt-0.5">{s.title}</p>
-                    {s.suratPermohonan?.nomorSurat && (
-                      <p className="text-[11px] text-slate-500 mt-0.5">
-                        No. Surat: <b className="text-slate-700">{s.suratPermohonan.nomorSurat}</b>
+        {scheduled.length === 0 ? (
+          <Alert>Belum ada sidang Tugas Akhir yang dijadwalkan.</Alert>
+        ) : filteredScheduled.length === 0 ? (
+          <Alert t="info">Tidak ada jadwal sidang yang cocok dengan pencarian atau filter.</Alert>
+        ) : (
+          <div className="overflow-x-auto rounded-2xl border border-[#EEEEEE]">
+            <table className="w-full text-left text-xs sm:text-sm border-collapse">
+              <thead>
+                <tr className="bg-[#EEEEEE]/60 border-b border-[#EEEEEE] text-[#0038BC] font-bold">
+                  <th className="py-3 px-3 w-12 text-center">No</th>
+                  <th className="py-3 px-3 text-center">Mahasiswa (Nama/NPM)</th>
+                  <th className="py-3 px-3 text-center">Jalur</th>
+                  <th className="py-3 px-3 text-center">Jadwal &amp; Ruang</th>
+                  <th className="py-3 px-3 text-center">Dosen Penguji</th>
+                  <th className="py-3 px-3 text-center">Status</th>
+                  <th className="py-3 px-3 text-center">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-[#EEEEEE]">
+                {filteredScheduled.map((s, idx) => (
+                  <tr key={s.nim} className="hover:bg-[#eef2fa]/35 transition-colors align-middle">
+                    <td className="py-3.5 px-3 text-center font-semibold text-slate-400 tabular-nums">
+                      {idx + 1}
+                    </td>
+                    <td className="py-3.5 px-3 max-w-60">
+                      <p className="font-bold text-slate-900 leading-snug">{s.name}</p>
+                      <p className="font-mono text-xs text-slate-500">{s.nim}</p>
+                      <p className="text-[11px] text-slate-500 line-clamp-1 mt-0.5">{s.title || '-'}</p>
+                    </td>
+                    <td className="py-3.5 px-3 text-center whitespace-nowrap">
+                      <span className="font-medium text-slate-800">{formatTrackLabel(s.track)}</span>
+                      <span className="block text-[11px] text-slate-500">Reg. {s.regular}</span>
+                    </td>
+                    <td className="py-3.5 px-3 text-xs space-y-1 whitespace-nowrap">
+                      <p className="flex items-center gap-1.5 text-slate-800 font-semibold">
+                        <Calendar className="h-3.5 w-3.5 text-[#EF8F00] shrink-0" />
+                        {getIndoDayName(s.schedule?.date)}, {fmtDate(s.schedule?.date)}
                       </p>
-                    )}
-                  </div>
-                  <button
-                    type="button"
-                    onClick={() => openEditSchedule(s)}
-                    className={staffBtnCls.outlineBlueSm}
-                  >
-                    <Edit3 className="w-3.5 h-3.5" />
-                    Kelola Jadwal / No. Surat
-                  </button>
-                </div>
-
-                <div className="grid gap-3 sm:grid-cols-3 text-xs">
-                  <div className="rounded-xl border border-slate-200 bg-white p-3 space-y-1.5">
-                    <p className="font-bold text-[#1d399c] uppercase text-[11px]">Jadwal</p>
-                    <p className="flex items-center gap-1.5 text-slate-800">
-                      <Calendar className="h-3.5 w-3.5 text-[#e07016]" />
-                      {getIndoDayName(s.schedule?.date)}, {fmtDate(s.schedule?.date)}
-                    </p>
-                    <p className="flex items-center gap-1.5 text-slate-800">
-                      <Clock className="h-3.5 w-3.5 text-[#e07016]" />
-                      {s.schedule?.time} WIB
-                    </p>
-                    <p className="flex items-center gap-1.5 text-slate-800">
-                      <MapPin className="h-3.5 w-3.5 text-[#e07016]" />
-                      {s.schedule?.room}
-                    </p>
-                  </div>
-
-                  <div className="sm:col-span-2 rounded-xl border border-slate-200 bg-white p-3 space-y-1.5">
-                    <p className="font-bold text-[#1d399c] uppercase text-[11px]">Dosen Penguji (Plot Prodi)</p>
-                    <div className="flex flex-wrap gap-2">
-                      {(s.examiners ?? []).map((ex, idx) => (
-                        <span
-                          key={ex.id}
-                          className="inline-flex items-center gap-1.5 rounded-lg border border-blue-200 bg-blue-50/70 px-2.5 py-1 text-xs font-semibold text-[#1d399c]"
-                        >
-                          <UserCheck className="w-3.5 h-3.5 text-[#e07016]" />
-                          Penguji {idx + 1}: {ex.name}
-                        </span>
-                      ))}
-                    </div>
-                  </div>
-                </div>
-              </div>
-            ))}
-            </div>
-          )}
-        </DsSectionCard>
-      )}
+                      <p className="flex items-center gap-1.5 text-slate-700">
+                        <Clock className="h-3.5 w-3.5 text-[#EF8F00] shrink-0" />
+                        {s.schedule?.time}
+                        {s.schedule?.endTime ? ` – ${s.schedule.endTime}` : ''} WIB
+                      </p>
+                      <p className="flex items-center gap-1.5 text-slate-700">
+                        <MapPin className="h-3.5 w-3.5 text-[#EF8F00] shrink-0" />
+                        {s.schedule?.room}
+                      </p>
+                    </td>
+                    <td className="py-3.5 px-3">
+                      <div className="flex flex-col gap-1">
+                        {(s.examiners ?? []).map((ex, i) => (
+                          <span
+                            key={ex.id}
+                            className="inline-flex items-center gap-1.5 rounded-lg border border-[#0038BC]/20 bg-[#eef2fa] px-2 py-0.5 text-[11px] font-semibold text-[#0038BC]"
+                          >
+                            <UserCheck className="w-3 h-3 text-[#EF8F00] shrink-0" />
+                            Penguji {i + 1}: {ex.name}
+                          </span>
+                        ))}
+                      </div>
+                    </td>
+                    <td className="py-3.5 px-3 text-center whitespace-nowrap">
+                      <Badge s={s.defenseStatus || 'APPROVED'} />
+                    </td>
+                    <td className="py-3.5 px-3 text-center whitespace-nowrap">
+                      <button
+                        type="button"
+                        onClick={() => openEditSchedule(s)}
+                        className={staffBtnCls.outlineBlueSm}
+                      >
+                        <Edit3 className="w-3.5 h-3.5" />
+                        Ubah Jadwal
+                      </button>
+                    </td>
+                  </tr>
+                ))}
+              </tbody>
+            </table>
+          </div>
+        )}
+      </DsSectionCard>
 
       {editingStudent && (
         <div
@@ -385,15 +400,15 @@ export default function ScheduleDefense() {
           onClick={() => setEditingStudent(null)}
         >
           <div
-            className="w-full max-w-lg rounded-2xl border border-slate-200 bg-white p-5 shadow-2xl space-y-4"
+            className="w-full max-w-lg rounded-3xl border border-[#EEEEEE] bg-white p-5 sm:p-6 shadow-2xl space-y-4"
             onClick={(e) => e.stopPropagation()}
           >
-            <div className="flex items-start justify-between gap-2 border-b border-slate-200 pb-3">
+            <div className="flex items-start justify-between gap-2 border-b border-[#EEEEEE] pb-3">
               <div>
-                <h3 className="text-base font-bold text-[#1d399c]">
-                  Kelola Jadwal &amp; No. Surat — {editingStudent.name}
+                <h3 className="text-base font-bold text-[#0038BC]">
+                  Kelola Jadwal Sidang — {editingStudent.name}
                 </h3>
-                <p className="text-xs text-slate-500">NIM {editingStudent.nim}</p>
+                <p className="text-xs text-slate-500 font-mono">NIM {editingStudent.nim}</p>
               </div>
               <button
                 type="button"
@@ -405,8 +420,8 @@ export default function ScheduleDefense() {
             </div>
 
             <div className="grid gap-3 sm:grid-cols-2">
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Tanggal Sidang</label>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold text-[#0038BC] mb-1">Tanggal Sidang</label>
                 <input
                   type="date"
                   value={editDate}
@@ -415,7 +430,7 @@ export default function ScheduleDefense() {
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Jam Sidang (WIB)</label>
+                <label className="block text-xs font-bold text-[#0038BC] mb-1">Jam Mulai (WIB)</label>
                 <input
                   type="time"
                   value={editTime}
@@ -424,7 +439,16 @@ export default function ScheduleDefense() {
                 />
               </div>
               <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Ruangan</label>
+                <label className="block text-xs font-bold text-[#0038BC] mb-1">Jam Selesai (WIB)</label>
+                <input
+                  type="time"
+                  value={editEndTime}
+                  onChange={(e) => setEditEndTime(e.target.value)}
+                  className={staffInputCls}
+                />
+              </div>
+              <div className="sm:col-span-2">
+                <label className="block text-xs font-bold text-[#0038BC] mb-1">Ruangan</label>
                 <input
                   type="text"
                   value={editRoom}
@@ -432,19 +456,9 @@ export default function ScheduleDefense() {
                   className={staffInputCls}
                 />
               </div>
-              <div>
-                <label className="block text-xs font-bold text-slate-700 mb-1">Nomor Surat</label>
-                <input
-                  type="text"
-                  value={editNomorSurat}
-                  onChange={(e) => setEditNomorSurat(e.target.value)}
-                  placeholder="Contoh: 012/IF-UTama/TA/XII/2026"
-                  className={staffInputCls}
-                />
-              </div>
             </div>
 
-            <div className="flex justify-end gap-2 border-t border-slate-200 pt-3">
+            <div className="flex justify-end gap-2 border-t border-[#EEEEEE] pt-3">
               <button
                 type="button"
                 onClick={() => setEditingStudent(null)}

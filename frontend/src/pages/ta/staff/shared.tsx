@@ -8,6 +8,9 @@ import {
   isImageFileName,
 } from '../../kp/mahasiswa/shared';
 import {
+  TA_ANNOUNCEMENTS_UPDATED_EVENT,
+  TA_DOC_SETTINGS_UPDATED_EVENT,
+  TA_STUDENTS_UPDATED_EVENT,
   taStaffApi,
   type Snapshot,
   type TaCompletionStage,
@@ -72,16 +75,26 @@ export const fmtSize = (bytes: number) =>
 /* ───────────────────────── Hooks & Status Bersama ───────────────────────── */
 
 export function useSnapshot() {
-  const [data, setData] = useState<Snapshot | null>(null);
-  const [loading, setLoading] = useState(true);
+  const [data, setData] = useState<Snapshot | null>(() => taStaffApi.getCachedSnapshot());
+  const [loading, setLoading] = useState(() => !taStaffApi.getCachedSnapshot());
   const [error, setError] = useState<string | null>(null);
 
-  const reload = useCallback(async () => {
+  const reload = useCallback(async (force = false) => {
+    const hasCached = Boolean(taStaffApi.getCachedSnapshot());
+    if (!hasCached && !force) {
+      setLoading(true);
+    }
     try {
       setError(null);
-      setData(await taStaffApi.getSnapshot());
-    } catch {
-      setError('Data tidak dapat dimuat. Coba lagi.');
+      setData(await taStaffApi.getSnapshot({ force }));
+    } catch (err) {
+      if (!hasCached) {
+        setError(
+          err instanceof Error && err.message
+            ? err.message
+            : 'Data tidak dapat dimuat. Coba lagi.',
+        );
+      }
     } finally {
       setLoading(false);
     }
@@ -89,6 +102,17 @@ export function useSnapshot() {
 
   useEffect(() => {
     void reload();
+    const onSync = () => {
+      void reload(true);
+    };
+    window.addEventListener(TA_STUDENTS_UPDATED_EVENT, onSync);
+    window.addEventListener(TA_DOC_SETTINGS_UPDATED_EVENT, onSync);
+    window.addEventListener(TA_ANNOUNCEMENTS_UPDATED_EVENT, onSync);
+    return () => {
+      window.removeEventListener(TA_STUDENTS_UPDATED_EVENT, onSync);
+      window.removeEventListener(TA_DOC_SETTINGS_UPDATED_EVENT, onSync);
+      window.removeEventListener(TA_ANNOUNCEMENTS_UPDATED_EVENT, onSync);
+    };
   }, [reload]);
 
   return { data, loading, error, reload };

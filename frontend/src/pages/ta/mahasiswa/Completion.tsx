@@ -184,9 +184,6 @@ export default function Completion() {
             <h2 className="font-bold text-base sm:text-lg text-[#0038BC]">
               Penyelesaian Tugas Akhir
             </h2>
-            <p className="text-xs text-slate-500">
-              Unggah berkas prasyarat cetak (Tahap 1) dan bukti penyerahan perpustakaan (Tahap 2).
-            </p>
           </div>
         </div>
 

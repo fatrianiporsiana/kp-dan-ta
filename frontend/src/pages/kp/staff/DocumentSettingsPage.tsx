@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -19,25 +19,23 @@ import { Alert, AutoTextarea } from '../../../components/ui';
 import { DsSectionCard } from '../../../components/DesignSystem';
 import { ActionPopup, useActionPopup } from '../../../components/ActionPopup';
 import {
-  DEFAULT_KP_DOC_SETTINGS,
   MAX_WORD_TEMPLATE_MB,
   formatRentangTanggalIndo,
   formatTanggalIndo,
   isValidDateRange,
   isWordTemplateFile,
   kpStaffApi,
-  readFileAsTemplateMeta,
   type KpAnnouncement,
   type KpDocumentSettings,
   type UploadedTemplateMeta,
 } from './api';
 import {
   ConfirmPopup,
+  LoadError,
   StaffFileReaderModal,
+  StaffLoadingCard,
   formatFileSizeLabel,
-  resolveStaffFilePreview,
   staffBtnCls,
-  staffCardInteractiveCls,
   staffInputCls,
   type StaffPreviewTarget,
 } from './shared';
@@ -63,19 +61,15 @@ function SubPageHeader({
   rightAction?: React.ReactNode;
 }) {
   return (
-    <DsSectionCard className="p-4 sm:p-5">
+    <DsSectionCard className="p-5 sm:p-6 border border-[#EEEEEE] bg-white rounded-3xl shadow-lg">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
-          <button
-            type="button"
-            onClick={onBack}
-            className={staffBtnCls.outlineBlueSm}
-          >
+          <button type="button" onClick={onBack} className={staffBtnCls.outlineBlueSm}>
             <ArrowLeft className="w-4 h-4" />
             Kembali
           </button>
           <div className="min-w-0">
-            <h2 className="font-bold text-base sm:text-lg text-[#1d399c] truncate">{title}</h2>
+            <h2 className="font-bold text-lg sm:text-xl text-[#0038BC] truncate">{title}</h2>
             {subtitle && <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>}
           </div>
         </div>
@@ -100,7 +94,7 @@ function SettingsMenuHome({
     {
       to: '/app/pengaturan-kp/template',
       title: 'Template Dokumen KP',
-      desc: 'Kelola template Word Laporan KP dan Kuesioner KP untuk diunduh mahasiswa.',
+      desc: 'Kelola template Word Laporan KP & Kuesioner KP.',
       meta: `Laporan: ${settings.templateFormKp?.name || 'Default'} • Kuesioner: ${
         settings.templateKuesioner?.name || 'Default'
       }`,
@@ -108,38 +102,41 @@ function SettingsMenuHome({
     },
     {
       to: '/app/pengaturan-kp/periode',
-      title: 'Periode Tanggal Kartu Bimbingan KP',
-      desc: 'Atur rentang Tanggal Mulai dan Tanggal Selesai Kartu Bimbingan KP.',
-      meta: `Periode aktif: ${formatRentangTanggalIndo(
+      title: 'Periode Kartu Bimbingan KP',
+      desc: 'Atur tanggal mulai dan selesai Kartu Bimbingan KP.',
+      meta: formatRentangTanggalIndo(
         settings.tanggalMulaiBimbingan,
         settings.tanggalSelesaiBimbingan,
-      )}`,
+      ),
       Icon: CalendarClock,
     },
     {
       to: '/app/pengaturan-kp/pengumuman',
       title: 'Pengumuman KP',
-      desc: 'Buat, lihat, revisi, atau hapus pengumuman informasi KP bagi mahasiswa.',
-      meta: `${announcements.length} pengumuman aktif`,
+      desc: 'Kelola pengumuman resmi KP untuk mahasiswa.',
+      meta: `${announcements.length} pengumuman`,
       Icon: Megaphone,
     },
   ];
 
   return (
-    <div className="space-y-4">
-      <DsSectionCard className="p-4 sm:p-5">
+    <DsSectionCard className="p-5 sm:p-6 space-y-5 border border-[#EEEEEE] bg-white rounded-3xl shadow-lg">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EEEEEE] pb-4">
         <div className="flex items-center gap-3">
-          <span className="rounded-xl bg-orange-50 text-[#e07016] p-2.5">
-            <Settings className="w-5 h-5" />
+          <span
+            className="rounded-xl p-2.5 shrink-0 inline-flex items-center justify-center"
+            style={{ backgroundColor: '#FDF5EC', color: '#EF8F00' }}
+          >
+            <Settings className="h-5 w-5" strokeWidth={2} style={{ color: '#EF8F00' }} />
           </span>
           <div>
-            <h2 className="font-bold text-lg text-[#1d399c]">Pengaturan KP</h2>
-            <p className="text-xs text-slate-500">
-              Pilih kategori pengaturan yang ingin dikelola untuk modul Kerja Praktek.
+            <h2 className="font-bold text-xl text-[#0038BC] leading-tight">Pengaturan KP</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Template dokumen, periode kartu bimbingan, dan pengumuman KP.
             </p>
           </div>
         </div>
-      </DsSectionCard>
+      </div>
 
       <div className="grid grid-cols-1 md:grid-cols-3 gap-4">
         {menuItems.map(({ to, title, desc, meta, Icon }) => (
@@ -147,27 +144,25 @@ function SettingsMenuHome({
             key={to}
             type="button"
             onClick={() => nav(to)}
-            className={`group p-5 text-left flex flex-col justify-between gap-4 cursor-pointer ${staffCardInteractiveCls}`}
+            className="group rounded-2xl border border-[#EEEEEE] bg-white p-5 text-left flex flex-col justify-between gap-4 hover:border-[#0038BC]/50 hover:bg-[#eef2fa]/30 transition cursor-pointer"
           >
-            <div className="space-y-3">
+            <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="rounded-xl bg-orange-50 text-[#e07016] group-hover:bg-blue-700 group-hover:text-white p-2.5 transition-colors">
-                  <Icon className="w-5 h-5" />
+                <span className="rounded-xl bg-[#FDF5EC] text-[#EF8F00] group-hover:bg-[#0038BC] group-hover:text-white p-2.5 transition-colors">
+                  <Icon className="w-4 h-4" />
                 </span>
-                <ArrowRight className="w-4 h-4 text-blue-600 group-hover:translate-x-0.5 transition-transform" />
+                <ArrowRight className="w-4 h-4 text-[#0038BC] group-hover:translate-x-0.5 transition-transform" />
               </div>
-              <div>
-                <h3 className="font-bold text-sm text-[#1d399c]">{title}</h3>
-                <p className="mt-1 text-xs text-slate-600 leading-relaxed">{desc}</p>
-              </div>
+              <h3 className="font-bold text-sm text-[#0038BC]">{title}</h3>
+              <p className="text-xs text-slate-600">{desc}</p>
             </div>
-            <p className="rounded-lg bg-slate-50 border border-slate-200/80 px-3 py-2 text-[11px] font-medium text-slate-600 truncate">
+            <span className="inline-block w-fit max-w-full truncate rounded-full bg-[#eef2fa] border border-[#0038BC]/20 px-2.5 py-0.5 text-[11px] font-bold text-[#0038BC]">
               {meta}
-            </p>
+            </span>
           </button>
         ))}
       </div>
-    </div>
+    </DsSectionCard>
   );
 }
 
@@ -183,14 +178,31 @@ function TemplateSettingsView({
   const nav = useNavigate();
   const { popup, showSuccess, showError, closePopup } = useActionPopup();
 
-  const [stagedKp, setStagedKp] = useState<UploadedTemplateMeta | null>(null);
-  const [stagedKuesioner, setStagedKuesioner] = useState<UploadedTemplateMeta | null>(null);
   const [stagedFiles, setStagedFiles] = useState<{ kp?: File; kuesioner?: File }>({});
-  const [uploadingSlot, setUploadingSlot] = useState<'kp' | 'kuesioner' | null>(null);
+  const [validatingSlot, setValidatingSlot] = useState<'kp' | 'kuesioner' | null>(null);
   const [savingSlot, setSavingSlot] = useState<'kp' | 'kuesioner' | null>(null);
   const [deleteTarget, setDeleteTarget] = useState<'kp' | 'kuesioner' | null>(null);
   const [deleting, setDeleting] = useState(false);
   const [preview, setPreview] = useState<StaffPreviewTarget | null>(null);
+  const blobUrlRef = useRef<string | null>(null);
+
+  const revokeBlobUrl = () => {
+    if (blobUrlRef.current) {
+      URL.revokeObjectURL(blobUrlRef.current);
+      blobUrlRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      revokeBlobUrl();
+    };
+  }, []);
+
+  const handleClosePreview = () => {
+    revokeBlobUrl();
+    setPreview(null);
+  };
 
   const handleStageWordFile = async (slot: 'kp' | 'kuesioner', file?: File) => {
     if (!file) return;
@@ -203,7 +215,7 @@ function TemplateSettingsView({
       return;
     }
 
-    setUploadingSlot(slot);
+    setValidatingSlot(slot);
     try {
       const validWord = await isWordTemplateFile(file);
       if (!validWord) {
@@ -213,28 +225,20 @@ function TemplateSettingsView({
         );
         return;
       }
-
-      const meta = await readFileAsTemplateMeta(file);
       setStagedFiles((prev) => ({ ...prev, [slot]: file }));
-      if (slot === 'kp') {
-        setStagedKp(meta);
-      } else {
-        setStagedKuesioner(meta);
-      }
     } catch (err) {
       showError(
         'Gagal Membaca Berkas',
-        err instanceof Error ? err.message : 'Gagal membaca file Word. Coba pilih ulang file.',
+        err instanceof Error ? err.message : 'Gagal membaca file Word.',
       );
     } finally {
-      setUploadingSlot(null);
+      setValidatingSlot(null);
     }
   };
 
   const handleSaveSlot = async (slot: 'kp' | 'kuesioner') => {
-    const staged = slot === 'kp' ? stagedKp : stagedKuesioner;
     const rawFile = stagedFiles[slot];
-    if (!staged || !rawFile) return;
+    if (!rawFile) return;
 
     setSavingSlot(slot);
     try {
@@ -245,17 +249,7 @@ function TemplateSettingsView({
         delete next[slot];
         return next;
       });
-      if (slot === 'kp') {
-        setStagedKp(null);
-      } else {
-        setStagedKuesioner(null);
-      }
-      showSuccess(
-        'Template Berhasil Disimpan',
-        slot === 'kp'
-          ? `Template Laporan KP (${staged.name}) berhasil diunggah dan disimpan ke server.`
-          : `Template Kuesioner KP (${staged.name}) berhasil diunggah dan disimpan ke server.`,
-      );
+      showSuccess('Template Disimpan', `${rawFile.name} berhasil diunggah ke server.`);
     } catch (err) {
       showError(
         'Gagal Menyimpan Template',
@@ -266,35 +260,44 @@ function TemplateSettingsView({
     }
   };
 
-  const handlePreviewMeta = async (slot: 'kp' | 'kuesioner', meta: UploadedTemplateMeta) => {
-    const label = slot === 'kp' ? 'Template Laporan KP' : 'Template Kuesioner KP';
-    if (meta.kode && !meta.dataUrl) {
-      try {
-        const url = await kpStaffApi.fetchTemplateBlobUrl(meta.kode);
-        setPreview({
-          label,
-          fileName: meta.name,
-          url,
-          kind: meta.name.toLowerCase().endsWith('.pdf') ? 'pdf' : 'word',
-          size: meta.size,
-          updatedAt: meta.updatedAt,
-        });
-        return;
-      } catch (err) {
-        showError(
-          'Pratinjau Gagal',
-          err instanceof Error ? err.message : `Template "${label}" tidak dapat dimuat.`,
-        );
-        return;
-      }
+  const handlePreviewTemplate = async (
+    slot: 'kp' | 'kuesioner',
+    title: string,
+    meta?: UploadedTemplateMeta,
+  ) => {
+    const staged = stagedFiles[slot];
+    if (staged) {
+      revokeBlobUrl();
+      const url = URL.createObjectURL(staged);
+      blobUrlRef.current = url;
+      setPreview({
+        label: title,
+        fileName: staged.name,
+        url,
+        kind: 'word',
+        size: staged.size,
+      });
+      return;
     }
-    setPreview(
-      await resolveStaffFilePreview(slot, label, meta.name, undefined, {
+    if (!meta?.kode) return;
+    try {
+      const url = await kpStaffApi.fetchTemplateBlobUrl(meta.kode);
+      revokeBlobUrl();
+      blobUrlRef.current = url;
+      setPreview({
+        label: title,
+        fileName: meta.name,
+        url,
+        kind: meta.name.toLowerCase().endsWith('.pdf') ? 'pdf' : 'word',
         size: meta.size,
-        dataUrl: meta.dataUrl,
         updatedAt: meta.updatedAt,
-      }),
-    );
+      });
+    } catch (err) {
+      showError(
+        'Pratinjau Gagal',
+        err instanceof Error ? err.message : `Template "${title}" tidak dapat dimuat.`,
+      );
+    }
   };
 
   const handleConfirmDelete = async () => {
@@ -303,10 +306,8 @@ function TemplateSettingsView({
     try {
       await kpStaffApi.deleteKpTemplate(deleteTarget);
       await onReload();
-      const label =
-        deleteTarget === 'kp' ? 'Template Laporan KP' : 'Template Kuesioner KP';
       setDeleteTarget(null);
-      showSuccess('Template Dihapus', `${label} dikembalikan ke template bawaan default.`);
+      showSuccess('Template Dihapus', 'Template dikembalikan ke bawaan default.');
     } catch (err) {
       setDeleteTarget(null);
       showError(
@@ -321,133 +322,126 @@ function TemplateSettingsView({
   const renderSlotCard = (
     slot: 'kp' | 'kuesioner',
     title: string,
-    desc: string,
     defaultFileName: string,
     savedMeta?: UploadedTemplateMeta,
-    stagedMeta?: UploadedTemplateMeta | null,
   ) => {
-    const isBusy = savingSlot === slot || uploadingSlot === slot;
+    const stagedFile = stagedFiles[slot];
+    const isBusy = savingSlot === slot || validatingSlot === slot;
+    const hasCustom = Boolean(stagedFile || savedMeta);
+    const activeName = stagedFile?.name || savedMeta?.name || `${defaultFileName} (default)`;
+    const activeSize = stagedFile?.size ?? savedMeta?.size;
+
     return (
-      <DsSectionCard className="p-4 sm:p-5 space-y-3.5">
-        <div className="flex items-start justify-between gap-2 border-b border-slate-100 pb-3">
+      <div className="rounded-2xl border border-[#EEEEEE] bg-[#EEEEEE]/35 p-4 space-y-3">
+        <div className="flex items-start justify-between gap-2">
           <div>
-            <h3 className="font-bold text-sm text-[#1d399c] inline-flex items-center gap-1.5">
-              <FileText className="w-4 h-4 text-[#e07016]" />
+            <h3 className="font-bold text-sm text-[#0038BC] inline-flex items-center gap-1.5">
+              <FileText className="w-4 h-4 text-[#EF8F00]" />
               {title}
             </h3>
-            <p className="text-xs text-slate-500 mt-1">{desc}</p>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Format: .doc / .docx · Maks. {MAX_WORD_TEMPLATE_MB} MB
+            </p>
           </div>
-          {savedMeta && (
-            <div className="flex items-center gap-1.5 shrink-0">
-              <button
-                type="button"
-                aria-label={`Pratinjau ${title}`}
-                title="Pratinjau dokumen"
-                onClick={() => void handlePreviewMeta(slot, savedMeta)}
-                className={staffBtnCls.iconBlue}
-              >
-                <Eye className="w-4 h-4" />
-              </button>
-              <button
-                type="button"
-                aria-label={`Hapus ${title}`}
-                title="Hapus template unggahan"
-                onClick={() => setDeleteTarget(slot)}
-                className={staffBtnCls.iconRed}
-              >
-                <Trash2 className="w-4 h-4" />
-              </button>
-            </div>
-          )}
-        </div>
-
-        <div className="rounded-xl bg-blue-50/70 border border-blue-100 p-3 text-xs text-slate-700 flex items-center justify-between gap-2">
-          <div className="flex items-center gap-2 min-w-0">
-            <CheckCircle2 className="w-4 h-4 text-blue-700 shrink-0" />
-            <span className="truncate">
-              Aktif: <b>{savedMeta?.name || `${defaultFileName} (default)`}</b>
-            </span>
-          </div>
-          {savedMeta && (
-            <span className="text-[11px] text-slate-500 shrink-0">
-              {formatFileSizeLabel(savedMeta.size)}
-            </span>
-          )}
-        </div>
-
-        <label
-          onDragOver={(e) => e.preventDefault()}
-          onDrop={(e) => {
-            e.preventDefault();
-            void handleStageWordFile(slot, e.dataTransfer.files?.[0]);
-          }}
-          className="block rounded-xl border border-dashed border-slate-300 hover:border-blue-500 hover:bg-blue-50/40 active:bg-blue-100/60 bg-slate-50/70 p-3.5 text-xs cursor-pointer transition"
-        >
-          <span className="font-semibold text-blue-800 block mb-1.5">
-            {uploadingSlot === slot
-              ? 'Memproses berkas Word…'
-              : savedMeta
-              ? 'Pilih Berkas Pengganti (.doc / .docx)'
-              : 'Pilih Berkas Word (.doc / .docx)'}
+          <span
+            className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+              stagedFile
+                ? 'bg-[#FDF5EC] text-[#EF8F00] border border-[#EF8F00]/30'
+                : savedMeta
+                ? 'bg-[#eef2fa] text-[#0038BC] border border-[#0038BC]/20'
+                : 'bg-slate-100 text-slate-600 border border-slate-200'
+            }`}
+          >
+            {stagedFile ? 'Siap Simpan' : savedMeta ? 'Kustom' : 'Default'}
           </span>
-          <input
-            type="file"
-            accept=".doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-            className="block w-full text-xs text-slate-600 file:mr-3 file:rounded-lg file:border-0 file:bg-blue-700 file:px-3 file:py-1.5 file:text-xs file:font-semibold file:text-white hover:file:bg-blue-800 active:file:bg-blue-900 cursor-pointer"
-            onChange={(e) => {
-              void handleStageWordFile(slot, e.target.files?.[0]);
-              e.currentTarget.value = '';
-            }}
-          />
-        </label>
+        </div>
 
-        {stagedMeta && (
-          <div className="rounded-xl border border-blue-200 bg-blue-50/50 p-3 space-y-2.5 text-xs">
-            <div className="flex items-center justify-between gap-2">
-              <div className="min-w-0">
-                <p className="font-bold text-blue-900 truncate">
-                  Berkas siap disimpan: {stagedMeta.name}
-                </p>
-                <p className="text-[11px] text-slate-600">
-                  Ukuran: {formatFileSizeLabel(stagedMeta.size)} • Belum disimpan
-                </p>
-              </div>
+        <div className="rounded-xl border border-[#EEEEEE] bg-white p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="min-w-0">
+            <p className="font-semibold text-slate-800 truncate">{activeName}</p>
+            <p className="text-[11px] text-slate-500">
+              {stagedFile
+                ? `${formatFileSizeLabel(activeSize)} · Belum disimpan`
+                : savedMeta
+                ? `${formatFileSizeLabel(activeSize)} · Diunggah ${formatTanggalIndo(savedMeta.updatedAt)}`
+                : 'Template bawaan sistem'}
+            </p>
+          </div>
+          {hasCustom && (
+            <div className="flex items-center gap-1.5">
               <button
                 type="button"
-                onClick={() => void handlePreviewMeta(slot, stagedMeta)}
-                className={staffBtnCls.outlineBlue}
+                onClick={() => void handlePreviewTemplate(slot, title, savedMeta)}
+                className={staffBtnCls.outlineBlueSm}
               >
                 <Eye className="w-3.5 h-3.5" />
                 Pratinjau
               </button>
+              {savedMeta && !stagedFile && (
+                <button
+                  type="button"
+                  aria-label={`Hapus ${title}`}
+                  onClick={() => setDeleteTarget(slot)}
+                  className={staffBtnCls.iconRed}
+                  title="Hapus template unggahan"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              )}
             </div>
-          </div>
-        )}
-
-        <div className="flex justify-end gap-2 pt-1">
-          {stagedMeta && (
-            <button
-              type="button"
-              disabled={isBusy}
-              onClick={() =>
-                slot === 'kp' ? setStagedKp(null) : setStagedKuesioner(null)
-              }
-              className={staffBtnCls.outlineBlue}
-            >
-              Batal
-            </button>
           )}
-          <button
-            type="button"
-            disabled={!stagedMeta || isBusy}
-            onClick={() => void handleSaveSlot(slot)}
-            className={staffBtnCls.save}
-          >
-            <Save className="w-4 h-4" />
-            {savingSlot === slot ? 'Menyimpan…' : 'Simpan'}
-          </button>
         </div>
-      </DsSectionCard>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <label
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              void handleStageWordFile(slot, e.dataTransfer.files?.[0]);
+            }}
+            className={`${staffBtnCls.outlineBlueSm} border-dashed`}
+          >
+            <FileUp className="w-3.5 h-3.5" />
+            {validatingSlot === slot ? 'Memproses…' : 'Pilih File (.doc / .docx)'}
+            <input
+              type="file"
+              accept=".doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              className="hidden"
+              onChange={(e) => {
+                void handleStageWordFile(slot, e.target.files?.[0]);
+                e.currentTarget.value = '';
+              }}
+            />
+          </label>
+          {stagedFile && (
+            <>
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() =>
+                  setStagedFiles((prev) => {
+                    const next = { ...prev };
+                    delete next[slot];
+                    return next;
+                  })
+                }
+                className={staffBtnCls.outlineBlueSm}
+              >
+                Batal
+              </button>
+              <button
+                type="button"
+                disabled={isBusy}
+                onClick={() => void handleSaveSlot(slot)}
+                className={staffBtnCls.save}
+              >
+                <Save className="w-3.5 h-3.5" />
+                {savingSlot === slot ? 'Menyimpan…' : 'Simpan'}
+              </button>
+            </>
+          )}
+        </div>
+      </div>
     );
   };
 
@@ -455,38 +449,36 @@ function TemplateSettingsView({
     <div className="space-y-4">
       <SubPageHeader
         title="Template Dokumen KP"
-        subtitle="Unggah atau perbarui template Word (.doc / .docx), lalu klik Simpan."
+        subtitle="Template Word Laporan KP dan Kuesioner KP."
         onBack={() => nav('/app/pengaturan-kp')}
       />
 
-      <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-        {renderSlotCard(
-          'kp',
-          'Template Laporan KP (Word)',
-          'Template laporan KP yang akan diunduh mahasiswa di dashboard.',
-          'laporan-kp.docx',
-          settings.templateFormKp,
-          stagedKp,
-        )}
-        {renderSlotCard(
-          'kuesioner',
-          'Template Kuesioner KP (Word)',
-          'Template kuesioner pembimbing lapangan yang akan diunduh mahasiswa.',
-          'kuesioner-kp.docx',
-          settings.templateKuesioner,
-          stagedKuesioner,
-        )}
-      </div>
+      <DsSectionCard className="p-5 sm:p-6 border border-[#EEEEEE] bg-white rounded-3xl shadow-lg">
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          {renderSlotCard(
+            'kp',
+            'Template Laporan KP',
+            'laporan-kp.docx',
+            settings.templateFormKp,
+          )}
+          {renderSlotCard(
+            'kuesioner',
+            'Template Kuesioner KP',
+            'kuesioner-kp.docx',
+            settings.templateKuesioner,
+          )}
+        </div>
+      </DsSectionCard>
 
       <ConfirmPopup
         open={Boolean(deleteTarget)}
         title="Hapus Template Unggahan?"
-        message="Template unggahan akan dihapus dan sistem kembali menggunakan template bawaan default."
+        message="Template akan dikembalikan ke bawaan default."
         loading={deleting}
         onCancel={() => setDeleteTarget(null)}
         onConfirm={() => void handleConfirmDelete()}
       />
-      <StaffFileReaderModal preview={preview} onClose={() => setPreview(null)} />
+      <StaffFileReaderModal preview={preview} onClose={handleClosePreview} />
       <ActionPopup popup={popup} onClose={closePopup} />
     </div>
   );
@@ -494,7 +486,13 @@ function TemplateSettingsView({
 
 /* ───────────────────────── 3. Sub-Halaman Periode Kartu Bimbingan KP ───────────────────────── */
 
-function PeriodeKartuSettingsView({ settings }: { settings: KpDocumentSettings }) {
+function PeriodeKartuSettingsView({
+  settings,
+  onReload,
+}: {
+  settings: KpDocumentSettings;
+  onReload: () => Promise<void>;
+}) {
   const nav = useNavigate();
   const { popup, showSuccess, showError, closePopup } = useActionPopup();
 
@@ -525,17 +523,15 @@ function PeriodeKartuSettingsView({ settings }: { settings: KpDocumentSettings }
         tanggalSelesaiBimbingan: endDate,
         batasWaktuBimbingan: endDate,
       });
+      await onReload();
       showSuccess(
-        'Periode Berhasil Disimpan',
-        `Periode Kartu Bimbingan KP diperbarui menjadi ${formatRentangTanggalIndo(
-          startDate,
-          endDate,
-        )}.`,
+        'Periode Disimpan',
+        `Periode Kartu Bimbingan KP: ${formatRentangTanggalIndo(startDate, endDate)}.`,
       );
     } catch (err) {
       showError(
-        'Belum Tersedia di Server',
-        err instanceof Error ? err.message : 'Penyimpanan periode di server belum tersedia.',
+        'Gagal Menyimpan',
+        err instanceof Error ? err.message : 'Gagal menyimpan periode.',
       );
     } finally {
       setSaving(false);
@@ -545,16 +541,16 @@ function PeriodeKartuSettingsView({ settings }: { settings: KpDocumentSettings }
   return (
     <div className="space-y-4">
       <SubPageHeader
-        title="Periode Tanggal Kartu Bimbingan KP"
-        subtitle="Tentukan satu rentang tanggal mulai hingga selesai sebagai standar Kartu Bimbingan KP."
+        title="Periode Kartu Bimbingan KP"
+        subtitle="Rentang tanggal default pada Kartu Bimbingan KP."
         onBack={() => nav('/app/pengaturan-kp')}
       />
 
       <form onSubmit={(e) => void handleSave(e)}>
-        <DsSectionCard className="p-4 sm:p-5 space-y-4">
+        <DsSectionCard className="p-5 sm:p-6 space-y-5 border border-[#EEEEEE] bg-white rounded-3xl shadow-lg">
           <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-700 block">
+              <label className="text-xs font-bold text-[#0038BC] block">
                 Tanggal Mulai <span className="text-red-600">*</span>
               </label>
               <input
@@ -566,7 +562,7 @@ function PeriodeKartuSettingsView({ settings }: { settings: KpDocumentSettings }
             </div>
 
             <div className="space-y-1.5">
-              <label className="text-xs font-bold text-slate-700 block">
+              <label className="text-xs font-bold text-[#0038BC] block">
                 Tanggal Selesai <span className="text-red-600">*</span>
               </label>
               <input
@@ -578,14 +574,14 @@ function PeriodeKartuSettingsView({ settings }: { settings: KpDocumentSettings }
             </div>
           </div>
 
-          <div className="rounded-xl border border-blue-100 bg-blue-50/70 px-4 py-3 text-xs text-slate-700">
-            Format tampilan pada Kartu Bimbingan &amp; Dashboard Mahasiswa:{' '}
-            <b className="text-blue-900">{formatRentangTanggalIndo(startDate, endDate)}</b>
+          <div className="rounded-xl border border-[#0038BC]/15 bg-[#eef2fa]/60 px-4 py-3 text-xs text-slate-700">
+            Periode aktif:{' '}
+            <b className="text-[#0038BC]">{formatRentangTanggalIndo(startDate, endDate)}</b>
           </div>
 
-          <div className="flex justify-end pt-1">
+          <div className="flex justify-end pt-2 border-t border-[#EEEEEE]">
             <button type="submit" disabled={saving} className={staffBtnCls.save}>
-              <Save className="w-4 h-4" />
+              <CheckCircle2 className="w-4 h-4" />
               {saving ? 'Menyimpan…' : 'Simpan Periode'}
             </button>
           </div>
@@ -599,7 +595,13 @@ function PeriodeKartuSettingsView({ settings }: { settings: KpDocumentSettings }
 
 /* ───────────────────────── 4. Sub-Halaman Pengumuman KP ───────────────────────── */
 
-function AnnouncementsListView({ announcements }: { announcements: KpAnnouncement[] }) {
+function AnnouncementsListView({
+  announcements,
+  onReload,
+}: {
+  announcements: KpAnnouncement[];
+  onReload: () => Promise<void>;
+}) {
   const nav = useNavigate();
   const { popup, showSuccess, showError, closePopup } = useActionPopup();
   const [deleteTarget, setDeleteTarget] = useState<KpAnnouncement | null>(null);
@@ -612,6 +614,7 @@ function AnnouncementsListView({ announcements }: { announcements: KpAnnouncemen
       await kpStaffApi.deleteAnnouncement(deleteTarget.id);
       const removedTitle = deleteTarget.title;
       setDeleteTarget(null);
+      await onReload();
       showSuccess('Pengumuman Dihapus', `Pengumuman "${removedTitle}" berhasil dihapus.`);
     } catch (err) {
       showError(
@@ -627,7 +630,7 @@ function AnnouncementsListView({ announcements }: { announcements: KpAnnouncemen
     <div className="space-y-4">
       <SubPageHeader
         title="Pengumuman KP"
-        subtitle="Daftar pengumuman aktif yang ditampilkan kepada mahasiswa Kerja Praktek."
+        subtitle="Daftar pengumuman resmi Kerja Praktek."
         onBack={() => nav('/app/pengaturan-kp')}
         rightAction={
           <button
@@ -641,22 +644,32 @@ function AnnouncementsListView({ announcements }: { announcements: KpAnnouncemen
         }
       />
 
-      <DsSectionCard className="p-4 sm:p-5 space-y-3">
+      <DsSectionCard className="p-5 sm:p-6 space-y-3 border border-[#EEEEEE] bg-white rounded-3xl shadow-lg">
         {announcements.length === 0 ? (
-          <Alert>Belum ada pengumuman aktif. Klik &ldquo;+ Tambah Pengumuman&rdquo; untuk membuat baru.</Alert>
+          <Alert t="info">Belum ada pengumuman KP.</Alert>
         ) : (
           <ul className="space-y-2.5">
             {announcements.map((item) => (
               <li
                 key={item.id}
-                className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 bg-slate-50/70 p-3.5 transition hover:border-blue-300 hover:bg-blue-50/40 active:bg-blue-100/50"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-[#EEEEEE] bg-[#EEEEEE]/35 p-4 transition hover:border-[#0038BC]/30 hover:bg-[#eef2fa]/35"
               >
                 <div className="min-w-0 flex-1 space-y-1">
-                  <p className="text-sm font-bold text-[#1d399c] truncate">{item.title}</p>
+                  <div className="flex flex-wrap items-center gap-2">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        nav(`/app/pengaturan-kp/pengumuman/${encodeURIComponent(item.id)}`)
+                      }
+                      className="text-sm font-bold text-[#0038BC] hover:underline text-left cursor-pointer"
+                    >
+                      {item.title}
+                    </button>
+                    <span className="text-[11px] text-slate-400">
+                      {formatTanggalIndo(item.at)}
+                    </span>
+                  </div>
                   <p className="text-xs text-slate-600 line-clamp-2">{item.body}</p>
-                  <p className="text-[11px] text-slate-400">
-                    Diperbarui: {formatTanggalIndo(item.at)}
-                  </p>
                 </div>
 
                 <div className="flex items-center gap-1.5 shrink-0">
@@ -718,9 +731,11 @@ function AnnouncementsListView({ announcements }: { announcements: KpAnnouncemen
 function AnnouncementFormView({
   mode,
   announcements,
+  onReload,
 }: {
   mode: 'create' | 'edit';
   announcements: KpAnnouncement[];
+  onReload: () => Promise<void>;
 }) {
   const nav = useNavigate();
   const { announcementId } = useParams();
@@ -730,18 +745,19 @@ function AnnouncementFormView({
 
   const [title, setTitle] = useState(targetItem?.title || '');
   const [body, setBody] = useState(targetItem?.body || '');
+  const [at, setAt] = useState(targetItem?.at || new Date().toISOString().slice(0, 10));
   const [saving, setSaving] = useState(false);
-  const [redirectAfterClose, setRedirectAfterClose] = useState(false);
-  const { popup, showSuccess, showError, closePopup } = useActionPopup();
+  const { popup, showError, closePopup } = useActionPopup();
 
   useEffect(() => {
-    setRedirectAfterClose(false);
     if (mode === 'edit' && targetItem) {
       setTitle(targetItem.title);
       setBody(targetItem.body);
+      setAt(targetItem.at || new Date().toISOString().slice(0, 10));
     } else if (mode === 'create') {
       setTitle('');
       setBody('');
+      setAt(new Date().toISOString().slice(0, 10));
     }
   }, [mode, decodedId, targetItem]);
 
@@ -767,20 +783,12 @@ function AnnouncementFormView({
     setSaving(true);
     try {
       if (mode === 'edit' && targetItem) {
-        await kpStaffApi.updateAnnouncement(targetItem.id, { title, body });
-        setRedirectAfterClose(true);
-        showSuccess(
-          'Pengumuman Diperbarui',
-          `Pengumuman "${title.trim()}" berhasil diperbarui.`,
-        );
+        await kpStaffApi.updateAnnouncement(targetItem.id, { title, body, at });
       } else {
-        await kpStaffApi.createAnnouncement({ title, body });
-        setRedirectAfterClose(true);
-        showSuccess(
-          'Pengumuman Ditambahkan',
-          `Pengumuman "${title.trim()}" berhasil ditambahkan.`,
-        );
+        await kpStaffApi.createAnnouncement({ title, body, at });
       }
+      await onReload();
+      nav('/app/pengaturan-kp/pengumuman');
     } catch (err) {
       showError(
         'Gagal Menyimpan Pengumuman',
@@ -791,54 +799,55 @@ function AnnouncementFormView({
     }
   };
 
-  const handlePopupClose = () => {
-    closePopup();
-    if (redirectAfterClose) {
-      nav('/app/pengaturan-kp/pengumuman');
-    }
-  };
-
   return (
     <div className="space-y-4">
       <SubPageHeader
         title={mode === 'edit' ? 'Edit Pengumuman KP' : 'Tambah Pengumuman KP'}
-        subtitle={
-          mode === 'edit'
-            ? 'Perbarui judul atau isi pengumuman yang tampil untuk mahasiswa.'
-            : 'Buat pengumuman baru untuk mahasiswa Kerja Praktek.'
-        }
         onBack={() => nav('/app/pengaturan-kp/pengumuman')}
       />
 
       <form onSubmit={(e) => void handleSubmit(e)}>
-        <DsSectionCard className="p-4 sm:p-5 space-y-4">
-          <div className="space-y-1.5">
-            <label className="text-xs font-bold text-slate-700 block">
-              Judul Pengumuman <span className="text-red-600">*</span>
-            </label>
-            <input
-              type="text"
-              value={title}
-              onChange={(e) => setTitle(e.target.value)}
-              placeholder="Contoh: Batas Pengumpulan Laporan KP"
-              className={staffInputCls}
-            />
+        <DsSectionCard className="p-5 sm:p-6 space-y-4 border border-[#EEEEEE] bg-white rounded-3xl shadow-lg">
+          <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
+            <div className="sm:col-span-8 space-y-1.5">
+              <label className="text-xs font-bold text-[#0038BC] block">
+                Judul Pengumuman <span className="text-red-600">*</span>
+              </label>
+              <input
+                type="text"
+                value={title}
+                onChange={(e) => setTitle(e.target.value)}
+                placeholder="Contoh: Batas Pengumpulan Laporan KP"
+                className={staffInputCls}
+              />
+            </div>
+            <div className="sm:col-span-4 space-y-1.5">
+              <label className="text-xs font-bold text-[#0038BC] block">
+                Tanggal Publikasi
+              </label>
+              <input
+                type="date"
+                value={at}
+                onChange={(e) => setAt(e.target.value)}
+                className={staffInputCls}
+              />
+            </div>
           </div>
 
           <div className="space-y-1.5">
-            <label className="text-xs font-bold text-slate-700 block">
+            <label className="text-xs font-bold text-[#0038BC] block">
               Isi Pengumuman <span className="text-red-600">*</span>
             </label>
             <AutoTextarea
               rows={5}
               value={body}
               onChange={(e) => setBody(e.target.value)}
-              placeholder="Tuliskan informasi lengkap pengumuman untuk mahasiswa KP..."
+              placeholder="Tuliskan informasi pengumuman untuk mahasiswa KP..."
               className={staffInputCls}
             />
           </div>
 
-          <div className="flex justify-end gap-2 pt-1">
+          <div className="flex justify-end gap-2 pt-2 border-t border-[#EEEEEE]">
             <button
               type="button"
               disabled={saving}
@@ -855,12 +864,18 @@ function AnnouncementFormView({
         </DsSectionCard>
       </form>
 
-      <ActionPopup popup={popup} onClose={handlePopupClose} />
+      <ActionPopup popup={popup} onClose={closePopup} />
     </div>
   );
 }
 
-function AnnouncementDetailView({ announcements }: { announcements: KpAnnouncement[] }) {
+function AnnouncementDetailView({
+  announcements,
+  onReload,
+}: {
+  announcements: KpAnnouncement[];
+  onReload: () => Promise<void>;
+}) {
   const nav = useNavigate();
   const { announcementId } = useParams();
   const decodedId = announcementId ? decodeURIComponent(announcementId) : undefined;
@@ -868,8 +883,7 @@ function AnnouncementDetailView({ announcements }: { announcements: KpAnnounceme
 
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
-  const [redirectAfterClose, setRedirectAfterClose] = useState(false);
-  const { popup, showSuccess, showError, closePopup } = useActionPopup();
+  const { popup, showError, closePopup } = useActionPopup();
 
   if (!item) {
     return (
@@ -888,8 +902,8 @@ function AnnouncementDetailView({ announcements }: { announcements: KpAnnounceme
     try {
       await kpStaffApi.deleteAnnouncement(item.id);
       setConfirmOpen(false);
-      setRedirectAfterClose(true);
-      showSuccess('Pengumuman Dihapus', `Pengumuman "${item.title}" berhasil dihapus.`);
+      await onReload();
+      nav('/app/pengaturan-kp/pengumuman');
     } catch (err) {
       showError(
         'Gagal Menghapus',
@@ -897,13 +911,6 @@ function AnnouncementDetailView({ announcements }: { announcements: KpAnnounceme
       );
     } finally {
       setDeleting(false);
-    }
-  };
-
-  const handlePopupClose = () => {
-    closePopup();
-    if (redirectAfterClose) {
-      nav('/app/pengaturan-kp/pengumuman');
     }
   };
 
@@ -920,9 +927,9 @@ function AnnouncementDetailView({ announcements }: { announcements: KpAnnounceme
               onClick={() =>
                 nav(`/app/pengaturan-kp/pengumuman/${encodeURIComponent(item.id)}/edit`)
               }
-              className={staffBtnCls.outlineBlue}
+              className={staffBtnCls.outlineBlueSm}
             >
-              <Pencil className="w-4 h-4" />
+              <Pencil className="w-3.5 h-3.5" />
               Edit
             </button>
             <button
@@ -930,21 +937,21 @@ function AnnouncementDetailView({ announcements }: { announcements: KpAnnounceme
               onClick={() => setConfirmOpen(true)}
               className={staffBtnCls.danger}
             >
-              <Trash2 className="w-4 h-4" />
+              <Trash2 className="w-3.5 h-3.5" />
               Hapus
             </button>
           </div>
         }
       />
 
-      <DsSectionCard className="p-5 sm:p-6 space-y-3">
-        <div className="flex items-center gap-2 text-xs font-semibold text-[#e07016]">
+      <DsSectionCard className="p-5 sm:p-6 space-y-3 border border-[#EEEEEE] bg-white rounded-3xl shadow-lg">
+        <div className="flex items-center gap-2 text-xs font-semibold text-[#EF8F00]">
           <Megaphone className="w-4 h-4" />
           <span>Pengumuman Kerja Praktek</span>
         </div>
-        <h3 className="text-lg font-bold text-[#1d399c]">{item.title}</h3>
-        <p className="text-xs text-slate-500">Tanggal pembaruan: {formatTanggalIndo(item.at)}</p>
-        <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-sm text-slate-800 whitespace-pre-line leading-relaxed">
+        <h3 className="text-lg font-bold text-[#0038BC]">{item.title}</h3>
+        <p className="text-xs text-slate-500">Tanggal publikasi: {formatTanggalIndo(item.at)}</p>
+        <div className="rounded-xl border border-[#EEEEEE] bg-[#EEEEEE]/35 p-4 text-sm text-slate-800 whitespace-pre-line leading-relaxed">
           {item.body}
         </div>
       </DsSectionCard>
@@ -957,7 +964,7 @@ function AnnouncementDetailView({ announcements }: { announcements: KpAnnounceme
         onCancel={() => setConfirmOpen(false)}
         onConfirm={() => void handleConfirmDelete()}
       />
-      <ActionPopup popup={popup} onClose={handlePopupClose} />
+      <ActionPopup popup={popup} onClose={closePopup} />
     </div>
   );
 }
@@ -969,62 +976,78 @@ export function KpDocumentSettingsPanel({
 }: {
   section?: KpSettingsSection;
 }) {
-  const [settings, setSettings] = useState<KpDocumentSettings>(DEFAULT_KP_DOC_SETTINGS);
-  const [announcements] = useState<KpAnnouncement[]>([]);
+  const [settings, setSettings] = useState<KpDocumentSettings | null>(null);
+  const [announcements, setAnnouncements] = useState<KpAnnouncement[]>([]);
+  const [loading, setLoading] = useState(true);
+  const [error, setError] = useState<string | null>(null);
 
-  const reloadTemplates = async () => {
-    const next = await kpStaffApi.getDocumentSettings();
-    setSettings(next);
-  };
-
-  useEffect(() => {
-    void reloadTemplates();
+  const loadAll = useCallback(async (force = false) => {
+    setError(null);
+    try {
+      const [nextSettings, nextAnnouncements] = await Promise.all([
+        kpStaffApi.getDocumentSettings({ force }),
+        kpStaffApi.getAnnouncements({ force }),
+      ]);
+      setSettings(nextSettings);
+      setAnnouncements(nextAnnouncements);
+    } catch (err) {
+      setError(
+        err instanceof Error && err.message
+          ? err.message
+          : 'Pengaturan KP gagal dimuat.',
+      );
+    } finally {
+      setLoading(false);
+    }
   }, []);
 
+  useEffect(() => {
+    void loadAll();
+  }, [loadAll]);
+
+  if (loading) {
+    return <StaffLoadingCard text="Memuat pengaturan KP…" />;
+  }
+
+  if (error || !settings) {
+    return (
+      <LoadError
+        message={error || 'Pengaturan KP tidak tersedia.'}
+        onRetry={() => void loadAll(true)}
+      />
+    );
+  }
+
+  const forceReload = () => loadAll(true);
+
   if (section === 'template') {
-    return <TemplateSettingsView settings={settings} onReload={reloadTemplates} />;
+    return <TemplateSettingsView settings={settings} onReload={forceReload} />;
   }
   if (section === 'periode') {
-    return (
-      <div className="space-y-4">
-        <Alert t="info">
-          Pengaturan periode Kartu Bimbingan KP belum tersedia di server.
-        </Alert>
-        <PeriodeKartuSettingsView settings={settings} />
-      </div>
-    );
+    return <PeriodeKartuSettingsView settings={settings} onReload={forceReload} />;
   }
   if (section === 'pengumuman') {
-    return (
-      <div className="space-y-4">
-        <Alert t="info">
-          Fitur pengumuman KP belum tersedia di server.
-        </Alert>
-        <AnnouncementsListView announcements={announcements} />
-      </div>
-    );
+    return <AnnouncementsListView announcements={announcements} onReload={forceReload} />;
   }
   if (section === 'pengumuman-tambah') {
     return (
-      <div className="space-y-4">
-        <Alert t="info">
-          Fitur pengumuman KP belum tersedia di server.
-        </Alert>
-        <AnnouncementFormView mode="create" announcements={announcements} />
-      </div>
+      <AnnouncementFormView
+        mode="create"
+        announcements={announcements}
+        onReload={forceReload}
+      />
     );
   }
   if (section === 'pengumuman-detail') {
-    return <AnnouncementDetailView announcements={announcements} />;
+    return <AnnouncementDetailView announcements={announcements} onReload={forceReload} />;
   }
   if (section === 'pengumuman-edit') {
     return (
-      <div className="space-y-4">
-        <Alert t="info">
-          Fitur pengumuman KP belum tersedia di server.
-        </Alert>
-        <AnnouncementFormView mode="edit" announcements={announcements} />
-      </div>
+      <AnnouncementFormView
+        mode="edit"
+        announcements={announcements}
+        onReload={forceReload}
+      />
     );
   }
 

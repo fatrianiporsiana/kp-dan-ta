@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from 'react';
+import React, { useEffect, useRef, useState } from 'react';
 import { useNavigate, useParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -15,20 +15,15 @@ import {
   Settings,
   Trash2,
 } from 'lucide-react';
-import { ActionPopup, useActionPopup } from '../../../components/ActionPopup';
 import { Alert, AutoTextarea } from '../../../components/ui';
 import { DsSectionCard } from '../../../components/DesignSystem';
+import { ActionPopup, useActionPopup } from '../../../components/ActionPopup';
 import {
   MAX_WORD_TEMPLATE_MB,
-  TA_ANNOUNCEMENTS_UPDATED_EVENT,
-  TA_DOC_SETTINGS_UPDATED_EVENT,
   formatRentangTanggalIndo,
   formatTanggalIndo,
-  getTaAnnouncements,
-  getTaDocumentSettings,
   isValidDateRange,
   isWordTemplateFile,
-  readFileAsTemplateMeta,
   taStaffApi,
   type TaAnnouncement,
   type TaDocumentSettings,
@@ -36,13 +31,14 @@ import {
 } from './api';
 import {
   ConfirmPopup,
+  LoadError,
   StaffFileReaderModal,
+  StaffLoadingCard,
   formatFileSizeLabel,
-  resolveStaffFilePreview,
   staffBtnCls,
-  staffCardInteractiveCls,
   staffInputCls,
   taStaffPath,
+  useSnapshot,
   type StaffPreviewTarget,
 } from './shared';
 
@@ -67,7 +63,7 @@ function SubPageHeader({
   rightAction?: React.ReactNode;
 }) {
   return (
-    <DsSectionCard className="p-4 sm:p-5">
+    <DsSectionCard className="p-5 sm:p-6 border border-[#EEEEEE] bg-white rounded-3xl shadow-lg">
       <div className="flex flex-wrap items-center justify-between gap-3">
         <div className="flex items-center gap-3 min-w-0">
           <button type="button" onClick={onBack} className={staffBtnCls.outlineBlueSm}>
@@ -75,7 +71,7 @@ function SubPageHeader({
             Kembali
           </button>
           <div className="min-w-0">
-            <h2 className="font-bold text-base sm:text-lg text-[#1d399c] truncate">{title}</h2>
+            <h2 className="font-bold text-lg sm:text-xl text-[#0038BC] truncate">{title}</h2>
             {subtitle && <p className="text-xs text-slate-500 mt-0.5">{subtitle}</p>}
           </div>
         </div>
@@ -90,11 +86,11 @@ function SubPageHeader({
 function SettingsMenuHome({
   settings,
   announcements,
-  onSync,
+  onReload,
 }: {
   settings: TaDocumentSettings;
   announcements: TaAnnouncement[];
-  onSync: () => void;
+  onReload: () => Promise<void>;
 }) {
   const nav = useNavigate();
   const { popup, showSuccess, showError, closePopup } = useActionPopup();
@@ -110,12 +106,12 @@ function SettingsMenuHome({
         ...settings,
         izinkanTaTanpaKpSelesai: nextVal,
       });
-      onSync();
+      await onReload();
       showSuccess(
         'Pengaturan Aktivasi TA Diperbarui',
         nextVal
-          ? 'Mahasiswa kini dapat mengaktifkan pendaftaran TA meskipun KP belum selesai.'
-          : 'Pendaftaran TA mewajibkan KP selesai terlebih dahulu.',
+          ? 'Mahasiswa dapat mendaftar TA meski KP belum selesai.'
+          : 'Pendaftaran TA mewajibkan KP selesai.',
       );
     } catch (err) {
       showError(
@@ -130,8 +126,8 @@ function SettingsMenuHome({
   const menus = [
     {
       to: taStaffPath('pengaturan-ta/template'),
-      title: 'Upload Template Dokumen',
-      desc: 'Kelola template Word (.doc/.docx maks. 2 MB) untuk Form TA Skripsi dan Form Jurnal Mandiri.',
+      title: 'Template Dokumen TA',
+      desc: 'Kelola template Word Form TA Skripsi & Jurnal Mandiri.',
       badge: `${
         Number(Boolean(settings.templateFormTa)) + Number(Boolean(settings.templateFormJurnal))
       }/2 kustom`,
@@ -139,8 +135,8 @@ function SettingsMenuHome({
     },
     {
       to: taStaffPath('pengaturan-ta/periode'),
-      title: 'Atur Periode Bimbingan',
-      desc: 'Tetapkan Tanggal Mulai & Tanggal Selesai Kartu Bimbingan Tugas Akhir.',
+      title: 'Periode Bimbingan & Penyelesaian',
+      desc: 'Atur tanggal mulai dan selesai kartu bimbingan serta penyelesaian TA.',
       badge: formatRentangTanggalIndo(
         settings.tanggalMulaiBimbingan,
         settings.tanggalSelesaiBimbingan,
@@ -149,24 +145,29 @@ function SettingsMenuHome({
     },
     {
       to: taStaffPath('pengaturan-ta/pengumuman'),
-      title: 'Kelola Pengumuman TA',
-      desc: 'Tambah, lihat detail, edit, atau hapus pengumuman resmi TA untuk mahasiswa.',
+      title: 'Pengumuman TA',
+      desc: 'Kelola pengumuman resmi TA untuk mahasiswa.',
       badge: `${announcements.length} pengumuman`,
       Icon: Megaphone,
     },
   ];
 
   return (
-    <DsSectionCard className="p-4 sm:p-5 space-y-4">
-      <div className="flex items-center gap-3 border-b border-slate-200 pb-3">
-        <span className="rounded-xl bg-orange-50 text-[#e07016] p-2.5">
-          <Settings className="w-5 h-5" />
-        </span>
-        <div>
-          <h2 className="font-bold text-lg text-[#1d399c]">Pengaturan TA</h2>
-          <p className="text-xs text-slate-500">
-            Pilih kategori pengaturan template dokumen, periode kartu bimbingan, atau pengumuman TA.
-          </p>
+    <DsSectionCard className="p-5 sm:p-6 space-y-5 border border-[#EEEEEE] bg-white rounded-3xl shadow-lg">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EEEEEE] pb-4">
+        <div className="flex items-center gap-3">
+          <span
+            className="rounded-xl p-2.5 shrink-0 inline-flex items-center justify-center"
+            style={{ backgroundColor: '#FDF5EC', color: '#EF8F00' }}
+          >
+            <Settings className="h-5 w-5" strokeWidth={2} style={{ color: '#EF8F00' }} />
+          </span>
+          <div>
+            <h2 className="font-bold text-xl text-[#0038BC] leading-tight">Pengaturan TA</h2>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Template dokumen, periode bimbingan, pengumuman, dan aktivasi TA.
+            </p>
+          </div>
         </div>
       </div>
 
@@ -176,32 +177,32 @@ function SettingsMenuHome({
             key={to}
             type="button"
             onClick={() => nav(to)}
-            className={`${staffCardInteractiveCls} p-4 text-left flex flex-col justify-between gap-3 cursor-pointer`}
+            className="group rounded-2xl border border-[#EEEEEE] bg-white p-5 text-left flex flex-col justify-between gap-4 hover:border-[#0038BC]/50 hover:bg-[#eef2fa]/30 transition cursor-pointer"
           >
             <div className="space-y-2.5">
               <div className="flex items-center justify-between gap-2">
-                <span className="rounded-xl bg-blue-50 text-[#1d399c] p-2.5">
+                <span className="rounded-xl bg-[#FDF5EC] text-[#EF8F00] group-hover:bg-[#0038BC] group-hover:text-white p-2.5 transition-colors">
                   <Icon className="w-4 h-4" />
                 </span>
-                <ArrowRight className="w-4 h-4 text-blue-600" />
+                <ArrowRight className="w-4 h-4 text-[#0038BC] group-hover:translate-x-0.5 transition-transform" />
               </div>
-              <h3 className="font-bold text-sm text-[#1d399c]">{title}</h3>
-              <p className="text-xs text-slate-500 leading-relaxed">{desc}</p>
+              <h3 className="font-bold text-sm text-[#0038BC]">{title}</h3>
+              <p className="text-xs text-slate-600">{desc}</p>
             </div>
-            <span className="inline-block w-fit rounded-full bg-blue-50 border border-blue-200 px-2.5 py-0.5 text-[11px] font-bold text-[#1d399c]">
+            <span className="inline-block w-fit rounded-full bg-[#eef2fa] border border-[#0038BC]/20 px-2.5 py-0.5 text-[11px] font-bold text-[#0038BC]">
               {badge}
             </span>
           </button>
         ))}
       </div>
 
-      <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
-        <div className="space-y-1">
-          <p className="text-sm font-bold text-[#1d399c]">
-            Aktivasi TA Jika KP Belum Selesai
+      <div className="rounded-2xl border border-[#EEEEEE] bg-[#EEEEEE]/35 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3">
+        <div className="space-y-0.5">
+          <p className="text-sm font-bold text-[#0038BC]">
+            Aktivasi TA Tanpa KP Selesai
           </p>
           <p className="text-xs text-slate-600">
-            Izinkan mahasiswa mendaftar Tugas Akhir meskipun status Kerja Praktek (KP) belum selesai.
+            Izinkan mahasiswa mendaftar TA sebelum KP selesai.
           </p>
         </div>
         <button
@@ -210,7 +211,7 @@ function SettingsMenuHome({
           aria-checked={allowWithoutKp}
           disabled={toggling}
           onClick={() => void handleToggleTaActivation()}
-          className={`inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-bold transition cursor-pointer shrink-0 ${
+          className={`inline-flex items-center gap-2 rounded-full px-3.5 py-1.5 text-xs font-bold transition cursor-pointer shrink-0 disabled:opacity-60 ${
             allowWithoutKp
               ? 'bg-emerald-600 text-white hover:bg-emerald-700'
               : 'bg-slate-200 text-slate-700 hover:bg-slate-300'
@@ -234,29 +235,39 @@ function SettingsMenuHome({
 
 function TemplateSettingsSection({
   settings,
-  onSync,
+  onReload,
 }: {
   settings: TaDocumentSettings;
-  onSync: () => void;
+  onReload: () => Promise<void>;
 }) {
   const nav = useNavigate();
   const { popup, showSuccess, showError, closePopup } = useActionPopup();
-  const [stagedTa, setStagedTa] = useState<UploadedTemplateMeta | undefined>(
-    settings.templateFormTa,
-  );
-  const [stagedJurnal, setStagedJurnal] = useState<UploadedTemplateMeta | undefined>(
-    settings.templateFormJurnal,
-  );
-  const [saving, setSaving] = useState(false);
+  const [stagedFiles, setStagedFiles] = useState<{ ta?: File; jurnal?: File }>({});
+  const [savingSlot, setSavingSlot] = useState<'ta' | 'jurnal' | null>(null);
+  const [deleting, setDeleting] = useState(false);
   const [preview, setPreview] = useState<StaffPreviewTarget | null>(null);
   const [confirmDelete, setConfirmDelete] = useState<'ta' | 'jurnal' | null>(null);
+  const blobUrlRef = useRef<string | null>(null);
+
+  const revokeBlobUrl = () => {
+    if (blobUrlRef.current) {
+      URL.revokeObjectURL(blobUrlRef.current);
+      blobUrlRef.current = null;
+    }
+  };
 
   useEffect(() => {
-    setStagedTa(settings.templateFormTa);
-    setStagedJurnal(settings.templateFormJurnal);
-  }, [settings]);
+    return () => {
+      revokeBlobUrl();
+    };
+  }, []);
 
-  const processWordFile = async (target: 'ta' | 'jurnal', file?: File) => {
+  const handleClosePreview = () => {
+    revokeBlobUrl();
+    setPreview(null);
+  };
+
+  const processWordFile = (target: 'ta' | 'jurnal', file?: File) => {
     if (!file) return;
     if (!isWordTemplateFile(file)) {
       showError('Format Tidak Didukung', 'Hanya berkas .doc atau .docx yang diperbolehkan.');
@@ -266,39 +277,90 @@ function TemplateSettingsSection({
       showError('Ukuran Terlalu Besar', `Ukuran berkas maksimal ${MAX_WORD_TEMPLATE_MB} MB.`);
       return;
     }
-    try {
-      const meta = await readFileAsTemplateMeta(file);
-      if (target === 'ta') setStagedTa(meta);
-      else setStagedJurnal(meta);
-      showSuccess('Berkas Siap Disimpan', `${meta.name} berhasil dimuat. Klik Simpan Perubahan untuk menerapkan.`);
-    } catch (err) {
-      showError('Gagal Membaca Berkas', err instanceof Error ? err.message : 'Gagal membaca berkas.');
-    }
+    setStagedFiles((prev) => ({ ...prev, [target]: file }));
   };
 
-  const handleFileStage = async (
+  const handleFileStage = (
     target: 'ta' | 'jurnal',
     e: React.ChangeEvent<HTMLInputElement>,
   ) => {
     const file = e.target.files?.[0];
     e.target.value = '';
-    await processWordFile(target, file);
+    processWordFile(target, file);
   };
 
-  const handleSaveAll = async () => {
-    setSaving(true);
+  const handleSaveSlot = async (slot: 'ta' | 'jurnal') => {
+    const file = stagedFiles[slot];
+    if (!file) return;
+    setSavingSlot(slot);
     try {
-      await taStaffApi.saveDocumentSettings({
-        ...settings,
-        templateFormTa: stagedTa,
-        templateFormJurnal: stagedJurnal,
+      await taStaffApi.uploadTaTemplate(slot, file);
+      await onReload();
+      setStagedFiles((prev) => {
+        const next = { ...prev };
+        delete next[slot];
+        return next;
       });
-      onSync();
-      showSuccess('Template Disimpan', 'Konfigurasi template dokumen TA berhasil disimpan.');
+      showSuccess('Template Disimpan', `${file.name} berhasil diunggah ke server.`);
     } catch (err) {
-      showError('Gagal Menyimpan', err instanceof Error ? err.message : 'Gagal menyimpan template.');
+      showError('Gagal Mengunggah', err instanceof Error ? err.message : 'Gagal mengunggah template.');
     } finally {
-      setSaving(false);
+      setSavingSlot(null);
+    }
+  };
+
+  const handlePreviewTemplate = async (
+    slot: 'ta' | 'jurnal',
+    title: string,
+    meta?: UploadedTemplateMeta,
+  ) => {
+    const staged = stagedFiles[slot];
+    if (staged) {
+      revokeBlobUrl();
+      const url = URL.createObjectURL(staged);
+      blobUrlRef.current = url;
+      setPreview({
+        label: title,
+        fileName: staged.name,
+        url,
+        kind: 'word',
+        size: staged.size,
+      });
+      return;
+    }
+    if (!meta?.kode) return;
+    try {
+      const url = await taStaffApi.fetchTemplateBlobUrl(meta.kode);
+      revokeBlobUrl();
+      blobUrlRef.current = url;
+      setPreview({
+        label: title,
+        fileName: meta.name,
+        url,
+        kind: 'word',
+        size: meta.size,
+        updatedAt: meta.updatedAt,
+      });
+    } catch (err) {
+      showError(
+        'Gagal Memuat Template',
+        err instanceof Error ? err.message : 'Template gagal dimuat dari server.',
+      );
+    }
+  };
+
+  const handleDeleteSlot = async () => {
+    if (!confirmDelete) return;
+    setDeleting(true);
+    try {
+      await taStaffApi.deleteTaTemplate(confirmDelete);
+      await onReload();
+      setConfirmDelete(null);
+      showSuccess('Template Dihapus', 'Template dikembalikan ke bawaan sistem.');
+    } catch (err) {
+      showError('Gagal Menghapus', err instanceof Error ? err.message : 'Gagal menghapus template.');
+    } finally {
+      setDeleting(false);
     }
   };
 
@@ -307,131 +369,134 @@ function TemplateSettingsSection({
     title: string,
     defaultName: string,
     meta?: UploadedTemplateMeta,
-  ) => (
-    <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
-      <div className="flex items-start justify-between gap-2">
-        <div>
-          <h3 className="font-bold text-sm text-[#1d399c]">{title}</h3>
-          <p className="text-xs text-slate-500 mt-0.5">
-            Format: .doc / .docx · Maksimal {MAX_WORD_TEMPLATE_MB} MB
-          </p>
-        </div>
-        <span
-          className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
-            meta
-              ? 'bg-blue-50 text-[#1d399c] border border-blue-200'
-              : 'bg-slate-100 text-slate-600 border border-slate-200'
-          }`}
-        >
-          {meta ? 'Kustom' : 'Default'}
-        </span>
-      </div>
+  ) => {
+    const staged = stagedFiles[key];
+    const hasCustom = Boolean(staged || meta);
+    const activeName = staged?.name || meta?.name || defaultName;
+    const activeSize = staged?.size ?? meta?.size;
+    const isBusy = savingSlot === key;
 
-      <div className="rounded-xl border border-slate-200 bg-white p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
-        <div className="min-w-0">
-          <p className="font-semibold text-slate-800 truncate">{meta?.name || defaultName}</p>
-          <p className="text-[11px] text-slate-500">
-            {meta
-              ? `${formatFileSizeLabel(meta.size)} · Diunggah ${formatTanggalIndo(meta.updatedAt)}`
-              : 'Menggunakan template bawaan sistem'}
-          </p>
-        </div>
-        {meta && (
-          <div className="flex items-center gap-1.5">
-            <button
-              type="button"
-              onClick={async () =>
-                setPreview(
-                  await resolveStaffFilePreview(`template_${key}`, title, meta.name, undefined, {
-                    directUrl: meta.dataUrl,
-                    size: meta.size,
-                    updatedAt: meta.updatedAt,
-                  }),
-                )
-              }
-              className={staffBtnCls.outlineBlueSm}
-            >
-              <Eye className="w-3.5 h-3.5" />
-              Pratinjau
-            </button>
-            <button
-              type="button"
-              onClick={() => setConfirmDelete(key)}
-              className={staffBtnCls.iconRed}
-              title="Hapus template kustom"
-            >
-              <Trash2 className="w-4 h-4" />
-            </button>
+    return (
+      <div className="rounded-2xl border border-[#EEEEEE] bg-[#EEEEEE]/35 p-4 space-y-3">
+        <div className="flex items-start justify-between gap-2">
+          <div>
+            <h3 className="font-bold text-sm text-[#0038BC]">{title}</h3>
+            <p className="text-xs text-slate-500 mt-0.5">
+              Format: .doc / .docx · Maks. {MAX_WORD_TEMPLATE_MB} MB
+            </p>
           </div>
-        )}
-      </div>
+          <span
+            className={`rounded-full px-2.5 py-0.5 text-[11px] font-bold ${
+              staged
+                ? 'bg-[#FDF5EC] text-[#EF8F00] border border-[#EF8F00]/30'
+                : meta
+                ? 'bg-[#eef2fa] text-[#0038BC] border border-[#0038BC]/20'
+                : 'bg-slate-100 text-slate-600 border border-slate-200'
+            }`}
+          >
+            {staged ? 'Siap Simpan' : meta ? 'Kustom' : 'Default'}
+          </span>
+        </div>
 
-      <label
-        onDragOver={(e) => e.preventDefault()}
-        onDrop={(e) => {
-          e.preventDefault();
-          void processWordFile(key, e.dataTransfer.files?.[0]);
-        }}
-        className={`${staffBtnCls.outlineBlueSm} w-fit border-dashed`}
-      >
-        <FileUp className="w-3.5 h-3.5" />
-        Pilih atau Seret File (.doc / .docx)
-        <input
-          type="file"
-          accept=".doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
-          onChange={(e) => void handleFileStage(key, e)}
-          className="hidden"
-        />
-      </label>
-    </div>
-  );
+        <div className="rounded-xl border border-[#EEEEEE] bg-white p-3 flex flex-wrap items-center justify-between gap-2 text-xs">
+          <div className="min-w-0">
+            <p className="font-semibold text-slate-800 truncate">{activeName}</p>
+            <p className="text-[11px] text-slate-500">
+              {staged
+                ? `${formatFileSizeLabel(activeSize)} · Belum disimpan`
+                : meta
+                ? `${formatFileSizeLabel(activeSize)} · Diunggah ${formatTanggalIndo(meta.updatedAt)}`
+                : 'Template bawaan sistem'}
+            </p>
+          </div>
+          {hasCustom && (
+            <div className="flex items-center gap-1.5">
+              <button
+                type="button"
+                onClick={() => void handlePreviewTemplate(key, title, meta)}
+                className={staffBtnCls.outlineBlueSm}
+              >
+                <Eye className="w-3.5 h-3.5" />
+                Pratinjau
+              </button>
+              {meta && !staged && (
+                <button
+                  type="button"
+                  onClick={() => setConfirmDelete(key)}
+                  className={staffBtnCls.iconRed}
+                  title="Hapus template kustom"
+                >
+                  <Trash2 className="w-4 h-4" />
+                </button>
+              )}
+            </div>
+          )}
+        </div>
+
+        <div className="flex flex-wrap items-center gap-2">
+          <label
+            onDragOver={(e) => e.preventDefault()}
+            onDrop={(e) => {
+              e.preventDefault();
+              processWordFile(key, e.dataTransfer.files?.[0]);
+            }}
+            className={`${staffBtnCls.outlineBlueSm} border-dashed`}
+          >
+            <FileUp className="w-3.5 h-3.5" />
+            Pilih File (.doc / .docx)
+            <input
+              type="file"
+              accept=".doc,.docx,application/msword,application/vnd.openxmlformats-officedocument.wordprocessingml.document"
+              onChange={(e) => handleFileStage(key, e)}
+              className="hidden"
+            />
+          </label>
+          {staged && (
+            <button
+              type="button"
+              disabled={isBusy}
+              onClick={() => void handleSaveSlot(key)}
+              className={staffBtnCls.save}
+            >
+              <Save className="w-3.5 h-3.5" />
+              {isBusy ? 'Mengunggah…' : 'Simpan Template'}
+            </button>
+          )}
+        </div>
+      </div>
+    );
+  };
 
   return (
     <div className="space-y-4">
       <SubPageHeader
-        title="Upload Template Dokumen TA"
-        subtitle="Kelola template Form TA Skripsi dan Form Jurnal Mandiri."
+        title="Template Dokumen TA"
+        subtitle="Form TA Skripsi dan Form Jurnal Mandiri."
         onBack={() => nav(taStaffPath('pengaturan-ta'))}
       />
 
-      <DsSectionCard className="p-4 sm:p-5 space-y-4">
+      <DsSectionCard className="p-5 sm:p-6 border border-[#EEEEEE] bg-white rounded-3xl shadow-lg">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          {renderSlot('ta', 'Template Form TA Skripsi', 'Form TA Skripsi.docx', stagedTa)}
+          {renderSlot('ta', 'Template Form TA Skripsi', 'Form TA Skripsi.docx', settings.templateFormTa)}
           {renderSlot(
             'jurnal',
             'Template Form Jurnal Mandiri',
             'Form Jurnal Mandiri.docx',
-            stagedJurnal,
+            settings.templateFormJurnal,
           )}
-        </div>
-
-        <div className="flex justify-end pt-2 border-t border-slate-200">
-          <button
-            type="button"
-            disabled={saving}
-            onClick={() => void handleSaveAll()}
-            className={staffBtnCls.save}
-          >
-            <Save className="w-4 h-4" />
-            {saving ? 'Menyimpan…' : 'Simpan Perubahan Template'}
-          </button>
         </div>
       </DsSectionCard>
 
       <ConfirmPopup
         open={confirmDelete !== null}
         title="Hapus Template Kustom?"
-        message="Template akan dikembalikan ke bawaan sistem setelah Anda menyimpan perubahan."
+        message="Template akan dikembalikan ke bawaan sistem."
         confirmLabel="Hapus Template"
+        loading={deleting}
         onCancel={() => setConfirmDelete(null)}
-        onConfirm={() => {
-          if (confirmDelete === 'ta') setStagedTa(undefined);
-          if (confirmDelete === 'jurnal') setStagedJurnal(undefined);
-          setConfirmDelete(null);
-          showSuccess('Template Dihapus', 'Klik Simpan Perubahan Template untuk menerapkan.');
-        }}
+        onConfirm={() => void handleDeleteSlot()}
       />
-      <StaffFileReaderModal preview={preview} onClose={() => setPreview(null)} />
+      <StaffFileReaderModal preview={preview} onClose={handleClosePreview} />
       <ActionPopup popup={popup} onClose={closePopup} />
     </div>
   );
@@ -441,10 +506,10 @@ function TemplateSettingsSection({
 
 function PeriodSettingsSection({
   settings,
-  onSync,
+  onReload,
 }: {
   settings: TaDocumentSettings;
-  onSync: () => void;
+  onReload: () => Promise<void>;
 }) {
   const nav = useNavigate();
   const { popup, showSuccess, showError, closePopup } = useActionPopup();
@@ -453,6 +518,18 @@ function PeriodSettingsSection({
   const [mulaiPenyelesaian, setMulaiPenyelesaian] = useState(settings.tanggalMulaiPenyelesaian);
   const [selesaiPenyelesaian, setSelesaiPenyelesaian] = useState(settings.tanggalSelesaiPenyelesaian);
   const [saving, setSaving] = useState(false);
+
+  useEffect(() => {
+    setMulaiBimbingan(settings.tanggalMulaiBimbingan);
+    setSelesaiBimbingan(settings.tanggalSelesaiBimbingan);
+    setMulaiPenyelesaian(settings.tanggalMulaiPenyelesaian);
+    setSelesaiPenyelesaian(settings.tanggalSelesaiPenyelesaian);
+  }, [
+    settings.tanggalMulaiBimbingan,
+    settings.tanggalSelesaiBimbingan,
+    settings.tanggalMulaiPenyelesaian,
+    settings.tanggalSelesaiPenyelesaian,
+  ]);
 
   const handleSave = async () => {
     if (!isValidDateRange(mulaiBimbingan, selesaiBimbingan)) {
@@ -480,8 +557,8 @@ function PeriodSettingsSection({
         batasWaktuBimbingan: selesaiBimbingan,
         batasWaktuPenyelesaian: selesaiPenyelesaian,
       });
-      onSync();
-      showSuccess('Periode Disimpan', 'Periode Kartu Bimbingan & Penyelesaian TA berhasil diperbarui.');
+      await onReload();
+      showSuccess('Periode Disimpan', 'Periode bimbingan & penyelesaian TA berhasil diperbarui.');
     } catch (err) {
       showError('Gagal Menyimpan', err instanceof Error ? err.message : 'Gagal menyimpan periode.');
     } finally {
@@ -492,15 +569,15 @@ function PeriodSettingsSection({
   return (
     <div className="space-y-4">
       <SubPageHeader
-        title="Atur Periode Bimbingan TA"
-        subtitle="Tanggal Mulai–Selesai digunakan otomatis pada Kartu Bimbingan Tugas Akhir."
+        title="Periode Bimbingan & Penyelesaian TA"
+        subtitle="Digunakan pada Kartu Bimbingan dan batas waktu penyelesaian."
         onBack={() => nav(taStaffPath('pengaturan-ta'))}
       />
 
-      <DsSectionCard className="p-4 sm:p-5 space-y-4">
+      <DsSectionCard className="p-5 sm:p-6 space-y-5 border border-[#EEEEEE] bg-white rounded-3xl shadow-lg">
         <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
-            <h3 className="font-bold text-sm text-[#1d399c]">Periode Kartu Bimbingan TA</h3>
+          <div className="rounded-2xl border border-[#EEEEEE] bg-[#EEEEEE]/35 p-4 space-y-3">
+            <h3 className="font-bold text-sm text-[#0038BC]">Periode Kartu Bimbingan TA</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">
@@ -526,13 +603,12 @@ function PeriodSettingsSection({
               </div>
             </div>
             <p className="text-xs text-slate-600">
-              Tampilan pada Kartu Bimbingan:{' '}
-              <b>{formatRentangTanggalIndo(mulaiBimbingan, selesaiBimbingan)}</b>
+              Periode aktif: <b>{formatRentangTanggalIndo(mulaiBimbingan, selesaiBimbingan)}</b>
             </p>
           </div>
 
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
-            <h3 className="font-bold text-sm text-[#1d399c]">Periode Penyelesaian TA</h3>
+          <div className="rounded-2xl border border-[#EEEEEE] bg-[#EEEEEE]/35 p-4 space-y-3">
+            <h3 className="font-bold text-sm text-[#0038BC]">Periode Penyelesaian TA</h3>
             <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
               <div>
                 <label className="block text-xs font-semibold text-slate-600 mb-1">
@@ -558,13 +634,12 @@ function PeriodSettingsSection({
               </div>
             </div>
             <p className="text-xs text-slate-600">
-              Rentang Penyelesaian:{' '}
-              <b>{formatRentangTanggalIndo(mulaiPenyelesaian, selesaiPenyelesaian)}</b>
+              Periode aktif: <b>{formatRentangTanggalIndo(mulaiPenyelesaian, selesaiPenyelesaian)}</b>
             </p>
           </div>
         </div>
 
-        <div className="flex justify-end pt-2 border-t border-slate-200">
+        <div className="flex justify-end pt-3 border-t border-[#EEEEEE]">
           <button
             type="button"
             disabled={saving}
@@ -586,10 +661,10 @@ function PeriodSettingsSection({
 
 function AnnouncementsListSection({
   announcements,
-  onSync,
+  onReload,
 }: {
   announcements: TaAnnouncement[];
-  onSync: () => void;
+  onReload: () => Promise<void>;
 }) {
   const nav = useNavigate();
   const { popup, showSuccess, showError, closePopup } = useActionPopup();
@@ -602,7 +677,7 @@ function AnnouncementsListSection({
     try {
       await taStaffApi.deleteAnnouncement(deleteTarget.id);
       setDeleteTarget(null);
-      onSync();
+      await onReload();
       showSuccess('Pengumuman Dihapus', 'Pengumuman TA berhasil dihapus.');
     } catch (err) {
       showError('Gagal Menghapus', err instanceof Error ? err.message : 'Gagal menghapus pengumuman.');
@@ -614,8 +689,8 @@ function AnnouncementsListSection({
   return (
     <div className="space-y-4">
       <SubPageHeader
-        title="Kelola Pengumuman TA"
-        subtitle="Daftar pengumuman resmi Tugas Akhir yang tampil pada dashboard Staff dan Mahasiswa."
+        title="Pengumuman TA"
+        subtitle="Daftar pengumuman resmi Tugas Akhir."
         onBack={() => nav(taStaffPath('pengaturan-ta'))}
         rightAction={
           <button
@@ -629,22 +704,22 @@ function AnnouncementsListSection({
         }
       />
 
-      <DsSectionCard className="p-4 sm:p-5 space-y-3">
+      <DsSectionCard className="p-5 sm:p-6 space-y-3 border border-[#EEEEEE] bg-white rounded-3xl shadow-lg">
         {announcements.length === 0 ? (
-          <Alert t="info">Belum ada pengumuman TA. Klik Tambah Pengumuman untuk membuat baru.</Alert>
+          <Alert t="info">Belum ada pengumuman TA.</Alert>
         ) : (
           <div className="space-y-2.5">
             {announcements.map((item) => (
               <div
                 key={item.id}
-                className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
+                className="rounded-2xl border border-[#EEEEEE] bg-[#EEEEEE]/35 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3"
               >
                 <div className="min-w-0 space-y-1">
                   <div className="flex flex-wrap items-center gap-2">
                     <button
                       type="button"
                       onClick={() => nav(taStaffPath(`pengaturan-ta/pengumuman/${item.id}`))}
-                      className="font-bold text-sm text-[#1d399c] hover:underline text-left cursor-pointer"
+                      className="font-bold text-sm text-[#0038BC] hover:underline text-left cursor-pointer"
                     >
                       {item.title}
                     </button>
@@ -703,14 +778,14 @@ function AnnouncementsListSection({
 function AnnouncementFormSection({
   mode,
   existing,
-  onSync,
+  onReload,
 }: {
   mode: 'create' | 'edit';
   existing?: TaAnnouncement;
-  onSync: () => void;
+  onReload: () => Promise<void>;
 }) {
   const nav = useNavigate();
-  const { popup, showSuccess, showError, closePopup } = useActionPopup();
+  const { popup, showError, closePopup } = useActionPopup();
   const [title, setTitle] = useState(existing?.title || '');
   const [body, setBody] = useState(existing?.body || '');
   const [at, setAt] = useState(existing?.at || new Date().toISOString().slice(0, 10));
@@ -729,7 +804,7 @@ function AnnouncementFormSection({
       } else if (existing) {
         await taStaffApi.updateAnnouncement(existing.id, { title, body, at });
       }
-      onSync();
+      await onReload();
       nav(taStaffPath('pengaturan-ta/pengumuman'));
     } catch (err) {
       showError('Gagal Menyimpan', err instanceof Error ? err.message : 'Gagal menyimpan pengumuman.');
@@ -745,7 +820,7 @@ function AnnouncementFormSection({
         onBack={() => nav(taStaffPath('pengaturan-ta/pengumuman'))}
       />
 
-      <DsSectionCard className="p-4 sm:p-5">
+      <DsSectionCard className="p-5 sm:p-6 border border-[#EEEEEE] bg-white rounded-3xl shadow-lg">
         <form onSubmit={(e) => void handleSubmit(e)} className="space-y-4">
           <div className="grid grid-cols-1 sm:grid-cols-12 gap-3">
             <div className="sm:col-span-8">
@@ -809,19 +884,19 @@ function AnnouncementFormSection({
 
 function AnnouncementDetailSection({
   announcement,
-  onSync,
+  onReload,
 }: {
   announcement?: TaAnnouncement;
-  onSync: () => void;
+  onReload: () => Promise<void>;
 }) {
   const nav = useNavigate();
-  const { popup, showSuccess, showError, closePopup } = useActionPopup();
+  const { popup, showError, closePopup } = useActionPopup();
   const [confirmOpen, setConfirmOpen] = useState(false);
   const [deleting, setDeleting] = useState(false);
 
   if (!announcement) {
     return (
-      <DsSectionCard className="p-5 space-y-3">
+      <DsSectionCard className="p-5 sm:p-6 space-y-3 border border-[#EEEEEE] bg-white rounded-3xl shadow-lg">
         <Alert t="error">Pengumuman tidak ditemukan.</Alert>
         <button
           type="button"
@@ -839,7 +914,7 @@ function AnnouncementDetailSection({
     setDeleting(true);
     try {
       await taStaffApi.deleteAnnouncement(announcement.id);
-      onSync();
+      await onReload();
       nav(taStaffPath('pengaturan-ta/pengumuman'));
     } catch (err) {
       showError('Gagal Menghapus', err instanceof Error ? err.message : 'Gagal menghapus.');
@@ -874,12 +949,12 @@ function AnnouncementDetailSection({
         }
       />
 
-      <DsSectionCard className="p-4 sm:p-5 space-y-3">
+      <DsSectionCard className="p-5 sm:p-6 space-y-3 border border-[#EEEEEE] bg-white rounded-3xl shadow-lg">
         <div className="flex items-center gap-2 text-xs text-slate-500">
-          <FileText className="w-4 h-4 text-[#e07016]" />
+          <FileText className="w-4 h-4 text-[#EF8F00]" />
           Dipublikasikan pada {formatTanggalIndo(announcement.at)}
         </div>
-        <h3 className="text-base sm:text-lg font-bold text-[#1d399c]">{announcement.title}</h3>
+        <h3 className="text-base sm:text-lg font-bold text-[#0038BC]">{announcement.title}</h3>
         <p className="text-sm text-slate-700 whitespace-pre-wrap leading-relaxed">
           {announcement.body}
         </p>
@@ -906,43 +981,51 @@ export default function DocumentSettingsPage({
   section?: TaSettingsSection;
 }) {
   const { announcementId } = useParams<{ announcementId: string }>();
-  const [settings, setSettings] = useState<TaDocumentSettings>(() => getTaDocumentSettings());
-  const [announcements, setAnnouncements] = useState<TaAnnouncement[]>(() => getTaAnnouncements());
+  const { data, loading, error, reload } = useSnapshot();
 
-  const syncAll = () => {
-    setSettings(getTaDocumentSettings());
-    setAnnouncements(getTaAnnouncements());
-  };
+  if (loading) {
+    return <StaffLoadingCard text="Memuat pengaturan TA…" />;
+  }
 
-  useEffect(() => {
-    window.addEventListener(TA_DOC_SETTINGS_UPDATED_EVENT, syncAll);
-    window.addEventListener(TA_ANNOUNCEMENTS_UPDATED_EVENT, syncAll);
-    return () => {
-      window.removeEventListener(TA_DOC_SETTINGS_UPDATED_EVENT, syncAll);
-      window.removeEventListener(TA_ANNOUNCEMENTS_UPDATED_EVENT, syncAll);
-    };
-  }, []);
+  if (error || !data) {
+    return (
+      <LoadError
+        message={error || 'Pengaturan TA tidak tersedia.'}
+        onRetry={() => void reload(true)}
+      />
+    );
+  }
+
+  const settings = data.documentSettings;
+  const announcements = data.announcements;
+  const forceReload = () => reload(true);
 
   if (section === 'template') {
-    return <TemplateSettingsSection settings={settings} onSync={syncAll} />;
+    return <TemplateSettingsSection settings={settings} onReload={forceReload} />;
   }
   if (section === 'periode') {
-    return <PeriodSettingsSection settings={settings} onSync={syncAll} />;
+    return <PeriodSettingsSection settings={settings} onReload={forceReload} />;
   }
   if (section === 'pengumuman') {
-    return <AnnouncementsListSection announcements={announcements} onSync={syncAll} />;
+    return <AnnouncementsListSection announcements={announcements} onReload={forceReload} />;
   }
   if (section === 'pengumuman-tambah') {
-    return <AnnouncementFormSection mode="create" onSync={syncAll} />;
+    return <AnnouncementFormSection mode="create" onReload={forceReload} />;
   }
   if (section === 'pengumuman-detail') {
     const target = announcements.find((a) => a.id === announcementId);
-    return <AnnouncementDetailSection announcement={target} onSync={syncAll} />;
+    return <AnnouncementDetailSection announcement={target} onReload={forceReload} />;
   }
   if (section === 'pengumuman-edit') {
     const target = announcements.find((a) => a.id === announcementId);
-    return <AnnouncementFormSection mode="edit" existing={target} onSync={syncAll} />;
+    return <AnnouncementFormSection mode="edit" existing={target} onReload={forceReload} />;
   }
 
-  return <SettingsMenuHome settings={settings} announcements={announcements} onSync={syncAll} />;
+  return (
+    <SettingsMenuHome
+      settings={settings}
+      announcements={announcements}
+      onReload={forceReload}
+    />
+  );
 }

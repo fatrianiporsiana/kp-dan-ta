@@ -9,6 +9,7 @@ use App\Models\PendaftaranTA;
 use App\Models\PengajuanSidangTA;
 use App\Models\PengujiTA;
 use App\Models\PenyelesaianKP;
+use App\Models\PenyelesaianTA;
 use App\Models\PerpanjanganKP;
 use App\Models\PerpanjanganTA;
 use App\Models\User;
@@ -96,7 +97,7 @@ class DokumenKPDownloadController extends Controller
             return $owner->pendaftaranKP;
         }
 
-        if ($owner instanceof PerpanjanganTA || $owner instanceof PengajuanSidangTA) {
+        if ($owner instanceof PerpanjanganTA || $owner instanceof PengajuanSidangTA || $owner instanceof PenyelesaianTA) {
             return $owner->pendaftaranTA;
         }
 

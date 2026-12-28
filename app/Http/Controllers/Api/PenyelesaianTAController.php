@@ -71,6 +71,54 @@ class PenyelesaianTAController extends Controller
         return $this->submit($request, 2);
     }
 
+    public function approve(PenyelesaianTA $penyelesaian): JsonResponse
+    {
+        if ($penyelesaian->status !== 'PENDING') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pengajuan penyelesaian ini tidak sedang menunggu verifikasi.',
+            ], 409);
+        }
+
+        $penyelesaian->update([
+            'status' => $penyelesaian->tahap === 1 ? 'APPROVED' : 'COMPLETED',
+            'catatan' => null,
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => $penyelesaian->tahap === 1
+                ? 'Penyelesaian TA Tahap 1 disetujui.'
+                : 'Penyelesaian TA Tahap 2 disetujui. Proses TA selesai.',
+            'data' => $penyelesaian->load('dokumen:id,documentable_type,documentable_id,jenis,nama_file,ukuran,mime_type'),
+        ]);
+    }
+
+    public function reject(Request $request, PenyelesaianTA $penyelesaian): JsonResponse
+    {
+        if ($penyelesaian->status !== 'PENDING') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pengajuan penyelesaian ini tidak sedang menunggu verifikasi.',
+            ], 409);
+        }
+
+        $validated = $request->validate([
+            'catatan' => ['required', 'string', 'max:1000'],
+        ]);
+
+        $penyelesaian->update([
+            'status' => 'REJECTED',
+            'catatan' => $validated['catatan'],
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Berkas penyelesaian TA dikembalikan untuk revisi.',
+            'data' => $penyelesaian->load('dokumen:id,documentable_type,documentable_id,jenis,nama_file,ukuran,mime_type'),
+        ]);
+    }
+
     /**
      * Format data penyelesaian TA untuk endpoint & snapshot mahasiswa.
      *

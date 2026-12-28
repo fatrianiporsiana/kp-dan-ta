@@ -4,6 +4,7 @@
  * sehingga siap dimigrasi ke backend Laravel tanpa mengubah komponen UI.
  */
 
+import { API, getAuthToken, http, invalidateHttpCache } from '../../../lib/http';
 import { DOSEN_QUOTAS, loadKpStudents } from '../../kp/mahasiswa/api';
 import {
   buildTaFormDocFromRegistration,
@@ -55,6 +56,7 @@ export interface Lecturer {
 }
 
 export interface UploadedFile {
+  docId?: string | number;
   name: string;
   size: number;
 }
@@ -66,6 +68,8 @@ export interface KartuBimbinganPeriod {
 }
 
 export interface UploadedTemplateMeta {
+  id?: number;
+  kode?: string;
   name: string;
   size: number;
   type: string;
@@ -103,16 +107,28 @@ export interface TaNotification {
   read: boolean;
 }
 
+export interface TaGradeComponent {
+  label: string;
+  assessorName: string;
+  weight: number;
+  score: number;
+  weightedScore: number;
+}
+
 export interface TaGradeRecord {
   score: number;
   gradeLetter: string;
-  decision?: 'LULUS_TANPA_REVISI' | 'LULUS_DENGAN_REVISI' | 'TIDAK_LULUS';
+  decision?: 'LULUS_TANPA_REVISI' | 'LULUS_DENGAN_REVISI' | 'TIDAK_LULUS' | string;
+  decisionLabel?: string;
+  approvalStatus?: string;
   gradedBy?: string;
   gradedAt?: string;
   note?: string;
+  components?: TaGradeComponent[];
 }
 
 export interface StudentTA {
+  pendaftaranId?: string;
   nim: string;
   name: string;
   email: string;
@@ -128,6 +144,7 @@ export interface StudentTA {
   regSubmittedAt: string;
   regNote?: string;
   proposedSupervisors: [string, string];
+  proposedSupervisorNames?: [string, string];
   templateFile?: UploadedFile;
   formDoc?: TaFormDocData;
 
@@ -148,6 +165,7 @@ export interface StudentTA {
   // ─── Perpanjangan TA ───
   extStatus?: ReviewStatus;
   extData?: {
+    extId?: string;
     alasan?: string;
     months?: number;
     kartuBimbingan?: string;
@@ -160,13 +178,14 @@ export interface StudentTA {
   extNote?: string;
 
   // ─── Sidang ───
+  defenseId?: string;
   defenseStatus?: ReviewStatus;
   defenseData?: Record<string, string>;
   defenseFiles?: Record<string, UploadedFile>;
   defenseSubmittedAt?: string;
   defenseNote?: string;
   examiners?: Lecturer[];
-  schedule?: { date: string; time: string; room: string };
+  schedule?: { date: string; time: string; endTime?: string; room: string };
   prodiDefenseDraft?: {
     examinerIds: string[];
     schedule: { date: string; time: string; room: string };
@@ -186,11 +205,13 @@ export interface StudentTA {
   };
 
   // ─── Penyelesaian 2 Tahap ───
+  c1Id?: string;
   c1Status?: ReviewStatus;
   c1Files?: Record<string, UploadedFile>;
   c1Note?: string;
   c1SubmittedAt?: string;
 
+  c2Id?: string;
   c2Status?: ReviewStatus;
   c2Files?: Record<string, UploadedFile>;
   c2Note?: string;
@@ -937,6 +958,13 @@ export function getTaCompletionStage(student: StudentTA): TaCompletionStage {
 
 export function resolveTaGradeDocument(student: StudentTA): TaGradeDocData | null {
   if (!student.grade) return null;
+  const rawDecision = String(student.grade.decision || '').toUpperCase();
+  const decision: TaGradeDocData['decision'] =
+    rawDecision === 'LULUS_TANPA_REVISI' ||
+    rawDecision === 'LULUS_DENGAN_REVISI' ||
+    rawDecision === 'TIDAK_LULUS'
+      ? rawDecision
+      : undefined;
   return {
     nim: student.nim,
     nama: student.name,
@@ -948,7 +976,7 @@ export function resolveTaGradeDocument(student: StudentTA): TaGradeDocData | nul
     penguji2: student.examiners?.[1]?.name,
     score: student.grade.score,
     gradeLetter: student.grade.gradeLetter,
-    decision: student.grade.decision,
+    decision,
     note: student.grade.note,
     gradedBy: student.grade.gradedBy,
     gradedAt: student.grade.gradedAt,
@@ -1043,8 +1071,8 @@ export function buildTaFormDocForStudent(
 export function buildTaKartuBimbinganData(
   student: StudentTA,
   periodDisplay?: string,
+  documentSettings?: TaDocumentSettings,
 ): TaKartuBimbinganData {
-  const settings = getTaDocumentSettings();
   const resolvedPeriod =
     periodDisplay ||
     (student.kartuBimbinganPeriod
@@ -1052,9 +1080,14 @@ export function buildTaKartuBimbinganData(
           student.kartuBimbinganPeriod.tanggalMulai,
           student.kartuBimbinganPeriod.tanggalSelesai,
         )
+      : documentSettings
+      ? formatRentangTanggalIndo(
+          documentSettings.tanggalMulaiBimbingan,
+          documentSettings.tanggalSelesaiBimbingan,
+        )
       : formatRentangTanggalIndo(
-          settings.tanggalMulaiBimbingan,
-          settings.tanggalSelesaiBimbingan,
+          DEFAULT_TA_DOC_SETTINGS.tanggalMulaiBimbingan,
+          DEFAULT_TA_DOC_SETTINGS.tanggalSelesaiBimbingan,
         ));
 
   return {
@@ -1242,76 +1275,229 @@ function computeStats(students: StudentTA[]): StaffStats {
 
 /* ───────────────────────── API Staff TA ───────────────────────── */
 
+const TA_STAFF_SNAPSHOT_TTL_MS = 10_000;
+let taStaffSnapshotCache: { token: string; data: Snapshot; fetchedAt: number } | null = null;
+let taStaffSnapshotInFlight: { token: string; promise: Promise<Snapshot> } | null = null;
+
+function invalidateTaStaffSnapshotCache(): void {
+  taStaffSnapshotCache = null;
+  taStaffSnapshotInFlight = null;
+  invalidateHttpCache('/ta/staff/snapshot');
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent(TA_STUDENTS_UPDATED_EVENT));
+  }
+}
+
+async function resolveTaPendaftaranIdByNim(
+  nim: string,
+  pendaftaranId?: string,
+): Promise<string> {
+  if (pendaftaranId) return pendaftaranId;
+  const cached = taStaffApi.getCachedSnapshot();
+  const fromCache = cached?.students.find((s) => s.nim === nim)?.pendaftaranId;
+  if (fromCache) return fromCache;
+  const fresh = await taStaffApi.getSnapshot({ force: true });
+  const fromFresh = fresh.students.find((s) => s.nim === nim)?.pendaftaranId;
+  if (!fromFresh) {
+    throw new Error(`ID pendaftaran TA untuk NIM ${nim} tidak ditemukan.`);
+  }
+  return fromFresh;
+}
+
+async function fetchAuthedBlobUrl(path: string, fallbackMsg: string): Promise<string> {
+  const token = getAuthToken();
+  const res = await fetch(`${API}${path}`, {
+    headers: {
+      Accept: 'application/pdf,image/jpeg,image/png,application/octet-stream,*/*',
+      ...(token ? { Authorization: `Bearer ${token}` } : {}),
+    },
+  });
+  if (!res.ok) {
+    let msg = `${fallbackMsg} (${res.status})`;
+    try {
+      const json = (await res.json()) as { message?: string };
+      if (json?.message) msg = json.message;
+    } catch {
+      // Abaikan jika respons bukan JSON
+    }
+    throw new Error(msg);
+  }
+  const blob = await res.blob();
+  return URL.createObjectURL(blob);
+}
+
+async function resolveTaSidangStudentByNim(
+  nim: string,
+  defenseId?: string,
+): Promise<{ student?: StudentTA; defenseId: string }> {
+  const cached = taStaffApi.getCachedSnapshot();
+  const fromCache = cached?.students.find((s) => s.nim === nim);
+  if (defenseId) {
+    return { student: fromCache, defenseId };
+  }
+  if (fromCache?.defenseId) {
+    return { student: fromCache, defenseId: fromCache.defenseId };
+  }
+  const fresh = await taStaffApi.getSnapshot({ force: true });
+  const fromFresh = fresh.students.find((s) => s.nim === nim);
+  if (!fromFresh?.defenseId) {
+    throw new Error(`ID pengajuan sidang TA untuk NIM ${nim} tidak ditemukan.`);
+  }
+  return { student: fromFresh, defenseId: fromFresh.defenseId };
+}
+
+function addMinutesToTime(hhmm: string, minutesToAdd: number): string {
+  const [hStr, mStr] = hhmm.split(':');
+  const h = Number(hStr);
+  const m = Number(mStr);
+  if (!Number.isFinite(h) || !Number.isFinite(m)) return '23:59';
+  const total = Math.min(23 * 60 + 59, h * 60 + m + minutesToAdd);
+  const outH = String(Math.floor(total / 60)).padStart(2, '0');
+  const outM = String(total % 60).padStart(2, '0');
+  return `${outH}:${outM}`;
+}
+
+async function resolveTaExtensionIdByNim(
+  nim: string,
+  extId?: string,
+): Promise<string> {
+  if (extId) return extId;
+  const cached = taStaffApi.getCachedSnapshot();
+  const fromCache = cached?.students.find((s) => s.nim === nim)?.extData?.extId;
+  if (fromCache) return fromCache;
+  const fresh = await taStaffApi.getSnapshot({ force: true });
+  const fromFresh = fresh.students.find((s) => s.nim === nim)?.extData?.extId;
+  if (!fromFresh) {
+    throw new Error(`ID pengajuan perpanjangan TA untuk NIM ${nim} tidak ditemukan.`);
+  }
+  return fromFresh;
+}
+
+async function resolveTaCompletionIdByNim(
+  nim: string,
+  stage: 1 | 2,
+  completionId?: string,
+): Promise<string> {
+  if (completionId) return completionId;
+  const cached = taStaffApi.getCachedSnapshot();
+  const fromCache = cached?.students.find((s) => s.nim === nim);
+  const cachedId = stage === 1 ? fromCache?.c1Id : fromCache?.c2Id;
+  if (cachedId) return cachedId;
+  const fresh = await taStaffApi.getSnapshot({ force: true });
+  const fromFresh = fresh.students.find((s) => s.nim === nim);
+  const freshId = stage === 1 ? fromFresh?.c1Id : fromFresh?.c2Id;
+  if (!freshId) {
+    throw new Error(`ID penyelesaian TA Tahap ${stage} untuk NIM ${nim} tidak ditemukan.`);
+  }
+  return freshId;
+}
+
 export const taStaffApi = {
-  async getSnapshot(): Promise<Snapshot> {
-    await delay(220);
-    const merged = getMergedStudents();
-    return clone({
-      staff: { name: 'Siti Rahma, S.Kom.', email: 'staff@widyatama.ac.id' },
-      students: merged,
-      lecturers: TA_LECTURERS,
-      stats: computeStats(merged),
-      notifications: loadTaNotifications(),
-      documentSettings: getTaDocumentSettings(),
-      announcements: getTaAnnouncements(),
-    });
+  getCachedSnapshot(): Snapshot | null {
+    const token = getAuthToken() ?? 'anon';
+    if (!taStaffSnapshotCache || taStaffSnapshotCache.token !== token) {
+      return null;
+    }
+    return taStaffSnapshotCache.data;
+  },
+
+  invalidateSnapshot(): void {
+    invalidateTaStaffSnapshotCache();
+  },
+
+  async fetchDocumentBlobUrl(docId: string | number): Promise<string> {
+    return fetchAuthedBlobUrl(`/kp/dokumen/${docId}/download`, 'Gagal mengunduh dokumen');
+  },
+
+  async fetchFormTaPdfUrl(pendaftaranId: string | number): Promise<string> {
+    return fetchAuthedBlobUrl(
+      `/ta/staff/pendaftaran/${pendaftaranId}/formulir/pdf`,
+      'Gagal mengunduh formulir TA',
+    );
+  },
+
+  async fetchPenilaianPdfUrl(sidangId: string | number): Promise<string> {
+    return fetchAuthedBlobUrl(
+      `/ta/staff/penilaian-sidang/${sidangId}/pdf`,
+      'Gagal mengunduh formulir penilaian TA',
+    );
+  },
+
+  async getSnapshot(opts?: { force?: boolean }): Promise<Snapshot> {
+    const token = getAuthToken() ?? 'anon';
+    const force = Boolean(opts?.force);
+
+    if (
+      !force &&
+      taStaffSnapshotCache &&
+      taStaffSnapshotCache.token === token &&
+      Date.now() - taStaffSnapshotCache.fetchedAt < TA_STAFF_SNAPSHOT_TTL_MS
+    ) {
+      return taStaffSnapshotCache.data;
+    }
+
+    if (!force && taStaffSnapshotInFlight && taStaffSnapshotInFlight.token === token) {
+      return taStaffSnapshotInFlight.promise;
+    }
+
+    const promise = (async () => {
+      const res = await http<{ success: boolean; data: Snapshot }>('/ta/staff/snapshot', {
+        cache: force ? 'no-store' : undefined,
+      });
+      const payload = res.data;
+      const normalized: Snapshot = {
+        staff: payload.staff || { name: 'Staff', email: '' },
+        students: Array.isArray(payload.students) ? payload.students : [],
+        lecturers: Array.isArray(payload.lecturers) ? payload.lecturers : [],
+        stats: payload.stats || {
+          pendingRegistration: 0,
+          pendingDefense: 0,
+          pendingExtension: 0,
+          pendingCompletion: 0,
+          completedTA: 0,
+        },
+        notifications: Array.isArray(payload.notifications) ? payload.notifications : [],
+        documentSettings: payload.documentSettings || {
+          tanggalMulaiBimbingan: '',
+          tanggalSelesaiBimbingan: '',
+          tanggalMulaiPenyelesaian: '',
+          tanggalSelesaiPenyelesaian: '',
+          batasWaktuBimbingan: '',
+          batasWaktuPenyelesaian: '',
+        },
+        announcements: Array.isArray(payload.announcements) ? payload.announcements : [],
+      };
+      taStaffSnapshotCache = { token, data: normalized, fetchedAt: Date.now() };
+      return normalized;
+    })();
+
+    taStaffSnapshotInFlight = { token, promise };
+    try {
+      return await promise;
+    } finally {
+      if (taStaffSnapshotInFlight?.promise === promise) {
+        taStaffSnapshotInFlight = null;
+      }
+    }
   },
 
   /* ─── Verifikasi Pendaftaran ─── */
-  async approveRegistration(nim: string): Promise<void> {
-    await delay();
-    const updated = updateStudentByNim(nim, (s) => ({
-      ...s,
-      regStatus: 'APPROVED',
-      regNote: undefined,
-      prodiApprovalStatus: s.prodiApprovalStatus === 'APPROVED' ? 'APPROVED' : 'PENDING',
-      formDoc: s.formDoc || buildTaFormDocForStudent(s, TA_LECTURERS),
-    }));
-    syncStoredRegistrationPatch(nim, (reg) => ({
-      ...reg,
-      status: 'APPROVED',
-      staffNote: undefined,
-    }));
-    if (updated) {
-      pushTaNotification({
-        target: 'mahasiswa',
-        nim: updated.nim,
-        title: 'Pendaftaran TA Disetujui Staff',
-        body: `Pendaftaran Tugas Akhir (${updated.nim}) telah diverifikasi Staff dan diteruskan ke Prodi untuk penetapan pembimbing.`,
-        to: '/app/ta/status-pendaftaran',
-      });
-      pushTaNotification({
-        target: 'prodi',
-        nim: updated.nim,
-        title: 'Pendaftaran TA Siap Penetapan Pembimbing',
-        body: `${updated.name} (${updated.nim}) telah lolos verifikasi Staff TA.`,
-        to: '/app/prodi/penetapan-dosen',
-      });
-    }
+  async approveRegistration(nim: string, pendaftaranId?: string): Promise<void> {
+    const id = await resolveTaPendaftaranIdByNim(nim, pendaftaranId);
+    await http(`/ta/staff/pendaftaran/${id}/approve`, {
+      method: 'PATCH',
+    });
+    taStaffApi.invalidateSnapshot();
   },
 
-  async rejectRegistration(nim: string, note: string): Promise<void> {
-    await delay();
+  async rejectRegistration(nim: string, note: string, pendaftaranId?: string): Promise<void> {
+    const id = await resolveTaPendaftaranIdByNim(nim, pendaftaranId);
     const cleanNote = note.trim() || 'Berkas pendaftaran perlu diperbaiki.';
-    const updated = updateStudentByNim(nim, (s) => ({
-      ...s,
-      regStatus: 'REJECTED',
-      regNote: cleanNote,
-    }));
-    syncStoredRegistrationPatch(nim, (reg) => ({
-      ...reg,
-      status: 'REJECTED',
-      staffNote: cleanNote,
-    }));
-    if (updated) {
-      pushTaNotification({
-        target: 'mahasiswa',
-        nim: updated.nim,
-        title: 'Pendaftaran TA Perlu Revisi',
-        body: `Catatan Staff: ${cleanNote}`,
-        to: '/app/ta/pendaftaran',
-      });
-    }
+    await http(`/ta/staff/pendaftaran/${id}/reject`, {
+      method: 'PATCH',
+      body: JSON.stringify({ catatan: cleanNote }),
+    });
+    taStaffApi.invalidateSnapshot();
   },
 
   async saveSupervisorDraftByProdi(
@@ -1438,86 +1624,41 @@ export const taStaffApi = {
   },
 
   /* ─── Perpanjangan TA ─── */
-  async approveExtension(nim: string): Promise<void> {
-    await delay();
-    const updated = updateStudentByNim(nim, (s) => ({
-      ...s,
-      extStatus: 'APPROVED',
-      extNote: undefined,
-    }));
-    if (updated) {
-      pushTaNotification({
-        target: 'mahasiswa',
-        nim: updated.nim,
-        title: 'Perpanjangan TA Disetujui',
-        body: `Pengajuan perpanjangan TA untuk NIM ${updated.nim} telah disetujui Staff.`,
-        to: '/app/ta/perpanjangan',
-      });
-    }
+  async approveExtension(nim: string, extId?: string): Promise<void> {
+    const id = await resolveTaExtensionIdByNim(nim, extId);
+    await http(`/ta/staff/perpanjangan/${id}/approve`, {
+      method: 'PATCH',
+    });
+    taStaffApi.invalidateSnapshot();
   },
 
-  async rejectExtension(nim: string, note: string): Promise<void> {
-    await delay();
+  async rejectExtension(nim: string, note: string, extId?: string): Promise<void> {
+    const id = await resolveTaExtensionIdByNim(nim, extId);
     const cleanNote = note.trim() || 'Berkas perpanjangan perlu dilengkapi.';
-    const updated = updateStudentByNim(nim, (s) => ({
-      ...s,
-      extStatus: 'REJECTED',
-      extNote: cleanNote,
-    }));
-    if (updated) {
-      pushTaNotification({
-        target: 'mahasiswa',
-        nim: updated.nim,
-        title: 'Perpanjangan TA Ditolak / Revisi',
-        body: `Catatan Staff: ${cleanNote}`,
-        to: '/app/ta/perpanjangan',
-      });
-    }
+    await http(`/ta/staff/perpanjangan/${id}/reject`, {
+      method: 'PATCH',
+      body: JSON.stringify({ catatan: cleanNote }),
+    });
+    taStaffApi.invalidateSnapshot();
   },
 
   /* ─── Verifikasi Dokumen Sidang ─── */
-  async approveDefense(nim: string): Promise<void> {
-    await delay();
-    const updated = updateStudentByNim(nim, (s) => ({
-      ...s,
-      defenseStatus: 'APPROVED',
-      defenseNote: undefined,
-    }));
-    if (updated) {
-      pushTaNotification({
-        target: 'mahasiswa',
-        nim: updated.nim,
-        title: 'Berkas Sidang TA Disetujui',
-        body: `Berkas pengajuan sidang (${updated.nim}) telah disetujui. Menunggu penjadwalan & plotting penguji oleh Prodi.`,
-        to: '/app/ta/status-sidang',
-      });
-      pushTaNotification({
-        target: 'prodi',
-        nim: updated.nim,
-        title: 'Berkas Sidang TA Siap Plotting Penguji',
-        body: `${updated.name} (${updated.nim}) telah lolos verifikasi Staff dan siap di-plot penguji serta jadwal sidangnya.`,
-        to: '/app/ta/prodi/plotting-penguji',
-      });
-    }
+  async approveDefense(nim: string, defenseId?: string): Promise<void> {
+    const { defenseId: id } = await resolveTaSidangStudentByNim(nim, defenseId);
+    await http(`/ta/staff/sidang/${id}/approve`, {
+      method: 'PATCH',
+    });
+    taStaffApi.invalidateSnapshot();
   },
 
-  async rejectDefense(nim: string, note: string): Promise<void> {
-    await delay();
+  async rejectDefense(nim: string, note: string, defenseId?: string): Promise<void> {
+    const { defenseId: id } = await resolveTaSidangStudentByNim(nim, defenseId);
     const cleanNote = note.trim() || 'Dokumen sidang perlu diperbaiki.';
-    const updated = updateStudentByNim(nim, (s) => ({
-      ...s,
-      defenseStatus: 'REJECTED',
-      defenseNote: cleanNote,
-    }));
-    if (updated) {
-      pushTaNotification({
-        target: 'mahasiswa',
-        nim: updated.nim,
-        title: 'Berkas Sidang TA Perlu Revisi',
-        body: `Catatan Staff: ${cleanNote}`,
-        to: '/app/ta/pengajuan-sidang',
-      });
-    }
+    await http(`/ta/staff/sidang/${id}/reject`, {
+      method: 'PATCH',
+      body: JSON.stringify({ catatan: cleanNote }),
+    });
+    taStaffApi.invalidateSnapshot();
   },
 
   async saveDefenseDraftByProdi(
@@ -1691,141 +1832,176 @@ export const taStaffApi = {
 
   async updateScheduleMetadataByStaff(
     nim: string,
-    schedule: { date: string; time: string; room: string },
-    nomorSurat?: string,
+    schedule: { date: string; time: string; endTime?: string; room: string },
+    _nomorSurat?: string,
+    defenseId?: string,
   ): Promise<void> {
-    await delay();
     if (!schedule.date || !schedule.time || !schedule.room.trim()) {
       throw new Error('Lengkapi tanggal, waktu, dan ruangan sidang.');
     }
-    const allStudents = getMergedStudents();
-    const target = allStudents.find((s) => s.nim === nim);
-    if (!target) throw new Error('Data mahasiswa tidak ditemukan.');
-    if (!target.examiners || target.examiners.length === 0) {
+    const { student: target, defenseId: id } = await resolveTaSidangStudentByNim(nim, defenseId);
+    const examinerIds = (target?.examiners ?? [])
+      .map((ex) => Number(ex.id))
+      .filter((n) => Number.isFinite(n) && n > 0);
+    if (examinerIds.length === 0) {
       throw new Error('Penguji belum ditetapkan oleh Prodi.');
     }
-    const conflicts = findDefenseScheduleConflicts(allStudents, nim, schedule.date, schedule.time);
-    for (const ex of target.examiners) {
-      const reason = conflicts.get(ex.id);
-      if (reason) throw new Error(`Jadwal penguji ${ex.name} bentrok: ${reason}`);
-    }
-    if (target.mainSupervisor?.id && conflicts.has(target.mainSupervisor.id)) {
-      throw new Error(
-        `Jadwal pembimbing ${target.mainSupervisor.name} bentrok: ${conflicts.get(target.mainSupervisor.id)}`,
-      );
-    }
-    const roomConflict = findRoomScheduleConflict(allStudents, nim, schedule.date, schedule.time, schedule.room);
-    if (roomConflict) throw new Error(roomConflict);
+    const endTime =
+      schedule.endTime && schedule.endTime > schedule.time
+        ? schedule.endTime
+        : addMinutesToTime(schedule.time, 90);
 
-    updateStudentByNim(nim, (s) => ({
-      ...s,
-      schedule: {
-        date: schedule.date,
-        time: schedule.time,
-        room: schedule.room.trim(),
-      },
-      suratPermohonan: {
-        ...s.suratPermohonan,
-        nomorSurat: nomorSurat?.trim() || s.suratPermohonan?.nomorSurat,
-        issuedAt: s.suratPermohonan?.issuedAt || now(),
-      },
-    }));
+    await http(`/ta/staff/sidang/${id}/jadwal`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        tanggal: schedule.date,
+        waktu_mulai: schedule.time,
+        waktu_selesai: endTime,
+        ruang: schedule.room.trim(),
+        dosen_penguji_ids: examinerIds,
+      }),
+    });
+    taStaffApi.invalidateSnapshot();
   },
 
   /* ─── Penyelesaian 2 Tahap ─── */
-  async approveCompletionStage1(nim: string): Promise<void> {
-    await delay();
-    const updated = updateStudentByNim(nim, (s) => ({
-      ...s,
-      c1Status: 'APPROVED',
-      c1Note: undefined,
-    }));
-    if (updated) {
-      pushTaNotification({
-        target: 'mahasiswa',
-        nim: updated.nim,
-        title: 'Penyelesaian TA Tahap 1 Disetujui',
-        body: `Berkas penyelesaian Tahap 1 (${updated.nim}) telah disetujui. Silakan unggah berkas Tahap 2.`,
-        to: '/app/ta/penyelesaian',
-      });
-    }
+  async approveCompletionStage1(nim: string, c1Id?: string): Promise<void> {
+    const id = await resolveTaCompletionIdByNim(nim, 1, c1Id);
+    await http(`/ta/staff/penyelesaian/${id}/approve`, {
+      method: 'PATCH',
+    });
+    taStaffApi.invalidateSnapshot();
   },
 
-  async rejectCompletionStage1(nim: string, note: string): Promise<void> {
-    await delay();
+  async rejectCompletionStage1(nim: string, note: string, c1Id?: string): Promise<void> {
+    const id = await resolveTaCompletionIdByNim(nim, 1, c1Id);
     const cleanNote = note.trim() || 'Berkas penyelesaian Tahap 1 perlu diperbaiki.';
-    const updated = updateStudentByNim(nim, (s) => ({
-      ...s,
-      c1Status: 'REJECTED',
-      c1Note: cleanNote,
-    }));
-    if (updated) {
-      pushTaNotification({
-        target: 'mahasiswa',
-        nim: updated.nim,
-        title: 'Penyelesaian TA Tahap 1 Perlu Revisi',
-        body: `Catatan Staff: ${cleanNote}`,
-        to: '/app/ta/penyelesaian',
-      });
-    }
+    await http(`/ta/staff/penyelesaian/${id}/reject`, {
+      method: 'PATCH',
+      body: JSON.stringify({ catatan: cleanNote }),
+    });
+    taStaffApi.invalidateSnapshot();
   },
 
-  async approveCompletionStage2(nim: string): Promise<void> {
-    await delay();
-    const updated = updateStudentByNim(nim, (s) => ({
-      ...s,
-      c2Status: 'APPROVED',
-      c2Note: undefined,
-    }));
-    if (updated) {
-      pushTaNotification({
-        target: 'mahasiswa',
-        nim: updated.nim,
-        title: 'Penyelesaian TA Tahap 2 Disetujui (Selesai TA)',
-        body: `Selamat! Seluruh berkas penyelesaian Tugas Akhir (${updated.nim}) telah disetujui.`,
-        to: '/app/ta/penyelesaian',
-      });
-    }
+  async approveCompletionStage2(nim: string, c2Id?: string): Promise<void> {
+    const id = await resolveTaCompletionIdByNim(nim, 2, c2Id);
+    await http(`/ta/staff/penyelesaian/${id}/approve`, {
+      method: 'PATCH',
+    });
+    taStaffApi.invalidateSnapshot();
   },
 
-  async rejectCompletionStage2(nim: string, note: string): Promise<void> {
-    await delay();
+  async rejectCompletionStage2(nim: string, note: string, c2Id?: string): Promise<void> {
+    const id = await resolveTaCompletionIdByNim(nim, 2, c2Id);
     const cleanNote = note.trim() || 'Berkas penyelesaian Tahap 2 perlu diperbaiki.';
-    const updated = updateStudentByNim(nim, (s) => ({
-      ...s,
-      c2Status: 'REJECTED',
-      c2Note: cleanNote,
-    }));
-    if (updated) {
-      pushTaNotification({
-        target: 'mahasiswa',
-        nim: updated.nim,
-        title: 'Penyelesaian TA Tahap 2 Perlu Revisi',
-        body: `Catatan Staff: ${cleanNote}`,
-        to: '/app/ta/penyelesaian',
-      });
-    }
+    await http(`/ta/staff/penyelesaian/${id}/reject`, {
+      method: 'PATCH',
+      body: JSON.stringify({ catatan: cleanNote }),
+    });
+    taStaffApi.invalidateSnapshot();
   },
 
   /* ─── Pengaturan Dokumen & Pengumuman TA ─── */
+  async fetchTemplateBlobUrl(templateKode: string): Promise<string> {
+    return fetchAuthedBlobUrl(
+      `/templates/${encodeURIComponent(templateKode)}/download`,
+      'Gagal mengunduh template TA',
+    );
+  },
+
+  async uploadTaTemplate(slot: 'ta' | 'jurnal', file: File): Promise<UploadedTemplateMeta> {
+    const defaultKode = slot === 'ta' ? 'form-ta-skripsi' : 'form-jurnal-mandiri';
+    const nama = slot === 'ta' ? 'Form TA Skripsi' : 'Form Jurnal Mandiri';
+    const cached = taStaffApi.getCachedSnapshot() ?? (await taStaffApi.getSnapshot());
+    const current =
+      slot === 'ta'
+        ? cached.documentSettings.templateFormTa
+        : cached.documentSettings.templateFormJurnal;
+
+    const formData = new FormData();
+    formData.append('file', file);
+
+    let res: {
+      data: {
+        id: number;
+        kode: string;
+        nama: string;
+        nama_file: string;
+        ukuran?: number;
+        mime_type?: string;
+        updated_at?: string;
+      };
+    };
+
+    if (current?.kode) {
+      res = await http(`/staff/templates/${encodeURIComponent(current.kode)}/file`, {
+        method: 'POST',
+        body: formData,
+      });
+    } else {
+      formData.append('kode', defaultKode);
+      formData.append('nama', nama);
+      formData.append('modul', 'ta');
+      formData.append('terlihat_mahasiswa', '1');
+      res = await http('/staff/templates', {
+        method: 'POST',
+        body: formData,
+      });
+    }
+
+    taStaffApi.invalidateSnapshot();
+
+    return {
+      id: res.data.id,
+      kode: res.data.kode,
+      name: res.data.nama_file || file.name,
+      size: res.data.ukuran ?? file.size,
+      type: res.data.mime_type ?? file.type,
+      dataUrl: '',
+      updatedAt: res.data.updated_at || nowIso(),
+    };
+  },
+
+  async deleteTaTemplate(slot: 'ta' | 'jurnal'): Promise<void> {
+    const cached = taStaffApi.getCachedSnapshot() ?? (await taStaffApi.getSnapshot());
+    const current =
+      slot === 'ta'
+        ? cached.documentSettings.templateFormTa
+        : cached.documentSettings.templateFormJurnal;
+    const kode = current?.kode || (slot === 'ta' ? 'form-ta-skripsi' : 'form-jurnal-mandiri');
+    await http(`/staff/templates/${encodeURIComponent(kode)}`, { method: 'DELETE' });
+    taStaffApi.invalidateSnapshot();
+  },
+
   async saveDocumentSettings(settings: TaDocumentSettings): Promise<TaDocumentSettings> {
-    await delay(150);
     if (!isValidDateRange(settings.tanggalMulaiBimbingan, settings.tanggalSelesaiBimbingan)) {
       throw new Error('Rentang tanggal periode bimbingan TA tidak valid.');
     }
     if (!isValidDateRange(settings.tanggalMulaiPenyelesaian, settings.tanggalSelesaiPenyelesaian)) {
       throw new Error('Rentang tanggal periode penyelesaian TA tidak valid.');
     }
-    return saveTaDocumentSettings({
+    const res = await http<{ success: boolean; data: TaDocumentSettings }>(
+      '/ta/staff/pengaturan',
+      {
+        method: 'PUT',
+        body: JSON.stringify({
+          tanggal_mulai_bimbingan: settings.tanggalMulaiBimbingan,
+          tanggal_selesai_bimbingan: settings.tanggalSelesaiBimbingan,
+          tanggal_mulai_penyelesaian: settings.tanggalMulaiPenyelesaian,
+          tanggal_selesai_penyelesaian: settings.tanggalSelesaiPenyelesaian,
+          izinkan_ta_tanpa_kp_selesai: Boolean(settings.izinkanTaTanpaKpSelesai),
+        }),
+      },
+    );
+    taStaffApi.invalidateSnapshot();
+    return {
       ...settings,
-      batasWaktuBimbingan: settings.tanggalSelesaiBimbingan,
-      batasWaktuPenyelesaian: settings.tanggalSelesaiPenyelesaian,
-    });
+      ...res.data,
+    };
   },
 
   async resetDocumentSettings(): Promise<TaDocumentSettings> {
-    await delay(150);
-    return resetTaDocumentSettings();
+    return taStaffApi.saveDocumentSettings(DEFAULT_TA_DOC_SETTINGS);
   },
 
   async createAnnouncement(input: {
@@ -1833,50 +2009,54 @@ export const taStaffApi = {
     body: string;
     at?: string;
   }): Promise<TaAnnouncement> {
-    await delay(150);
     const title = input.title.trim();
     const body = input.body.trim();
     if (!title || !body) {
       throw new Error('Judul dan isi pengumuman wajib diisi.');
     }
-    const created: TaAnnouncement = {
-      id: `ta-a-${Date.now()}`,
-      title,
-      body,
-      at: input.at || nowIso().slice(0, 10),
-    };
-    const next = [created, ...getTaAnnouncements()];
-    saveTaAnnouncements(next);
-    return created;
+    const res = await http<{ success: boolean; data: TaAnnouncement }>(
+      '/ta/staff/pengaturan/pengumuman',
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          title,
+          body,
+          at: input.at || nowIso().slice(0, 10),
+        }),
+      },
+    );
+    taStaffApi.invalidateSnapshot();
+    return res.data;
   },
 
   async updateAnnouncement(
     id: string,
     input: { title: string; body: string; at?: string },
   ): Promise<TaAnnouncement> {
-    await delay(150);
     const title = input.title.trim();
     const body = input.body.trim();
     if (!title || !body) {
       throw new Error('Judul dan isi pengumuman wajib diisi.');
     }
-    const list = getTaAnnouncements();
-    const idx = list.findIndex((a) => a.id === id);
-    if (idx < 0) throw new Error('Pengumuman tidak ditemukan.');
-    const updated: TaAnnouncement = {
-      ...list[idx],
-      title,
-      body,
-      at: input.at || list[idx].at,
-    };
-    list[idx] = updated;
-    saveTaAnnouncements(list);
-    return updated;
+    const res = await http<{ success: boolean; data: TaAnnouncement }>(
+      `/ta/staff/pengaturan/pengumuman/${encodeURIComponent(id)}`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({
+          title,
+          body,
+          at: input.at || nowIso().slice(0, 10),
+        }),
+      },
+    );
+    taStaffApi.invalidateSnapshot();
+    return res.data;
   },
 
   async deleteAnnouncement(id: string): Promise<void> {
-    await delay(150);
-    const next = getTaAnnouncements().filter((a) => a.id !== id);
-    saveTaAnnouncements(next);
+    await http(`/ta/staff/pengaturan/pengumuman/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    taStaffApi.invalidateSnapshot();
   },
 };

@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   ArrowLeft,
@@ -8,11 +8,12 @@ import {
   Download,
   Eye,
   FileCheck2,
+  RotateCcw,
   Search,
   XCircle,
 } from 'lucide-react';
 import { ActionPopup, useActionPopup } from '../../../components/ActionPopup';
-import { Alert, Badge } from '../../../components/ui';
+import { Alert, AutoTextarea, Badge } from '../../../components/ui';
 import { DsSectionCard } from '../../../components/DesignSystem';
 import { TaGradePreviewModal } from '../TaFormPreviewModal';
 import { downloadTaPenilaianPdf, type TaGradeDocData } from '../taDocumentsPdf';
@@ -32,7 +33,6 @@ import {
   fmtSize,
   resolveStaffFilePreview,
   staffBtnCls,
-  staffInputCls,
   taStaffPath,
   useSnapshot,
   type StaffPreviewTarget,
@@ -40,21 +40,55 @@ import {
 
 type StageFilter = 'ALL' | 'STAGE_1' | 'WAITING_STAGE_2' | 'STAGE_2' | 'HISTORY';
 
-const STAGE_1_FIELDS = [
-  { key: 'laporanFinal', label: 'Softfile Laporan Final TA' },
-  { key: 'lembarPengesahan', label: 'Lembar Pengesahan' },
-  { key: 'beritaAcara', label: 'Berita Acara Sidang TA' },
-] as const;
+const STAGE_1_LABELS: Record<string, string> = {
+  naskahFinal: 'Naskah Final TA',
+  lembarRevisi: 'Lembar Revisi Sidang',
+  kartuBimbingan: 'Scan Kartu Bimbingan (Bolak-Balik)',
+  jurnalRingkas: 'Naskah Jurnal Ringkas',
+  posterA4: 'Poster A4',
+  laporanFinal: 'Softfile Laporan Final TA',
+  lembarPengesahan: 'Lembar Pengesahan',
+  beritaAcara: 'Berita Acara Sidang TA',
+};
 
-const STAGE_2_FIELDS = [
-  { key: 'suratTandaTerimaPerpus', label: 'Surat Tanda Terima Perpustakaan' },
-  { key: 'fileScanPerpus', label: 'Softfile Laporan TA (Upload Perpustakaan)' },
-] as const;
+const STAGE_2_LABELS: Record<string, string> = {
+  naskahFinal: 'Softfile Laporan TA (Upload Perpustakaan)',
+  tandaTerimaPerpus: 'Surat Tanda Terima Perpustakaan',
+  suratTandaTerimaPerpus: 'Surat Tanda Terima Perpustakaan',
+  fileScanPerpus: 'Softfile Laporan TA (Upload Perpustakaan)',
+};
+
+function formatTrackLabel(track?: string): string {
+  return track === 'JURNAL' ? 'Jurnal Mandiri' : 'Skripsi';
+}
+
+function InfoRow({
+  label,
+  value,
+  mono = false,
+}: {
+  label: string;
+  value: React.ReactNode;
+  mono?: boolean;
+}) {
+  return (
+    <div className="grid grid-cols-[140px_1fr] sm:grid-cols-[175px_1fr] gap-3 py-2 border-b border-slate-100 last:border-b-0 items-baseline">
+      <span className="text-xs font-semibold text-slate-500">{label}</span>
+      <span
+        className={`text-xs sm:text-sm font-semibold text-slate-900 wrap-break-words ${
+          mono ? 'font-mono tabular-nums' : ''
+        }`}
+      >
+        {value || <span className="text-slate-400 font-normal">-</span>}
+      </span>
+    </div>
+  );
+}
 
 export default function Completion() {
   const nav = useNavigate();
   const { data, loading, error, reload } = useSnapshot();
-  const { popup, showSuccess, showError, closePopup } = useActionPopup();
+  const { popup, showError, closePopup } = useActionPopup();
   const [searchParams] = useSearchParams();
   const targetNim = searchParams.get('nim');
 
@@ -125,6 +159,13 @@ export default function Completion() {
     });
   }, [allWithStage, query, statusFilter]);
 
+  const hasActiveFilter = query.trim() !== '' || statusFilter !== 'ALL';
+
+  const resetFilters = () => {
+    setQuery('');
+    setStatusFilter('ALL');
+  };
+
   if (loading) {
     return <StaffLoadingCard text="Memuat data penyelesaian TA…" />;
   }
@@ -133,134 +174,173 @@ export default function Completion() {
     return <LoadError message={error || 'Data tidak tersedia.'} onRetry={() => void reload()} />;
   }
 
-  const filterTabs: Array<{ id: StageFilter; label: string; count: number }> = [
-    { id: 'ALL', label: 'Semua', count: counts.all },
-    { id: 'STAGE_1', label: 'Tahap 1 Menunggu', count: counts.stage1 },
-    { id: 'WAITING_STAGE_2', label: 'Menunggu Tahap 2', count: counts.waiting2 },
-    { id: 'STAGE_2', label: 'Tahap 2 Menunggu', count: counts.stage2 },
-    { id: 'HISTORY', label: 'Riwayat / Selesai', count: counts.history },
-  ];
-
   return (
-    <DsSectionCard className="p-4 sm:p-5 space-y-4">
-      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+    <DsSectionCard className="p-5 sm:p-6 space-y-5 border border-[#EEEEEE] bg-white rounded-3xl shadow-lg">
+      <div className="flex flex-wrap items-center justify-between gap-3 border-b border-[#EEEEEE] pb-4">
         <div className="flex items-center gap-3">
-          <span className="rounded-xl bg-orange-50 text-[#e07016] p-2.5">
-            <FileCheck2 className="w-5 h-5" />
+          <span
+            className="rounded-xl p-2.5 shrink-0 inline-flex items-center justify-center"
+            style={{ backgroundColor: '#FDF5EC', color: '#EF8F00' }}
+          >
+            <FileCheck2 className="h-5 w-5" strokeWidth={2} style={{ color: '#EF8F00' }} />
           </span>
           <div>
-            <h2 className="font-bold text-lg text-[#1d399c]">Penyelesaian Tugas Akhir</h2>
-            <p className="text-xs text-slate-500">
-              Verifikasi 2 tahap penyelesaian TA mahasiswa, pratinjau berkas, serta Form Nilai TA.
-            </p>
+            <h2 className="font-bold text-xl text-[#0038BC] leading-tight">
+              Penyelesaian Tugas Akhir
+            </h2>
           </div>
         </div>
-        <span className="text-xs font-bold text-[#1d399c]">Total: {allWithStage.length}</span>
+        <div className="flex flex-wrap items-center gap-2">
+          <span className="rounded-full bg-[#FDF5EC] border border-[#EF8F00]/30 px-3 py-1 text-xs font-bold text-[#EF8F00] tabular-nums">
+            Menunggu: {counts.stage1 + counts.stage2}
+          </span>
+          <span className="rounded-full bg-[#eef2fa] border border-[#0038BC]/20 px-3 py-1 text-xs font-bold text-[#0038BC] tabular-nums">
+            Total: {filtered.length}
+          </span>
+        </div>
       </div>
 
-      <div className="flex flex-wrap gap-1.5">
-        {filterTabs.map((t) => (
-          <button
-            key={t.id}
-            type="button"
-            onClick={() => setStatusFilter(t.id)}
-            className={`rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
-              statusFilter === t.id
-                ? 'bg-[#1d399c] text-white'
-                : 'bg-slate-100 text-slate-600 hover:bg-blue-50 hover:text-[#1d399c]'
-            }`}
-          >
-            {t.label} ({t.count})
-          </button>
-        ))}
+      <div className="space-y-2.5">
+        <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+          <div className="md:col-span-8 relative">
+            <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+            <input
+              type="text"
+              value={query}
+              onChange={(e) => setQuery(e.target.value)}
+              placeholder="Cari NIM, nama mahasiswa, judul TA, atau dosen pembimbing..."
+              className="w-full rounded-xl border border-slate-300 bg-white pl-10 pr-3.5 py-2.5 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 hover:border-[#0038BC]/50 focus:border-[#0038BC] focus:outline-none focus:ring-2 focus:ring-[#0038BC]/15 transition"
+            />
+          </div>
+          <div className="md:col-span-4">
+            <select
+              value={statusFilter}
+              onChange={(e) => setStatusFilter(e.target.value as StageFilter)}
+              aria-label="Filter tahap penyelesaian"
+              className="w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs sm:text-sm font-medium text-slate-700 hover:border-[#0038BC]/50 focus:border-[#0038BC] focus:outline-none focus:ring-2 focus:ring-[#0038BC]/15 transition"
+            >
+              <option value="ALL">Semua Tahap ({counts.all})</option>
+              <option value="STAGE_1">Tahap 1 Menunggu ({counts.stage1})</option>
+              <option value="WAITING_STAGE_2">Menunggu Tahap 2 ({counts.waiting2})</option>
+              <option value="STAGE_2">Tahap 2 Menunggu ({counts.stage2})</option>
+              <option value="HISTORY">Riwayat / Selesai ({counts.history})</option>
+            </select>
+          </div>
+        </div>
+
+        {hasActiveFilter && (
+          <div className="flex items-center justify-between gap-2 text-xs">
+            <span className="text-slate-600">
+              Menampilkan <b className="text-[#0038BC]">{filtered.length}</b> dari{' '}
+              <b className="text-slate-800">{allWithStage.length}</b> pengajuan
+            </span>
+            <button
+              type="button"
+              onClick={resetFilters}
+              className="inline-flex items-center gap-1 rounded-lg border border-[#EF8F00]/50 bg-white px-2.5 py-1 font-semibold text-[#EF8F00] hover:bg-[#FDF5EC] transition cursor-pointer"
+            >
+              <RotateCcw className="w-3.5 h-3.5" />
+              Reset Filter
+            </button>
+          </div>
+        )}
       </div>
 
-      <div className="relative">
-        <Search className="w-4 h-4 text-slate-400 absolute left-3 top-1/2 -translate-y-1/2" />
-        <input
-          type="text"
-          value={query}
-          onChange={(e) => setQuery(e.target.value)}
-          placeholder="Cari NIM, nama mahasiswa, judul TA, atau dosen pembimbing..."
-          className={`${staffInputCls} pl-9`}
-        />
-      </div>
-
-      {filtered.length === 0 ? (
-        <Alert t="info">Tidak ada pengajuan penyelesaian TA pada filter ini.</Alert>
+      {allWithStage.length === 0 ? (
+        <Alert>Belum ada pengajuan penyelesaian TA dari mahasiswa.</Alert>
+      ) : filtered.length === 0 ? (
+        <Alert t="info">Tidak ada pengajuan penyelesaian TA yang cocok dengan pencarian atau filter.</Alert>
       ) : (
-        <div className="space-y-2.5">
-          {filtered.map(({ student, stage }) => {
-            const gradeDoc = resolveTaGradeDocument(student);
-            const badgeStatus =
-              student.c2Status && student.c2Status !== 'NONE'
-                ? student.c2Status
-                : student.c1Status || 'PENDING';
+        <div className="overflow-x-auto rounded-2xl border border-[#EEEEEE]">
+          <table className="w-full text-left text-xs sm:text-sm border-collapse">
+            <thead>
+              <tr className="bg-[#EEEEEE]/60 border-b border-[#EEEEEE] text-[#0038BC] font-bold">
+                <th className="py-3 px-3 w-12 text-center">No</th>
+                <th className="py-3 px-3 text-center">Mahasiswa (Nama/NPM)</th>
+                <th className="py-3 px-3 text-center">Jalur</th>
+                <th className="py-3 px-3 text-center">Tahap &amp; Status</th>
+                <th className="py-3 px-3 text-center">Aksi</th>
+              </tr>
+            </thead>
+            <tbody className="divide-y divide-[#EEEEEE]">
+              {filtered.map(({ student, stage }, idx) => {
+                const gradeDoc = resolveTaGradeDocument(student);
+                const badgeStatus =
+                  student.c2Status && student.c2Status !== 'NONE'
+                    ? student.c2Status
+                    : student.c1Status || 'PENDING';
 
-            return (
-              <div
-                key={student.nim}
-                className="rounded-xl border border-slate-200 bg-slate-50/60 hover:border-blue-400 hover:bg-blue-50/40 p-4 flex flex-col sm:flex-row sm:items-center justify-between gap-3 transition"
-              >
-                <div className="space-y-1 min-w-0">
-                  <div className="flex flex-wrap items-center gap-2">
-                    <button
-                      type="button"
-                      onClick={() => nav(taStaffPath(`penyelesaian-ta/${student.nim}`))}
-                      className="font-bold text-sm text-[#1d399c] hover:underline text-left cursor-pointer"
-                    >
-                      {student.name}
-                    </button>
-                    <span className="font-mono text-xs text-slate-500">({student.nim})</span>
-                    <Badge s={badgeStatus} />
-                  </div>
-                  <p className="text-xs text-slate-700 truncate">{student.title}</p>
-                  <p className="text-[11px] text-slate-500">
-                    {COMPLETION_STAGE_LABELS[stage]}
-                  </p>
-                </div>
-
-                <div className="flex flex-wrap items-center gap-2 shrink-0">
-                  {gradeDoc && (
-                    <>
+                return (
+                  <tr key={student.nim} className="hover:bg-[#eef2fa]/35 transition-colors align-middle">
+                    <td className="py-3.5 px-3 text-center font-semibold text-slate-400 tabular-nums">
+                      {idx + 1}
+                    </td>
+                    <td className="py-3.5 px-3 max-w-64">
                       <button
                         type="button"
-                        onClick={() => setGradePreview(gradeDoc)}
-                        className={staffBtnCls.outlineBlueSm}
+                        onClick={() => nav(taStaffPath(`penyelesaian-ta/${student.nim}`))}
+                        className="font-bold text-slate-900 hover:text-[#0038BC] hover:underline text-left cursor-pointer block leading-snug"
                       >
-                        <Award className="w-3.5 h-3.5" />
-                        Form Nilai
+                        {student.name}
                       </button>
-                      <button
-                        type="button"
-                        onClick={() => {
-                          const ok = downloadTaPenilaianPdf(gradeDoc, true);
-                          if (!ok) {
-                            showError(
-                              'Pop-up Diblokir',
-                              'Izinkan pop-up browser untuk mengunduh Form Nilai TA.',
-                            );
-                          }
-                        }}
-                        className={staffBtnCls.iconBlue}
-                        title="Unduh Form Nilai PDF"
-                      >
-                        <Download className="w-4 h-4" />
-                      </button>
-                    </>
-                  )}
-                  <button
-                    type="button"
-                    onClick={() => nav(taStaffPath(`penyelesaian-ta/${student.nim}`))}
-                    className={staffBtnCls.outlineBlue}
-                  >
-                    <Eye className="w-4 h-4" />
-                    Detail &amp; Verifikasi
-                  </button>
-                </div>
-              </div>
-            );
-          })}
+                      <span className="font-mono text-xs text-slate-500">{student.nim}</span>
+                      <p className="text-[11px] text-slate-500 line-clamp-1 mt-0.5">{student.title || '-'}</p>
+                    </td>
+                    <td className="py-3.5 px-3 text-center whitespace-nowrap">
+                      <span className="font-medium text-slate-800">{formatTrackLabel(student.track)}</span>
+                      <span className="block text-[11px] text-slate-500">Reg. {student.regular}</span>
+                    </td>
+                    <td className="py-3.5 px-3 text-center whitespace-nowrap space-y-1">
+                      <div>
+                        <Badge s={badgeStatus} />
+                      </div>
+                      <p className="text-[11px] text-slate-500">{COMPLETION_STAGE_LABELS[stage]}</p>
+                    </td>
+                    <td className="py-3.5 px-3 text-center whitespace-nowrap">
+                      <div className="inline-flex flex-wrap items-center justify-center gap-1.5">
+                        {gradeDoc && (
+                          <>
+                            <button
+                              type="button"
+                              onClick={() => setGradePreview(gradeDoc)}
+                              className={staffBtnCls.outlineBlueSm}
+                            >
+                              <Award className="w-3.5 h-3.5" />
+                              Nilai
+                            </button>
+                            <button
+                              type="button"
+                              onClick={() => {
+                                const ok = downloadTaPenilaianPdf(gradeDoc, true);
+                                if (!ok) {
+                                  showError(
+                                    'Pop-up Diblokir',
+                                    'Izinkan pop-up browser untuk mengunduh Form Nilai TA.',
+                                  );
+                                }
+                              }}
+                              className={staffBtnCls.iconBlue}
+                              title="Unduh Form Nilai PDF"
+                            >
+                              <Download className="w-4 h-4" />
+                            </button>
+                          </>
+                        )}
+                        <button
+                          type="button"
+                          onClick={() => nav(taStaffPath(`penyelesaian-ta/${student.nim}`))}
+                          className={staffBtnCls.outlineBlueSm}
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          Detail
+                        </button>
+                      </div>
+                    </td>
+                  </tr>
+                );
+              })}
+            </tbody>
+          </table>
         </div>
       )}
 
@@ -279,6 +359,18 @@ export function CompletionDetailPage() {
   const [busy, setBusy] = useState(false);
   const [preview, setPreview] = useState<StaffPreviewTarget | null>(null);
   const [gradePreview, setGradePreview] = useState<TaGradeDocData | null>(null);
+  const noteRef = useRef<HTMLTextAreaElement | null>(null);
+
+  const syncNoteHeight = () => {
+    const el = noteRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  };
+
+  useEffect(() => {
+    syncNoteHeight();
+  }, [note]);
 
   if (loading) {
     return <StaffLoadingCard text="Memuat detail penyelesaian TA…" />;
@@ -291,8 +383,7 @@ export function CompletionDetailPage() {
   const student: StudentTA | undefined = data.students.find((s) => s.nim === nim);
   if (!student) {
     return (
-      <DsSectionCard className="p-5 space-y-3">
-        <Alert t="error">Data mahasiswa dengan NIM {nim} tidak ditemukan.</Alert>
+      <DsSectionCard className="p-5 sm:p-6 space-y-4 border border-[#EEEEEE] bg-white rounded-3xl shadow-lg">
         <button
           type="button"
           onClick={() => nav(taStaffPath('penyelesaian-ta'))}
@@ -301,12 +392,43 @@ export function CompletionDetailPage() {
           <ArrowLeft className="w-4 h-4" />
           Kembali ke Penyelesaian TA
         </button>
+        <Alert t="error">Data mahasiswa dengan NIM {nim} tidak ditemukan.</Alert>
       </DsSectionCard>
     );
   }
 
   const stage = getTaCompletionStage(student);
   const gradeDoc = resolveTaGradeDocument(student);
+  const trackLabel = formatTrackLabel(student.track);
+
+  const handleOpenDoc = async (
+    key: string,
+    label: string,
+    fileName: string,
+    size?: number,
+    docId?: string | number,
+  ) => {
+    if (!fileName) return;
+    if (docId) {
+      try {
+        const url = await taStaffApi.fetchDocumentBlobUrl(docId);
+        const kind = /\.(png|jpe?g|webp|gif)$/i.test(fileName)
+          ? 'image'
+          : /\.(docx?)$/i.test(fileName)
+          ? 'word'
+          : 'pdf';
+        setPreview({ label, fileName, url, kind, size });
+        return;
+      } catch (err) {
+        showError(
+          'Gagal Memuat Berkas',
+          err instanceof Error ? err.message : `Berkas "${label}" gagal dimuat dari server.`,
+        );
+        return;
+      }
+    }
+    setPreview(await resolveStaffFilePreview(key, label, fileName, undefined, { size }));
+  };
 
   const handleAction = async (targetStage: 1 | 2, approved: boolean) => {
     if (!approved && !note.trim()) {
@@ -317,13 +439,13 @@ export function CompletionDetailPage() {
     try {
       if (targetStage === 1) {
         if (approved) {
-          await taStaffApi.approveCompletionStage1(student.nim);
+          await taStaffApi.approveCompletionStage1(student.nim, student.c1Id);
           showSuccess(
             'Tahap 1 Disetujui',
             `Berkas Tahap 1 untuk ${student.name} (${student.nim}) telah disetujui.`,
           );
         } else {
-          await taStaffApi.rejectCompletionStage1(student.nim, note.trim());
+          await taStaffApi.rejectCompletionStage1(student.nim, note.trim(), student.c1Id);
           showSuccess(
             'Tahap 1 Ditolak / Revisi',
             `Berkas Tahap 1 untuk ${student.name} (${student.nim}) dikembalikan untuk revisi.`,
@@ -331,13 +453,13 @@ export function CompletionDetailPage() {
         }
       } else {
         if (approved) {
-          await taStaffApi.approveCompletionStage2(student.nim);
+          await taStaffApi.approveCompletionStage2(student.nim, student.c2Id);
           showSuccess(
             'Penyelesaian TA Selesai',
             `Berkas Tahap 2 untuk ${student.name} (${student.nim}) disetujui. Status TA mahasiswa kini Selesai.`,
           );
         } else {
-          await taStaffApi.rejectCompletionStage2(student.nim, note.trim());
+          await taStaffApi.rejectCompletionStage2(student.nim, note.trim(), student.c2Id);
           showSuccess(
             'Tahap 2 Ditolak / Revisi',
             `Berkas Tahap 2 untuk ${student.name} (${student.nim}) dikembalikan untuk revisi.`,
@@ -345,7 +467,7 @@ export function CompletionDetailPage() {
         }
       }
       setNote('');
-      await reload();
+      await reload(true);
     } catch (err) {
       showError(
         'Gagal Memproses',
@@ -356,11 +478,14 @@ export function CompletionDetailPage() {
     }
   };
 
+  const c1Entries = Object.entries(student.c1Files || {});
+  const c2Entries = Object.entries(student.c2Files || {});
+
   return (
     <div className="space-y-4">
-      <DsSectionCard className="p-4 sm:p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
-          <div className="flex items-center gap-3">
+      <DsSectionCard className="p-5 sm:p-6 border border-[#EEEEEE] bg-white rounded-3xl shadow-lg space-y-6">
+        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-[#EEEEEE] pb-4">
+          <div className="flex items-start gap-3 min-w-0">
             <button
               type="button"
               onClick={() => nav(taStaffPath('penyelesaian-ta'))}
@@ -369,11 +494,13 @@ export function CompletionDetailPage() {
               <ArrowLeft className="w-4 h-4" />
               Kembali
             </button>
-            <div>
-              <h2 className="font-bold text-lg text-[#1d399c]">
-                {student.name} ({student.nim})
+            <div className="min-w-0">
+              <h2 className="text-lg sm:text-xl font-bold text-[#0038BC] leading-tight">
+                Detail Penyelesaian TA — {student.name}
               </h2>
-              <p className="text-xs text-slate-500">{COMPLETION_STAGE_LABELS[stage]}</p>
+              <p className="text-xs text-slate-500 font-mono tabular-nums mt-1">
+                NPM: {student.nim} • {COMPLETION_STAGE_LABELS[stage]}
+              </p>
             </div>
           </div>
 
@@ -407,170 +534,184 @@ export function CompletionDetailPage() {
           )}
         </div>
 
+        <section className="space-y-2">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-[#0038BC] border-b border-[#EEEEEE] pb-2">
+            Data Mahasiswa
+          </h3>
+          <div>
+            <InfoRow label="NIM / NPM" value={student.nim} mono />
+            <InfoRow label="Nama Lengkap" value={student.name} />
+            <InfoRow label="Jalur / Reguler" value={`${trackLabel} • Reguler ${student.regular}`} />
+            <InfoRow label="Judul / Topik TA" value={student.title || '-'} />
+            <InfoRow label="Pembimbing Utama" value={student.mainSupervisor?.name || '-'} />
+          </div>
+        </section>
+
         {/* Tahap 1 */}
-        <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="font-bold text-sm text-[#1d399c] flex items-center gap-1.5">
-              <Clock className="w-4 h-4 text-[#e07016]" />
+        <section className="space-y-3">
+          <div className="flex items-center justify-between gap-2 border-b border-[#EEEEEE] pb-2">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[#0038BC] inline-flex items-center gap-2">
+              <Clock className="w-4 h-4 text-[#EF8F00]" />
               Tahap 1 — Berkas Laporan &amp; Pengesahan
             </h3>
-            <Badge s={student.c1Status || 'NONE'} />
-          </div>
-          {student.c1SubmittedAt && (
-            <p className="text-[11px] text-slate-500">
-              Diajukan pada {fmtDate(student.c1SubmittedAt)}
-            </p>
-          )}
-          <div className="grid grid-cols-1 sm:grid-cols-3 gap-2.5">
-            {STAGE_1_FIELDS.map(({ key, label }) => {
-              const file = student.c1Files?.[key];
-              return (
-                <div
-                  key={key}
-                  className="rounded-xl border border-slate-200 bg-white p-3 flex flex-col justify-between gap-2 text-xs"
-                >
-                  <div>
-                    <p className="font-semibold text-slate-800">{label}</p>
-                    <p className="text-[11px] text-slate-500 truncate mt-0.5">
-                      {file ? `${file.name} · ${fmtSize(file.size)}` : 'Belum diunggah'}
-                    </p>
-                  </div>
-                  {file && (
-                    <button
-                      type="button"
-                      onClick={async () =>
-                        setPreview(
-                          await resolveStaffFilePreview(key, label, file.name, undefined, {
-                            size: file.size,
-                          }),
-                        )
-                      }
-                      className={staffBtnCls.outlineBlueSm}
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      Pratinjau
-                    </button>
-                  )}
-                </div>
-              );
-            })}
+            <div className="flex items-center gap-2">
+              {student.c1SubmittedAt && (
+                <span className="text-[11px] text-slate-400">
+                  Diajukan {fmtDate(student.c1SubmittedAt)}
+                </span>
+              )}
+              <Badge s={student.c1Status || 'NONE'} />
+            </div>
           </div>
 
-          {stage === 'STAGE_1_PENDING' && (
-            <div className="space-y-2 pt-2 border-t border-slate-200">
-              <input
-                type="text"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="Catatan revisi Tahap 1 (wajib jika menolak)..."
-                className={staffInputCls}
-              />
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleAction(1, false)}
-                  className={staffBtnCls.danger}
-                >
-                  <XCircle className="w-4 h-4" />
-                  Tolak Tahap 1
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleAction(1, true)}
-                  className={staffBtnCls.save}
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  Setujui Tahap 1
-                </button>
-              </div>
+          {c1Entries.length === 0 ? (
+            <Alert t="info">Belum ada berkas Tahap 1 yang diunggah.</Alert>
+          ) : (
+            <div className="rounded-2xl border border-[#EEEEEE] bg-white divide-y divide-[#EEEEEE] overflow-hidden">
+              {c1Entries.map(([key, file]) => {
+                const label = STAGE_1_LABELS[key] || key;
+                const enabled = Boolean(file.name);
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    disabled={!enabled}
+                    onClick={() =>
+                      void handleOpenDoc(key, label, file.name, file.size, file.docId)
+                    }
+                    className={`w-full text-left px-4 py-3.5 flex items-start gap-3 transition ${
+                      enabled
+                        ? 'hover:bg-[#eef2fa]/55 active:bg-[#eef2fa] cursor-pointer'
+                        : 'opacity-65 cursor-not-allowed bg-slate-50/50'
+                    }`}
+                  >
+                    <FileCheck2 className="w-4 h-4 text-[#EF8F00] shrink-0 mt-0.5" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs text-slate-500 font-medium">{label}</p>
+                      <p
+                        className={`text-xs sm:text-sm font-bold truncate mt-0.5 ${
+                          enabled ? 'text-[#0038BC]' : 'text-slate-400'
+                        }`}
+                      >
+                        {file.name || 'Belum diunggah'}
+                        {file.size ? ` · ${fmtSize(file.size)}` : ''}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           )}
-        </div>
+
+          {student.c1Note && (
+            <Alert t={student.c1Status === 'REJECTED' ? 'error' : 'info'}>
+              Catatan Tahap 1: {student.c1Note}
+            </Alert>
+          )}
+        </section>
 
         {/* Tahap 2 */}
-        <div className="rounded-xl border border-slate-200 bg-slate-50/60 p-4 space-y-3">
-          <div className="flex items-center justify-between gap-2">
-            <h3 className="font-bold text-sm text-[#1d399c] flex items-center gap-1.5">
-              <FileCheck2 className="w-4 h-4 text-[#e07016]" />
+        <section className="space-y-3">
+          <div className="flex items-center justify-between gap-2 border-b border-[#EEEEEE] pb-2">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[#0038BC] inline-flex items-center gap-2">
+              <FileCheck2 className="w-4 h-4 text-[#EF8F00]" />
               Tahap 2 — Penyerahan Perpustakaan
             </h3>
-            <Badge s={student.c2Status || 'NONE'} />
-          </div>
-          {student.c2SubmittedAt && (
-            <p className="text-[11px] text-slate-500">
-              Diajukan pada {fmtDate(student.c2SubmittedAt)}
-            </p>
-          )}
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-2.5">
-            {STAGE_2_FIELDS.map(({ key, label }) => {
-              const file = student.c2Files?.[key];
-              return (
-                <div
-                  key={key}
-                  className="rounded-xl border border-slate-200 bg-white p-3 flex flex-col justify-between gap-2 text-xs"
-                >
-                  <div>
-                    <p className="font-semibold text-slate-800">{label}</p>
-                    <p className="text-[11px] text-slate-500 truncate mt-0.5">
-                      {file ? `${file.name} · ${fmtSize(file.size)}` : 'Belum diunggah'}
-                    </p>
-                  </div>
-                  {file && (
-                    <button
-                      type="button"
-                      onClick={async () =>
-                        setPreview(
-                          await resolveStaffFilePreview(key, label, file.name, undefined, {
-                            size: file.size,
-                          }),
-                        )
-                      }
-                      className={staffBtnCls.outlineBlueSm}
-                    >
-                      <Eye className="w-3.5 h-3.5" />
-                      Pratinjau
-                    </button>
-                  )}
-                </div>
-              );
-            })}
+            <div className="flex items-center gap-2">
+              {student.c2SubmittedAt && (
+                <span className="text-[11px] text-slate-400">
+                  Diajukan {fmtDate(student.c2SubmittedAt)}
+                </span>
+              )}
+              <Badge s={student.c2Status || 'NONE'} />
+            </div>
           </div>
 
-          {stage === 'STAGE_2_PENDING' && (
-            <div className="space-y-2 pt-2 border-t border-slate-200">
-              <input
-                type="text"
-                value={note}
-                onChange={(e) => setNote(e.target.value)}
-                placeholder="Catatan revisi Tahap 2 (wajib jika menolak)..."
-                className={staffInputCls}
-              />
-              <div className="flex justify-end gap-2">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleAction(2, false)}
-                  className={staffBtnCls.danger}
-                >
-                  <XCircle className="w-4 h-4" />
-                  Tolak Tahap 2
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void handleAction(2, true)}
-                  className={staffBtnCls.save}
-                >
-                  <CheckCircle2 className="w-4 h-4" />
-                  Setujui Tahap 2 (Selesai TA)
-                </button>
-              </div>
+          {c2Entries.length === 0 ? (
+            <Alert t="info">Belum ada berkas Tahap 2 yang diunggah.</Alert>
+          ) : (
+            <div className="rounded-2xl border border-[#EEEEEE] bg-white divide-y divide-[#EEEEEE] overflow-hidden">
+              {c2Entries.map(([key, file]) => {
+                const label = STAGE_2_LABELS[key] || key;
+                const enabled = Boolean(file.name);
+                return (
+                  <button
+                    key={key}
+                    type="button"
+                    disabled={!enabled}
+                    onClick={() =>
+                      void handleOpenDoc(key, label, file.name, file.size, file.docId)
+                    }
+                    className={`w-full text-left px-4 py-3.5 flex items-start gap-3 transition ${
+                      enabled
+                        ? 'hover:bg-[#eef2fa]/55 active:bg-[#eef2fa] cursor-pointer'
+                        : 'opacity-65 cursor-not-allowed bg-slate-50/50'
+                    }`}
+                  >
+                    <FileCheck2 className="w-4 h-4 text-[#EF8F00] shrink-0 mt-0.5" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs text-slate-500 font-medium">{label}</p>
+                      <p
+                        className={`text-xs sm:text-sm font-bold truncate mt-0.5 ${
+                          enabled ? 'text-[#0038BC]' : 'text-slate-400'
+                        }`}
+                      >
+                        {file.name || 'Belum diunggah'}
+                        {file.size ? ` · ${fmtSize(file.size)}` : ''}
+                      </p>
+                    </div>
+                  </button>
+                );
+              })}
             </div>
           )}
-        </div>
+
+          {student.c2Note && (
+            <Alert t={student.c2Status === 'REJECTED' ? 'error' : 'info'}>
+              Catatan Tahap 2: {student.c2Note}
+            </Alert>
+          )}
+        </section>
       </DsSectionCard>
+
+      {(stage === 'STAGE_1_PENDING' || stage === 'STAGE_2_PENDING') && (
+        <DsSectionCard className="p-5 border border-[#EEEEEE] bg-white rounded-3xl shadow-lg space-y-3">
+          <label className="text-xs font-bold text-[#0038BC] block">
+            Catatan Verifikasi {stage === 'STAGE_1_PENDING' ? 'Tahap 1' : 'Tahap 2'}
+          </label>
+          <AutoTextarea
+            ref={noteRef}
+            rows={2}
+            placeholder="Catatan revisi atau alasan penolakan (wajib diisi jika menolak)"
+            value={note}
+            onChange={(e) => {
+              setNote(e.target.value);
+              syncNoteHeight();
+            }}
+            className="w-full overflow-hidden resize-none rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs sm:text-sm text-slate-800 focus:border-[#0038BC] focus:outline-none focus:ring-2 focus:ring-[#0038BC]/15"
+          />
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleAction(stage === 'STAGE_1_PENDING' ? 1 : 2, false)}
+              className={staffBtnCls.danger}
+            >
+              <XCircle className="w-4 h-4" />
+              Tolak / Revisi
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void handleAction(stage === 'STAGE_1_PENDING' ? 1 : 2, true)}
+              className={staffBtnCls.save}
+            >
+              <CheckCircle2 className="w-4 h-4" />
+              {stage === 'STAGE_1_PENDING' ? 'Setujui Tahap 1' : 'Setujui Tahap 2 (Selesai TA)'}
+            </button>
+          </div>
+        </DsSectionCard>
+      )}
 
       <StaffFileReaderModal preview={preview} onClose={() => setPreview(null)} />
       <TaGradePreviewModal doc={gradePreview} onClose={() => setGradePreview(null)} />

@@ -97,17 +97,37 @@ const MENU_PRODI: M = [
   ['/app/prodi/pengaturan', 'Pengaturan', Settings],
 ];
 
-type ProdiTaNavEntry =
+type GroupedNavEntry =
   | { kind: 'link'; to: string; label: string; Icon: React.ElementType }
   | {
       kind: 'group';
-      key: string;
+      key: 'plotting' | 'sidang';
       label: string;
       Icon: React.ElementType;
       children: Array<{ to: string; label: string; Icon: React.ElementType }>;
     };
 
-const MENU_PRODI_TA: ProdiTaNavEntry[] = [
+const MENU_STAFF_TA: GroupedNavEntry[] = [
+  { kind: 'link', to: '/app/ta', label: 'Dashboard', Icon: LayoutDashboard },
+  { kind: 'link', to: '/app/ta/verifikasi', label: 'Pendaftaran', Icon: FilePlus2 },
+  {
+    kind: 'group',
+    key: 'sidang',
+    label: 'Sidang',
+    Icon: FileCheck2,
+    children: [
+      { to: '/app/ta/verifikasi-sidang', label: 'Pendaftaran', Icon: FileCheck2 },
+      { to: '/app/ta/jadwal-sidang', label: 'Jadwal', Icon: CalendarClock },
+    ],
+  },
+  { kind: 'link', to: '/app/ta/perpanjangan-ta', label: 'Perpanjangan', Icon: CalendarPlus },
+  { kind: 'link', to: '/app/ta/penyelesaian-ta', label: 'Penyelesaian', Icon: CheckCircle2 },
+  { kind: 'link', to: '/app/ta/nilai-ta', label: 'Nilai', Icon: Award },
+  { kind: 'link', to: '/app/ta/rekap-ta', label: 'Rekap', Icon: BarChart3 },
+  { kind: 'link', to: '/app/ta/pengaturan-ta', label: 'Pengaturan', Icon: Settings },
+];
+
+const MENU_PRODI_TA: GroupedNavEntry[] = [
   { kind: 'link', to: '/app/ta', label: 'Dashboard', Icon: LayoutDashboard },
   {
     kind: 'group',
@@ -135,6 +155,12 @@ export default function Layout() {
   const [plottingOpen, setPlottingOpen] = useState<boolean>(() =>
     typeof window !== 'undefined'
       ? window.location.pathname.startsWith('/app/ta/prodi/plotting')
+      : true,
+  );
+  const [sidangOpen, setSidangOpen] = useState<boolean>(() =>
+    typeof window !== 'undefined'
+      ? window.location.pathname.startsWith('/app/ta/verifikasi-sidang') ||
+        window.location.pathname.startsWith('/app/ta/jadwal-sidang')
       : true,
   );
   const [kpNotifs, setKpNotifs] = useState<Array<KpNotification | TaNotification>>([]);
@@ -192,6 +218,12 @@ export default function Layout() {
     if (typeof window !== 'undefined' && window.innerWidth < 768) setOpen(false);
     if (location.pathname.startsWith('/app/ta/prodi/plotting')) {
       setPlottingOpen(true);
+    }
+    if (
+      location.pathname.startsWith('/app/ta/verifikasi-sidang') ||
+      location.pathname.startsWith('/app/ta/jadwal-sidang')
+    ) {
+      setSidangOpen(true);
     }
   }, [location.pathname]);
 
@@ -253,6 +285,8 @@ export default function Layout() {
       : baseMenu;
 
   const isProdiTaMenu = (role === 'kaprodi' || role === 'sekprodi') && isTaActive;
+  const isStaffTaMenu = role === 'staff' && isTaActive;
+  const groupedMenu = isProdiTaMenu ? MENU_PRODI_TA : isStaffTaMenu ? MENU_STAFF_TA : null;
 
   const title =
     role === 'kaprodi' || role === 'sekprodi'
@@ -435,8 +469,8 @@ export default function Layout() {
           </div>
 
           <nav className="flex-1 p-3 space-y-1 overflow-y-auto">
-            {isProdiTaMenu
-              ? MENU_PRODI_TA.map((entry) => {
+            {groupedMenu
+              ? groupedMenu.map((entry) => {
                   if (entry.kind === 'link') {
                     const Icon = entry.Icon;
                     return (
@@ -459,13 +493,23 @@ export default function Layout() {
                   }
 
                   const GroupIcon = entry.Icon;
-                  const groupActive = location.pathname.startsWith('/app/ta/prodi/plotting');
+                  const isSidangGroup = entry.key === 'sidang';
+                  const groupOpen = isSidangGroup ? sidangOpen : plottingOpen;
+                  const toggleGroup = () =>
+                    isSidangGroup
+                      ? setSidangOpen((prev) => !prev)
+                      : setPlottingOpen((prev) => !prev);
+                  const groupActive = isSidangGroup
+                    ? location.pathname.startsWith('/app/ta/verifikasi-sidang') ||
+                      location.pathname.startsWith('/app/ta/jadwal-sidang')
+                    : location.pathname.startsWith('/app/ta/prodi/plotting');
+
                   return (
                     <div key={entry.key} className="space-y-1">
                       <button
                         type="button"
-                        onClick={() => setPlottingOpen((prev) => !prev)}
-                        aria-expanded={plottingOpen}
+                        onClick={toggleGroup}
+                        aria-expanded={groupOpen}
                         className={`w-full flex items-center justify-between gap-2 rounded-lg px-3 py-2.5 text-sm transition-colors cursor-pointer ${
                           groupActive
                             ? 'bg-white/15 text-white font-semibold'
@@ -478,12 +522,12 @@ export default function Layout() {
                         </span>
                         <ChevronDown
                           className={`w-4 h-4 shrink-0 transition-transform ${
-                            plottingOpen ? 'rotate-180' : ''
+                            groupOpen ? 'rotate-180' : ''
                           }`}
                         />
                       </button>
 
-                      {plottingOpen && (
+                      {groupOpen && (
                         <div className="ml-4 pl-2.5 border-l border-white/20 space-y-1">
                           {entry.children.map((sub) => {
                             const SubIcon = sub.Icon;

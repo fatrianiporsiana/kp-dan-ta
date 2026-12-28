@@ -6,11 +6,10 @@ import {
   CalendarClock,
   CalendarPlus,
   Check,
-  ClipboardCheck,
-  Download,
-  Eye,
   FileCheck2,
   FileText,
+  Download,
+  Eye,
   X,
 } from 'lucide-react';
 import { ActionPopup, useActionPopup } from '../../../components/ActionPopup';
@@ -27,17 +26,17 @@ import {
   type TaGradeDocData,
 } from '../taDocumentsPdf';
 import {
-  TA_LECTURERS,
   buildTaFormDocForStudent,
   buildTaKartuBimbinganData,
   formatRentangTanggalIndo,
   getTaCompletionStage,
-  getTaDocumentSettings,
   getTaLecturerQuotas,
   isValidDateRange,
   resolveTaGradeDocument,
   taStaffApi,
+  type Lecturer,
   type StudentTA,
+  type TaDocumentSettings,
 } from './api';
 import {
   COMPLETION_STAGE_LABELS,
@@ -53,14 +52,20 @@ import {
 type DetailTab = 'pendaftaran' | 'sidang' | 'perpanjangan' | 'penyelesaian' | 'nilai';
 
 const REG_DOC_LABELS: Record<string, string> = {
-  proposal: 'Proposal Tugas Akhir',
+  proposal: 'Soft file Proposal TA/Kapsel yang sudah ACC',
+  verifikasi_nilai: 'Verifikasi nilai untuk bimbingan (dari Akademik)',
   nilaiBimbingan: 'Transkrip Nilai Akademik Terverifikasi',
+  histori_pembayaran: 'Histori Pembayaran',
   pembayaran: 'Bukti Pembayaran Kuliah & Bimbingan',
-  frs: 'FRS Semester Berjalan',
+  frs: 'FRS semester berjalan (Registrasi TA)',
+  sertifikat_toefl: 'Sertifikat TOEFL min. 450 (atau bukti bayar pendaftaran test)',
   toefl: 'Sertifikat TOEFL (Min. 450)',
-  formTA: 'Form Pendaftaran TA',
+  sertifikat_lsp: 'Sertifikat LSP (atau surat keterangan pendaftaran)',
   lsp: 'Sertifikat Karya Ilmiah / LSP',
+  sertifikat_pkm: 'Sertifikat PKM',
   pkm: 'Sertifikat PKM/Kompetisi',
+  sertifikat_kegiatan_ilmiah: 'Sertifikat Kegiatan Ilmiah/Seminar',
+  formTA: 'Form Pendaftaran TA',
 };
 
 const DEFENSE_DOC_LABELS: Record<string, string> = {
@@ -88,21 +93,51 @@ const COMP_STAGE_2_LABELS: Record<string, string> = {
   fileScanPerpus: 'Softfile Laporan TA (Upload Perpustakaan)',
 };
 
+function InfoRow({
+  label,
+  value,
+  mono = false,
+}: {
+  label: string;
+  value: React.ReactNode;
+  mono?: boolean;
+}) {
+  return (
+    <div className="grid grid-cols-[140px_1fr] sm:grid-cols-[175px_1fr] gap-3 py-2 border-b border-slate-100 last:border-b-0 items-baseline">
+      <span className="text-xs font-semibold text-slate-500">{label}</span>
+      <span
+        className={`text-xs sm:text-sm font-semibold text-slate-900 wrap-break-words ${
+          mono ? 'font-mono tabular-nums' : ''
+        }`}
+      >
+        {value || <span className="text-slate-400 font-normal">-</span>}
+      </span>
+    </div>
+  );
+}
+
 export function RegistrationDetail({
   student,
   allStudents,
+  lecturers,
+  documentSettings,
   onBack,
   onReload,
   contextLabel = 'Detail Pendaftaran TA',
+  showTabs,
 }: {
   student: StudentTA;
   allStudents: StudentTA[];
+  lecturers?: Lecturer[];
+  documentSettings?: TaDocumentSettings;
   onBack?: () => void;
   onReload: () => Promise<void>;
   contextLabel?: string;
+  showTabs?: boolean;
 }) {
   const nav = useNavigate();
   const { popup, showSuccess, showError, closePopup } = useActionPopup();
+  const isRekapMode = showTabs ?? contextLabel === 'Detail Rekap TA';
   const [activeTab, setActiveTab] = useState<DetailTab>('pendaftaran');
   const [note, setNote] = useState(student.regNote || '');
   const [busy, setBusy] = useState(false);
@@ -112,25 +147,67 @@ export function RegistrationDetail({
   const [showFormModal, setShowFormModal] = useState(false);
   const [showKartuModal, setShowKartuModal] = useState(false);
   const [gradePreview, setGradePreview] = useState<TaGradeDocData | null>(null);
+  const blobUrlRef = useRef<string | null>(null);
 
-  const defaultSettings = getTaDocumentSettings();
+  const resolvedLecturers = useMemo(
+    () => lecturers ?? taStaffApi.getCachedSnapshot()?.lecturers ?? [],
+    [lecturers],
+  );
+  const resolvedSettings = useMemo(
+    () =>
+      documentSettings ??
+      taStaffApi.getCachedSnapshot()?.documentSettings ?? {
+        tanggalMulaiBimbingan: '',
+        tanggalSelesaiBimbingan: '',
+        tanggalMulaiPenyelesaian: '',
+        tanggalSelesaiPenyelesaian: '',
+        batasWaktuBimbingan: '',
+        batasWaktuPenyelesaian: '',
+      },
+    [documentSettings],
+  );
+
   const [kartuStart, setKartuStart] = useState<string>(
-    student.kartuBimbinganPeriod?.tanggalMulai || defaultSettings.tanggalMulaiBimbingan,
+    student.kartuBimbinganPeriod?.tanggalMulai || resolvedSettings.tanggalMulaiBimbingan,
   );
   const [kartuEnd, setKartuEnd] = useState<string>(
-    student.kartuBimbinganPeriod?.tanggalSelesai || defaultSettings.tanggalSelesaiBimbingan,
+    student.kartuBimbinganPeriod?.tanggalSelesai || resolvedSettings.tanggalSelesaiBimbingan,
   );
 
   const noteRef = useRef<HTMLTextAreaElement | null>(null);
 
+  const revokeBlobUrl = () => {
+    if (blobUrlRef.current) {
+      URL.revokeObjectURL(blobUrlRef.current);
+      blobUrlRef.current = null;
+    }
+  };
+
   useEffect(() => {
-    const settings = getTaDocumentSettings();
+    return () => {
+      revokeBlobUrl();
+    };
+  }, []);
+
+  const handleClosePreview = () => {
+    revokeBlobUrl();
+    setPreview(null);
+  };
+
+  const syncNoteHeight = () => {
+    const el = noteRef.current;
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  };
+
+  useEffect(() => {
     setNote(student.regNote || '');
     setKartuStart(
-      student.kartuBimbinganPeriod?.tanggalMulai || settings.tanggalMulaiBimbingan,
+      student.kartuBimbinganPeriod?.tanggalMulai || resolvedSettings.tanggalMulaiBimbingan,
     );
     setKartuEnd(
-      student.kartuBimbinganPeriod?.tanggalSelesai || settings.tanggalSelesaiBimbingan,
+      student.kartuBimbinganPeriod?.tanggalSelesai || resolvedSettings.tanggalSelesaiBimbingan,
     );
     setActiveTab('pendaftaran');
   }, [
@@ -138,25 +215,24 @@ export function RegistrationDetail({
     student.regNote,
     student.kartuBimbinganPeriod?.tanggalMulai,
     student.kartuBimbinganPeriod?.tanggalSelesai,
+    resolvedSettings.tanggalMulaiBimbingan,
+    resolvedSettings.tanggalSelesaiBimbingan,
   ]);
 
   useEffect(() => {
-    const el = noteRef.current;
-    if (!el) return;
-    el.style.height = 'auto';
-    el.style.height = `${el.scrollHeight}px`;
+    syncNoteHeight();
   }, [note]);
 
   const formDoc = useMemo(
-    () => buildTaFormDocForStudent(student, TA_LECTURERS),
-    [student],
+    () => buildTaFormDocForStudent(student, resolvedLecturers),
+    [student, resolvedLecturers],
   );
   const formHeading = getTaFormHeading(student.track);
 
   const quotaMap = useMemo(() => {
-    const list = getTaLecturerQuotas(allStudents, TA_LECTURERS);
+    const list = getTaLecturerQuotas(allStudents, resolvedLecturers);
     return new Map(list.map((q) => [q.lecturer.id, q]));
-  }, [allStudents]);
+  }, [allStudents, resolvedLecturers]);
 
   const isApprovedByStaff =
     student.regStatus === 'APPROVED' || student.regStatus === 'COMPLETED';
@@ -176,13 +252,13 @@ export function RegistrationDetail({
     ? formatRentangTanggalIndo(kartuStart, kartuEnd)
     : savedPeriodDisplay ||
       formatRentangTanggalIndo(
-        defaultSettings.tanggalMulaiBimbingan,
-        defaultSettings.tanggalSelesaiBimbingan,
+        resolvedSettings.tanggalMulaiBimbingan,
+        resolvedSettings.tanggalSelesaiBimbingan,
       );
 
   const kartuData = useMemo(
-    () => buildTaKartuBimbinganData(student, activePeriodDisplay),
-    [student, activePeriodDisplay],
+    () => buildTaKartuBimbinganData(student, activePeriodDisplay, resolvedSettings),
+    [student, activePeriodDisplay, resolvedSettings],
   );
 
   const gradeDoc = useMemo(() => resolveTaGradeDocument(student), [student]);
@@ -196,13 +272,13 @@ export function RegistrationDetail({
     setBusy(true);
     try {
       if (approved) {
-        await taStaffApi.approveRegistration(student.nim);
+        await taStaffApi.approveRegistration(student.nim, student.pendaftaranId);
         showSuccess(
           'Pendaftaran TA Disetujui',
           `Pendaftaran ${student.name} (${student.nim}) telah diverifikasi dan diteruskan ke Prodi untuk penetapan pembimbing.`,
         );
       } else {
-        await taStaffApi.rejectRegistration(student.nim, note.trim());
+        await taStaffApi.rejectRegistration(student.nim, note.trim(), student.pendaftaranId);
         showSuccess(
           'Pendaftaran TA Ditolak / Revisi',
           `Pendaftaran ${student.name} (${student.nim}) dikembalikan dengan catatan revisi.`,
@@ -251,57 +327,169 @@ export function RegistrationDetail({
     fileName: string,
     size?: number,
     sourceData?: Record<string, unknown>,
+    docId?: string | number,
   ) => {
     if (key === 'formTA') {
+      if (student.pendaftaranId) {
+        try {
+          const url = await taStaffApi.fetchFormTaPdfUrl(student.pendaftaranId);
+          revokeBlobUrl();
+          blobUrlRef.current = url;
+          setPreview({
+            label: `${formHeading.code} (Resmi)`,
+            fileName: `Form_TA_${student.nim}.pdf`,
+            url,
+            kind: 'pdf',
+          });
+          return;
+        } catch {
+          // Fallback ke pratinjau lokal jika PDF server belum tersedia
+        }
+      }
       setShowFormModal(true);
       return;
     }
-    setPreview(
-      await resolveStaffFilePreview(key, label, fileName, sourceData, { size }),
+
+    if (docId) {
+      try {
+        const url = await taStaffApi.fetchDocumentBlobUrl(docId);
+        const kind = /\.(png|jpe?g|webp|gif)$/i.test(fileName)
+          ? 'image'
+          : /\.(docx?)$/i.test(fileName)
+          ? 'word'
+          : 'pdf';
+        revokeBlobUrl();
+        blobUrlRef.current = url;
+        setPreview({
+          label,
+          fileName,
+          url,
+          kind,
+          size,
+        });
+        return;
+      } catch (err) {
+        showError(
+          'Gagal Memuat Berkas',
+          err instanceof Error ? err.message : `Berkas "${label}" gagal dimuat dari server.`,
+        );
+        return;
+      }
+    }
+
+    const fallbackPreview = await resolveStaffFilePreview(
+      key,
+      label,
+      fileName,
+      sourceData,
+      { size },
     );
+    if (fallbackPreview.url.startsWith('blob:')) {
+      revokeBlobUrl();
+      blobUrlRef.current = fallbackPreview.url;
+    }
+    setPreview(fallbackPreview);
   };
 
-  const renderPressableCard = ({
-    title,
-    subtitle,
-    enabled = true,
-    onClick,
-  }: {
-    title: string;
-    subtitle: string;
-    enabled?: boolean;
-    onClick?: () => void;
-  }) => (
-    <div
-      role={enabled ? 'button' : undefined}
-      tabIndex={enabled ? 0 : undefined}
-      onClick={() => {
-        if (enabled && onClick) onClick();
-      }}
-      onKeyDown={(e) => {
-        if (enabled && onClick && (e.key === 'Enter' || e.key === ' ')) {
-          e.preventDefault();
-          onClick();
+  const handleOpenGradePdf = async (downloadOnly = false) => {
+    if (student.defenseId) {
+      try {
+        const url = await taStaffApi.fetchPenilaianPdfUrl(student.defenseId);
+        if (downloadOnly) {
+          const a = document.createElement('a');
+          a.href = url;
+          a.download = `Form_Nilai_TA_${student.nim}.pdf`;
+          a.click();
+          setTimeout(() => URL.revokeObjectURL(url), 5000);
+          return;
         }
-      }}
-      className={`rounded-xl border p-3.5 transition ${
-        enabled
-          ? 'border-blue-200 bg-blue-50/40 hover:border-blue-500 hover:bg-blue-50 active:bg-blue-100/50 focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-400 cursor-pointer'
-          : 'border-slate-200 bg-slate-50 opacity-75'
-      }`}
-    >
-      <p className="text-xs font-bold text-slate-800">{title}</p>
-      <p
-        className={`mt-1.5 text-xs font-semibold inline-flex items-center gap-1.5 truncate max-w-full ${
-          enabled ? 'text-[#1d399c]' : 'text-slate-400'
-        }`}
-        title={subtitle}
-      >
-        <FileCheck2 className="w-4 h-4 shrink-0" />
-        <span className="truncate">{subtitle}</span>
-      </p>
-    </div>
-  );
+        revokeBlobUrl();
+        blobUrlRef.current = url;
+        setPreview({
+          label: `Form Nilai TA — ${student.name}`,
+          fileName: `Form_Nilai_TA_${student.nim}.pdf`,
+          url,
+          kind: 'pdf',
+        });
+        return;
+      } catch {
+        // Fallback ke modal/print lokal jika PDF server belum tersedia
+      }
+    }
+    if (!gradeDoc) {
+      showError('Belum Dinilai', 'Nilai Tugas Akhir untuk mahasiswa ini belum tersedia.');
+      return;
+    }
+    if (downloadOnly) {
+      const ok = downloadTaPenilaianPdf(gradeDoc, true);
+      if (!ok) {
+        showError('Pop-up Diblokir', 'Izinkan pop-up browser untuk mengunduh Form Nilai TA.');
+      }
+    } else {
+      setGradePreview(gradeDoc);
+    }
+  };
+
+  const findProposedLabel = (idOrName?: string, idx?: number) => {
+    const named = idx !== undefined ? student.proposedSupervisorNames?.[idx] : undefined;
+    if (!idOrName && !named) return '-';
+    const found = idOrName ? resolvedLecturers.find((l) => l.id === idOrName) : undefined;
+    const displayName = found?.name || named || idOrName || '-';
+    if (!found) return displayName;
+    const quota = quotaMap.get(found.id);
+    return quota ? `${displayName} (${quota.used}/${quota.maxQuota})` : displayName;
+  };
+
+  const trackLabel = student.track === 'JURNAL' ? 'Jurnal Mandiri' : 'Skripsi';
+  const ttlDisplay =
+    student.regData?.tempatLahir && student.regData?.tanggalLahir
+      ? `${student.regData.tempatLahir}, ${fmtDate(student.regData.tanggalLahir)}`
+      : student.regData?.tempatLahir || '-';
+
+  const docItems = [
+    ...Object.entries(student.regFiles || {})
+      .filter(([key]) => key !== 'formTA')
+      .map(([key, file]) => {
+        const label = REG_DOC_LABELS[key] || key;
+        return {
+          key,
+          label,
+          subtitle: file.name || 'Belum diunggah',
+          enabled: Boolean(file.name),
+          onClick: () =>
+            void openFilePreview(key, label, file.name, file.size, student.regData, file.docId),
+        };
+      }),
+    {
+      key: 'formTA',
+      label: `${formHeading.code} (Resmi)`,
+      subtitle: `Form TA-${student.nim}`,
+      enabled: true,
+      onClick: () => void openFilePreview('formTA', `${formHeading.code} (Resmi)`, `Form_TA_${student.nim}.pdf`),
+    },
+    ...(gradeDoc
+      ? [
+          {
+            key: 'grade_ta',
+            label: 'Formulir Penilaian TA (Dari Penguji)',
+            subtitle: `Nilai: ${gradeDoc.score.toFixed(2)} (${gradeDoc.gradeLetter})`,
+            enabled: true,
+            onClick: () => void handleOpenGradePdf(false),
+          },
+        ]
+      : []),
+    ...(isDosenAssignedByProdi && savedPeriodDisplay
+      ? [
+          {
+            key: 'kartu_bimbingan',
+            label: `Kartu Bimbingan TA (${savedPeriodDisplay})`,
+            subtitle: `Kartu Bimbingan TA-${student.nim}`,
+            enabled: true,
+            onClick: () => setShowKartuModal(true),
+          },
+        ]
+      : []),
+  ];
 
   const tabs: Array<{ id: DetailTab; label: string }> = [
     { id: 'pendaftaran', label: 'Pendaftaran' },
@@ -311,176 +499,147 @@ export function RegistrationDetail({
     { id: 'nilai', label: 'Nilai TA' },
   ];
 
-  const findProposedLabel = (idOrName?: string) => {
-    if (!idOrName) return '-';
-    const found = TA_LECTURERS.find((l) => l.id === idOrName);
-    if (!found) return idOrName;
-    const quota = quotaMap.get(found.id);
-    return quota ? `${found.name} (${quota.used}/${quota.maxQuota})` : found.name;
-  };
-
   return (
     <div className="space-y-4">
-      <DsSectionCard className="p-4 sm:p-5 space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
-          <div className="flex items-center gap-3 min-w-0">
-            {onBack && (
-              <button type="button" onClick={onBack} className={staffBtnCls.outlineBlueSm}>
-                <ArrowLeft className="w-4 h-4" />
-                Kembali
-              </button>
-            )}
-            <div className="min-w-0">
-              <p className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
-                {contextLabel}
-              </p>
-              <div className="flex flex-wrap items-center gap-2">
-                <h2 className="font-bold text-lg text-[#1d399c] truncate">
-                  {student.name}
+      <DsSectionCard className="p-5 sm:p-6 border border-[#EEEEEE] bg-white rounded-3xl shadow-lg space-y-6">
+        <div className="border-b border-[#EEEEEE]">
+          <div className={`flex flex-wrap items-start justify-between gap-3 ${isRekapMode ? 'pb-3' : 'pb-4'}`}>
+            <div className="flex items-start gap-3 min-w-0">
+              {onBack && (
+                <button type="button" onClick={onBack} className={staffBtnCls.outlineBlueSm}>
+                  <ArrowLeft className="w-4 h-4" />
+                  Kembali
+                </button>
+              )}
+              <div className="min-w-0">
+                <h2 className="text-lg sm:text-xl font-bold text-[#0038BC] leading-tight">
+                  {contextLabel} — {student.name}
                 </h2>
-                <span className="font-mono text-xs text-slate-500">({student.nim})</span>
-                <Badge s={student.regStatus} />
+                <p className="text-xs text-slate-500 font-mono tabular-nums mt-1">
+                  NPM: {student.nim} • Jalur: {trackLabel} • Reguler {student.regular}
+                </p>
               </div>
             </div>
+            <Badge s={student.regStatus} />
           </div>
 
-          <Badge s={student.regStatus} />
-        </div>
-
-        {/* Tab Navigasi */}
-        <div className="flex flex-wrap gap-1.5 border-b border-slate-200 pb-3">
-          {tabs.map((tab) => (
-            <button
-              key={tab.id}
-              type="button"
-              onClick={() => setActiveTab(tab.id)}
-              className={`rounded-xl px-3.5 py-2 text-xs font-bold transition cursor-pointer ${
-                activeTab === tab.id
-                  ? 'bg-[#1d399c] text-white shadow-xs'
-                  : 'bg-slate-100 text-slate-600 hover:bg-blue-50 hover:text-[#1d399c]'
-              }`}
-            >
-              {tab.label}
-            </button>
-          ))}
+          {isRekapMode && (
+            <div className="flex flex-wrap gap-1.5 pb-3">
+              {tabs.map((tab) => (
+                <button
+                  key={tab.id}
+                  type="button"
+                  onClick={() => setActiveTab(tab.id)}
+                  className={`rounded-xl px-3.5 py-2 text-xs font-bold transition cursor-pointer ${
+                    activeTab === tab.id
+                      ? 'bg-[#0038BC] text-white shadow-xs'
+                      : 'bg-[#EEEEEE]/70 text-slate-600 hover:bg-[#eef2fa] hover:text-[#0038BC]'
+                  }`}
+                >
+                  {tab.label}
+                </button>
+              ))}
+            </div>
+          )}
         </div>
 
         {/* TAB 1: PENDAFTARAN */}
-        {activeTab === 'pendaftaran' && (
-          <div className="space-y-4">
-            <div className="grid grid-cols-1 md:grid-cols-2 gap-4 text-xs">
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2">
-                <h3 className="font-bold text-sm text-[#1d399c] flex items-center gap-1.5">
-                  <ClipboardCheck className="w-4 h-4 text-[#e07016]" />
-                  Biodata &amp; Akademik Mahasiswa
-                </h3>
-                <dl className="grid grid-cols-3 gap-y-1.5 gap-x-2">
-                  <dt className="text-slate-500">Jalur / Reguler</dt>
-                  <dd className="col-span-2 font-semibold text-slate-800">
-                    {student.track === 'JURNAL' ? 'Jurnal Mandiri' : 'Skripsi'} · Reguler{' '}
-                    {student.regular}
-                  </dd>
-                  <dt className="text-slate-500">Semester / IPK</dt>
-                  <dd className="col-span-2 font-semibold text-slate-800">
-                    Semester {student.regData?.semester || '7'} · IPK {student.regData?.ipk || '-'}
-                  </dd>
-                  <dt className="text-slate-500">Skor TOEFL</dt>
-                  <dd className="col-span-2 font-semibold text-slate-800">
-                    {student.regData?.toefl || '-'}
-                  </dd>
-                  <dt className="text-slate-500">Email / Telp</dt>
-                  <dd className="col-span-2 text-slate-800">
-                    {student.email} • {student.phone}
-                  </dd>
-                  <dt className="text-slate-500">Alamat</dt>
-                  <dd className="col-span-2 text-slate-800">{student.regData?.alamat || '-'}</dd>
-                  <dt className="text-slate-500">Tgl Pengajuan</dt>
-                  <dd className="col-span-2 text-slate-800">{fmtDate(student.regSubmittedAt)}</dd>
-                </dl>
-              </div>
-
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2">
-                <h3 className="font-bold text-sm text-[#1d399c] flex items-center gap-1.5">
-                  <FileText className="w-4 h-4 text-[#e07016]" />
-                  Topik &amp; Pembimbing TA
-                </h3>
-                <p className="font-semibold text-slate-900 text-xs sm:text-sm leading-snug">
-                  {student.title || '-'}
-                </p>
-                <dl className="grid grid-cols-3 gap-y-1.5 gap-x-2 pt-1">
-                  <dt className="text-slate-500">Usulan 1</dt>
-                  <dd className="col-span-2 text-slate-800">
-                    {findProposedLabel(student.proposedSupervisors?.[0])}
-                  </dd>
-                  <dt className="text-slate-500">Usulan 2</dt>
-                  <dd className="col-span-2 text-slate-800">
-                    {findProposedLabel(student.proposedSupervisors?.[1])}
-                  </dd>
-                  <dt className="text-slate-500">Pembimbing Utama</dt>
-                  <dd className="col-span-2 font-semibold text-[#1d399c]">
-                    {student.mainSupervisor?.name || 'Menunggu penetapan Prodi'}
-                  </dd>
-                  <dt className="text-slate-500">Co-Pembimbing</dt>
-                  <dd className="col-span-2 font-semibold text-[#1d399c]">
-                    {student.coSupervisor?.name || '-'}
-                  </dd>
-                </dl>
-              </div>
-            </div>
-
-            {/* Dokumen Persyaratan & Dokumen PDF Resmi (identik KP) */}
-            <div className="rounded-xl border border-slate-200 p-4 space-y-3">
+        {(!isRekapMode || activeTab === 'pendaftaran') && (
+          <div className="space-y-6">
+            <section className="space-y-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[#0038BC] border-b border-[#EEEEEE] pb-2">
+                Data Diri Mahasiswa
+              </h3>
               <div>
-                <h3 className="font-bold text-sm text-[#1d399c] inline-flex items-center gap-1.5">
-                  <FileText className="w-4 h-4 text-[#e07016]" />
+                <InfoRow label="Nama Lengkap" value={student.name} />
+                <InfoRow label="NIM / NPM" value={student.nim} mono />
+                <InfoRow
+                  label="IPK / Skor TOEFL"
+                  value={`IPK ${student.regData?.ipk || '-'} • TOEFL ${student.regData?.toefl || '-'}`}
+                />
+                <InfoRow label="Tempat, Tgl Lahir" value={ttlDisplay} />
+                <InfoRow label="E-mail" value={student.email} />
+                <InfoRow label="No. Telepon / WA" value={student.phone} mono />
+                <InfoRow label="Alamat Tinggal" value={student.regData?.alamat || '-'} />
+                <InfoRow label="Tgl Pengajuan" value={fmtDate(student.regSubmittedAt)} />
+              </div>
+            </section>
+
+            <section className="space-y-2">
+              <h3 className="text-xs font-bold uppercase tracking-wider text-[#0038BC] border-b border-[#EEEEEE] pb-2">
+                Rencana Topik &amp; Dosen Pembimbing
+              </h3>
+              <div>
+                <InfoRow label="Jalur / Reguler" value={`${trackLabel} • Reguler ${student.regular}`} />
+                <InfoRow label="Topik / Judul TA" value={student.title || '-'} />
+                <InfoRow
+                  label="Usulan Pembimbing 1"
+                  value={findProposedLabel(student.proposedSupervisors?.[0], 0)}
+                />
+                <InfoRow
+                  label="Usulan Pembimbing 2"
+                  value={findProposedLabel(student.proposedSupervisors?.[1], 1)}
+                />
+                <InfoRow
+                  label="Pembimbing Utama"
+                  value={
+                    student.mainSupervisor?.name ? (
+                      <span className="text-emerald-700">{student.mainSupervisor.name}</span>
+                    ) : (
+                      <span className="text-[#EF8F00]">Menunggu Kaprodi/Sekprodi</span>
+                    )
+                  }
+                />
+                <InfoRow
+                  label="Co-Pembimbing"
+                  value={student.coSupervisor?.name || '-'}
+                />
+              </div>
+            </section>
+
+            <section className="space-y-3">
+              <div className="flex items-center justify-between gap-2 border-b border-[#EEEEEE] pb-2">
+                <h3 className="text-xs font-bold uppercase tracking-wider text-[#0038BC] inline-flex items-center gap-2">
+                  <FileText className="w-4 h-4 text-[#EF8F00]" />
                   Dokumen Persyaratan &amp; Dokumen PDF Resmi
                 </h3>
-                <p className="text-xs text-slate-500">
-                  Tekan kartu dokumen untuk membuka pratinjau berkas sebelum mengunduh atau mencetak PDF.
-                </p>
+                <span className="text-[11px] text-slate-400">Klik baris untuk pratinjau</span>
               </div>
 
-              <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
-                {Object.entries(student.regFiles || {})
-                  .filter(([key]) => key !== 'formTA')
-                  .map(([key, file]) => {
-                    const label = REG_DOC_LABELS[key] || key;
-                    return (
-                      <div key={key}>
-                        {renderPressableCard({
-                          title: label,
-                          subtitle: file.name || 'Belum diunggah',
-                          enabled: Boolean(file.name),
-                          onClick: () => {
-                            void openFilePreview(key, label, file.name, file.size, student.regData);
-                          },
-                        })}
-                      </div>
-                    );
-                  })}
-
-                {renderPressableCard({
-                  title: `${formHeading.code} (Resmi)`,
-                  subtitle: `Buka Pratinjau & Cetak PDF ${formHeading.code}`,
-                  enabled: true,
-                  onClick: () => setShowFormModal(true),
-                })}
-
-                {gradeDoc &&
-                  renderPressableCard({
-                    title: 'Formulir Penilaian TA (Dari Penguji)',
-                    subtitle: `Nilai: ${gradeDoc.score.toFixed(2)} (${gradeDoc.gradeLetter}) — Pratinjau & Unduh PDF`,
-                    enabled: true,
-                    onClick: () => setGradePreview(gradeDoc),
-                  })}
+              <div className="rounded-2xl border border-[#EEEEEE] bg-white divide-y divide-[#EEEEEE] overflow-hidden">
+                {docItems.map((item) => (
+                  <button
+                    key={item.key}
+                    type="button"
+                    disabled={!item.enabled}
+                    onClick={item.onClick}
+                    className={`w-full text-left px-4 py-3.5 flex items-start gap-3 transition ${
+                      item.enabled
+                        ? 'hover:bg-[#eef2fa]/55 active:bg-[#eef2fa] cursor-pointer'
+                        : 'opacity-65 cursor-not-allowed bg-slate-50/50'
+                    }`}
+                  >
+                    <FileCheck2 className="w-4 h-4 text-[#EF8F00] shrink-0 mt-0.5" />
+                    <div className="min-w-0 flex-1">
+                      <p className="text-xs text-slate-500 font-medium">{item.label}</p>
+                      <p
+                        className={`text-xs sm:text-sm font-bold truncate mt-0.5 ${
+                          item.enabled ? 'text-[#0038BC]' : 'text-slate-400'
+                        }`}
+                      >
+                        {item.subtitle}
+                      </p>
+                    </div>
+                  </button>
+                ))}
               </div>
 
               {isDosenAssignedByProdi && (
-                <div className="pt-3 border-t border-slate-100 space-y-3">
+                <div className="pt-3 border-t border-[#EEEEEE] space-y-3">
                   <div className="flex flex-col lg:flex-row lg:items-end justify-between gap-3">
                     <div className="grid grid-cols-1 sm:grid-cols-2 gap-3 flex-1">
                       <div className="space-y-1">
-                        <label className="text-xs font-bold text-[#1d399c] block">
+                        <label className="text-xs font-bold text-[#0038BC] block">
                           Tanggal Mulai Bimbingan TA
                         </label>
                         <input
@@ -491,7 +650,7 @@ export function RegistrationDetail({
                         />
                       </div>
                       <div className="space-y-1">
-                        <label className="text-xs font-bold text-[#1d399c] block">
+                        <label className="text-xs font-bold text-[#0038BC] block">
                           Tanggal Selesai Bimbingan TA
                         </label>
                         <input
@@ -521,72 +680,23 @@ export function RegistrationDetail({
                       {formatRentangTanggalIndo(kartuStart, kartuEnd)}
                     </b>
                   </p>
-
-                  {savedPeriodDisplay && (
-                    <div>
-                      {renderPressableCard({
-                        title: `Kartu Bimbingan TA (${savedPeriodDisplay})`,
-                        subtitle: 'Buka Pratinjau Resmi / Unduh PDF Kartu Bimbingan',
-                        enabled: true,
-                        onClick: () => setShowKartuModal(true),
-                      })}
-                    </div>
-                  )}
                 </div>
               )}
-            </div>
-
-            {/* Panel Verifikasi Staff */}
-            <div className="rounded-xl border border-slate-200 p-4 space-y-3">
-              <h3 className="font-bold text-sm text-[#1d399c]">Verifikasi Pendaftaran Staff</h3>
-              <div>
-                <label className="block text-xs font-semibold text-slate-600 mb-1">
-                  Catatan Staff (wajib diisi jika menolak/revisi)
-                </label>
-                <AutoTextarea
-                  ref={noteRef}
-                  rows={2}
-                  value={note}
-                  onChange={(e) => setNote(e.target.value)}
-                  placeholder="Tulis catatan verifikasi atau alasan revisi..."
-                  className={staffInputCls}
-                />
-              </div>
-              <div className="flex flex-wrap justify-end gap-2">
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void decideRegistration(false)}
-                  className={staffBtnCls.danger}
-                >
-                  <X className="w-4 h-4" />
-                  Tolak / Revisi
-                </button>
-                <button
-                  type="button"
-                  disabled={busy}
-                  onClick={() => void decideRegistration(true)}
-                  className={staffBtnCls.save}
-                >
-                  <Check className="w-4 h-4" />
-                  Setujui Pendaftaran
-                </button>
-              </div>
-            </div>
+            </section>
           </div>
         )}
 
-        {/* TAB 2: SIDANG */}
-        {activeTab === 'sidang' && (
+        {/* TAB 2: SIDANG (Rekap mode) */}
+        {isRekapMode && activeTab === 'sidang' && (
           <div className="space-y-4">
             {!student.defenseStatus || student.defenseStatus === 'NONE' ? (
               <Alert t="info">Mahasiswa ini belum mengajukan sidang Tugas Akhir.</Alert>
             ) : (
               <>
-                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2 text-xs">
+                <div className="rounded-xl border border-[#EEEEEE] bg-[#EEEEEE]/40 p-4 space-y-2 text-xs">
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-bold text-sm text-[#1d399c] flex items-center gap-1.5">
-                      <CalendarClock className="w-4 h-4 text-[#e07016]" />
+                    <h3 className="font-bold text-sm text-[#0038BC] flex items-center gap-1.5">
+                      <CalendarClock className="w-4 h-4 text-[#EF8F00]" />
                       Status &amp; Jadwal Sidang TA
                     </h3>
                     <Badge s={student.defenseStatus} />
@@ -610,20 +720,34 @@ export function RegistrationDetail({
                 </div>
 
                 {student.defenseFiles && Object.keys(student.defenseFiles).length > 0 && (
-                  <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                  <div className="rounded-2xl border border-[#EEEEEE] bg-white divide-y divide-[#EEEEEE] overflow-hidden">
                     {Object.entries(student.defenseFiles).map(([key, file]) => {
                       const label = DEFENSE_DOC_LABELS[key] || key;
                       return (
-                        <div key={key}>
-                          {renderPressableCard({
-                            title: label,
-                            subtitle: file.name || 'Belum diunggah',
-                            enabled: Boolean(file.name),
-                            onClick: () => {
-                              void openFilePreview(key, label, file.name, file.size, student.defenseData);
-                            },
-                          })}
-                        </div>
+                        <button
+                          key={key}
+                          type="button"
+                          disabled={!file.name}
+                          onClick={() =>
+                            void openFilePreview(
+                              key,
+                              label,
+                              file.name,
+                              file.size,
+                              student.defenseData,
+                              file.docId,
+                            )
+                          }
+                          className="w-full text-left px-4 py-3.5 flex items-start gap-3 hover:bg-[#eef2fa]/55 transition cursor-pointer"
+                        >
+                          <FileCheck2 className="w-4 h-4 text-[#EF8F00] shrink-0 mt-0.5" />
+                          <div className="min-w-0 flex-1">
+                            <p className="text-xs text-slate-500 font-medium">{label}</p>
+                            <p className="text-xs sm:text-sm font-bold text-[#0038BC] truncate mt-0.5">
+                              {file.name || 'Belum diunggah'}
+                            </p>
+                          </div>
+                        </button>
                       );
                     })}
                   </div>
@@ -650,17 +774,17 @@ export function RegistrationDetail({
           </div>
         )}
 
-        {/* TAB 3: PERPANJANGAN */}
-        {activeTab === 'perpanjangan' && (
+        {/* TAB 3: PERPANJANGAN (Rekap mode) */}
+        {isRekapMode && activeTab === 'perpanjangan' && (
           <div className="space-y-4">
             {!student.extStatus || student.extStatus === 'NONE' ? (
               <Alert t="info">Mahasiswa ini belum mengajukan perpanjangan TA.</Alert>
             ) : (
               <>
-                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2 text-xs">
+                <div className="rounded-xl border border-[#EEEEEE] bg-[#EEEEEE]/40 p-4 space-y-2 text-xs">
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-bold text-sm text-[#1d399c] flex items-center gap-1.5">
-                      <CalendarPlus className="w-4 h-4 text-[#e07016]" />
+                    <h3 className="font-bold text-sm text-[#0038BC] flex items-center gap-1.5">
+                      <CalendarPlus className="w-4 h-4 text-[#EF8F00]" />
                       Pengajuan Perpanjangan TA
                     </h3>
                     <Badge s={student.extStatus} />
@@ -674,29 +798,36 @@ export function RegistrationDetail({
                   </p>
                 </div>
 
-                <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                <div className="rounded-2xl border border-[#EEEEEE] bg-white divide-y divide-[#EEEEEE] overflow-hidden">
                   {EXT_DOC_FIELDS.map(({ key, label }) => {
+                    const file = student.extFiles?.[key];
                     const fileName =
-                      (student.extData?.[key] as string | undefined) ||
-                      student.extFiles?.[key]?.name;
+                      (student.extData?.[key] as string | undefined) || file?.name;
                     if (!fileName) return null;
                     return (
-                      <div key={key}>
-                        {renderPressableCard({
-                          title: label,
-                          subtitle: fileName,
-                          enabled: true,
-                          onClick: () => {
-                            void openFilePreview(
-                              key,
-                              label,
-                              fileName,
-                              student.extFiles?.[key]?.size,
-                              student.extData,
-                            );
-                          },
-                        })}
-                      </div>
+                      <button
+                        key={key}
+                        type="button"
+                        onClick={() =>
+                          void openFilePreview(
+                            key,
+                            label,
+                            fileName,
+                            file?.size,
+                            student.extData,
+                            file?.docId,
+                          )
+                        }
+                        className="w-full text-left px-4 py-3.5 flex items-start gap-3 hover:bg-[#eef2fa]/55 transition cursor-pointer"
+                      >
+                        <FileCheck2 className="w-4 h-4 text-[#EF8F00] shrink-0 mt-0.5" />
+                        <div className="min-w-0 flex-1">
+                          <p className="text-xs text-slate-500 font-medium">{label}</p>
+                          <p className="text-xs sm:text-sm font-bold text-[#0038BC] truncate mt-0.5">
+                            {fileName}
+                          </p>
+                        </div>
+                      </button>
                     );
                   })}
                 </div>
@@ -715,20 +846,20 @@ export function RegistrationDetail({
           </div>
         )}
 
-        {/* TAB 4: PENYELESAIAN */}
-        {activeTab === 'penyelesaian' && (
+        {/* TAB 4: PENYELESAIAN (Rekap mode) */}
+        {isRekapMode && activeTab === 'penyelesaian' && (
           <div className="space-y-4">
             {compStage === 'NONE' ? (
               <Alert t="info">Mahasiswa ini belum mengajukan penyelesaian TA.</Alert>
             ) : (
               <>
-                <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-2 text-xs">
+                <div className="rounded-xl border border-[#EEEEEE] bg-[#EEEEEE]/40 p-4 space-y-2 text-xs">
                   <div className="flex items-center justify-between gap-2">
-                    <h3 className="font-bold text-sm text-[#1d399c] flex items-center gap-1.5">
-                      <FileCheck2 className="w-4 h-4 text-[#e07016]" />
+                    <h3 className="font-bold text-sm text-[#0038BC] flex items-center gap-1.5">
+                      <FileCheck2 className="w-4 h-4 text-[#EF8F00]" />
                       Status Penyelesaian TA (2 Tahap)
                     </h3>
-                    <span className="rounded-full bg-blue-50 border border-blue-200 px-2.5 py-0.5 font-bold text-[#1d399c]">
+                    <span className="rounded-full bg-[#eef2fa] border border-[#0038BC]/20 px-2.5 py-0.5 font-bold text-[#0038BC]">
                       {COMPLETION_STAGE_LABELS[compStage]}
                     </span>
                   </div>
@@ -737,20 +868,27 @@ export function RegistrationDetail({
                 {student.c1Files && Object.keys(student.c1Files).length > 0 && (
                   <div className="space-y-2">
                     <p className="text-xs font-bold text-slate-700">Berkas Tahap 1</p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="rounded-2xl border border-[#EEEEEE] bg-white divide-y divide-[#EEEEEE] overflow-hidden">
                       {Object.entries(student.c1Files).map(([key, file]) => {
                         const label = COMP_STAGE_1_LABELS[key] || key;
                         return (
-                          <div key={key}>
-                            {renderPressableCard({
-                              title: label,
-                              subtitle: file.name,
-                              enabled: Boolean(file.name),
-                              onClick: () => {
-                                void openFilePreview(key, label, file.name, file.size);
-                              },
-                            })}
-                          </div>
+                          <button
+                            key={key}
+                            type="button"
+                            disabled={!file.name}
+                            onClick={() =>
+                              void openFilePreview(key, label, file.name, file.size, undefined, file.docId)
+                            }
+                            className="w-full text-left px-4 py-3.5 flex items-start gap-3 hover:bg-[#eef2fa]/55 transition cursor-pointer"
+                          >
+                            <FileCheck2 className="w-4 h-4 text-[#EF8F00] shrink-0 mt-0.5" />
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs text-slate-500 font-medium">{label}</p>
+                              <p className="text-xs sm:text-sm font-bold text-[#0038BC] truncate mt-0.5">
+                                {file.name}
+                              </p>
+                            </div>
+                          </button>
                         );
                       })}
                     </div>
@@ -760,20 +898,27 @@ export function RegistrationDetail({
                 {student.c2Files && Object.keys(student.c2Files).length > 0 && (
                   <div className="space-y-2">
                     <p className="text-xs font-bold text-slate-700">Berkas Tahap 2</p>
-                    <div className="grid grid-cols-1 sm:grid-cols-2 gap-3">
+                    <div className="rounded-2xl border border-[#EEEEEE] bg-white divide-y divide-[#EEEEEE] overflow-hidden">
                       {Object.entries(student.c2Files).map(([key, file]) => {
                         const label = COMP_STAGE_2_LABELS[key] || key;
                         return (
-                          <div key={key}>
-                            {renderPressableCard({
-                              title: label,
-                              subtitle: file.name,
-                              enabled: Boolean(file.name),
-                              onClick: () => {
-                                void openFilePreview(key, label, file.name, file.size);
-                              },
-                            })}
-                          </div>
+                          <button
+                            key={key}
+                            type="button"
+                            disabled={!file.name}
+                            onClick={() =>
+                              void openFilePreview(key, label, file.name, file.size, undefined, file.docId)
+                            }
+                            className="w-full text-left px-4 py-3.5 flex items-start gap-3 hover:bg-[#eef2fa]/55 transition cursor-pointer"
+                          >
+                            <FileCheck2 className="w-4 h-4 text-[#EF8F00] shrink-0 mt-0.5" />
+                            <div className="min-w-0 flex-1">
+                              <p className="text-xs text-slate-500 font-medium">{label}</p>
+                              <p className="text-xs sm:text-sm font-bold text-[#0038BC] truncate mt-0.5">
+                                {file.name}
+                              </p>
+                            </div>
+                          </button>
                         );
                       })}
                     </div>
@@ -794,28 +939,26 @@ export function RegistrationDetail({
           </div>
         )}
 
-        {/* TAB 5: NILAI TA */}
-        {activeTab === 'nilai' && (
+        {/* TAB 5: NILAI TA (Rekap mode) */}
+        {isRekapMode && activeTab === 'nilai' && (
           <div className="space-y-4">
             {!gradeDoc ? (
               <Alert t="info">Nilai Tugas Akhir untuk mahasiswa ini belum diinput oleh Penguji/Pembimbing.</Alert>
             ) : (
-              <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 space-y-3">
+              <div className="rounded-xl border border-[#EEEEEE] bg-[#EEEEEE]/40 p-4 space-y-3">
                 <div className="flex flex-wrap items-center justify-between gap-3">
                   <div className="flex items-center gap-2">
-                    <Award className="w-5 h-5 text-[#e07016]" />
+                    <Award className="w-5 h-5 text-[#EF8F00]" />
                     <div>
-                      <h3 className="font-bold text-sm text-[#1d399c]">Hasil Penilaian Tugas Akhir</h3>
+                      <h3 className="font-bold text-sm text-[#0038BC]">Hasil Penilaian Tugas Akhir</h3>
                       <p className="text-xs text-slate-500">
                         Dinilai oleh {gradeDoc.gradedBy || '-'} · {fmtDate(gradeDoc.gradedAt)}
                       </p>
                     </div>
                   </div>
-                  <div className="flex items-center gap-3">
-                    <span className="rounded-xl bg-white border border-blue-200 px-3 py-1.5 text-sm font-extrabold text-[#1d399c]">
-                      {gradeDoc.score.toFixed(2)} ({gradeDoc.gradeLetter})
-                    </span>
-                  </div>
+                  <span className="rounded-xl bg-white border border-[#0038BC]/20 px-3 py-1.5 text-sm font-extrabold text-[#0038BC]">
+                    {gradeDoc.score.toFixed(2)} ({gradeDoc.gradeLetter})
+                  </span>
                 </div>
                 {gradeDoc.note && (
                   <p className="text-xs text-slate-700 bg-white rounded-lg border border-slate-200 p-3">
@@ -825,7 +968,7 @@ export function RegistrationDetail({
                 <div className="flex flex-wrap justify-end gap-2">
                   <button
                     type="button"
-                    onClick={() => setGradePreview(gradeDoc)}
+                    onClick={() => void handleOpenGradePdf(false)}
                     className={staffBtnCls.outlineBlueSm}
                   >
                     <Eye className="w-3.5 h-3.5" />
@@ -833,15 +976,7 @@ export function RegistrationDetail({
                   </button>
                   <button
                     type="button"
-                    onClick={() => {
-                      const ok = downloadTaPenilaianPdf(gradeDoc, true);
-                      if (!ok) {
-                        showError(
-                          'Pop-up Diblokir',
-                          'Izinkan pop-up browser untuk mengunduh Form Nilai TA.',
-                        );
-                      }
-                    }}
+                    onClick={() => void handleOpenGradePdf(true)}
                     className={staffBtnCls.primary}
                   >
                     <Download className="w-3.5 h-3.5" />
@@ -854,7 +989,47 @@ export function RegistrationDetail({
         )}
       </DsSectionCard>
 
-      <StaffFileReaderModal preview={preview} onClose={() => setPreview(null)} />
+      {(!isRekapMode || activeTab === 'pendaftaran') && !isApprovedByStaff && (
+        <DsSectionCard className="p-5 border border-[#EEEEEE] bg-white rounded-3xl shadow-lg space-y-3">
+          <label className="text-xs font-bold text-[#0038BC] block">
+            Catatan Verifikasi Pendaftaran
+          </label>
+          <AutoTextarea
+            ref={noteRef}
+            rows={2}
+            placeholder="Catatan revisi atau alasan penolakan"
+            value={note}
+            onChange={(e) => {
+              setNote(e.target.value);
+              syncNoteHeight();
+            }}
+            className="w-full overflow-hidden resize-none rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs sm:text-sm text-slate-800 focus:border-[#0038BC] focus:outline-none focus:ring-2 focus:ring-[#0038BC]/15"
+          />
+
+          <div className="flex justify-end gap-2">
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void decideRegistration(false)}
+              className={staffBtnCls.danger}
+            >
+              <X className="w-4 h-4" />
+              Tolak / Revisi
+            </button>
+            <button
+              type="button"
+              disabled={busy}
+              onClick={() => void decideRegistration(true)}
+              className={staffBtnCls.save}
+            >
+              <Check className="w-4 h-4" />
+              {busy ? 'Memproses…' : 'Setujui'}
+            </button>
+          </div>
+        </DsSectionCard>
+      )}
+
+      <StaffFileReaderModal preview={preview} onClose={handleClosePreview} />
       <TaFormPreviewModal
         doc={showFormModal ? formDoc : null}
         onClose={() => setShowFormModal(false)}

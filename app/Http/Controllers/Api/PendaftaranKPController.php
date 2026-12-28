@@ -912,6 +912,80 @@ class PendaftaranKPController extends Controller
         ]);
     }
 
+    public function getAnnouncements(): JsonResponse
+    {
+        return response()->json([
+            'success' => true,
+            'message' => 'Pengumuman KP berhasil diambil.',
+            'data' => KpSettings::getAnnouncements(),
+        ]);
+    }
+
+    public function createAnnouncement(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'title' => ['required', 'string', 'max:255'],
+            'body' => ['required', 'string', 'max:5000'],
+            'at' => ['nullable', 'date_format:Y-m-d'],
+        ]);
+
+        $created = KpSettings::createAnnouncement(
+            $validated['title'],
+            $validated['body'],
+            $validated['at'] ?? null,
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Pengumuman KP berhasil ditambahkan.',
+            'data' => $created,
+        ], 201);
+    }
+
+    public function updateAnnouncement(Request $request, string $id): JsonResponse
+    {
+        $validated = $request->validate([
+            'title' => ['required', 'string', 'max:255'],
+            'body' => ['required', 'string', 'max:5000'],
+            'at' => ['nullable', 'date_format:Y-m-d'],
+        ]);
+
+        $updated = KpSettings::updateAnnouncement(
+            $id,
+            $validated['title'],
+            $validated['body'],
+            $validated['at'] ?? null,
+        );
+
+        if ($updated === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pengumuman KP tidak ditemukan.',
+            ], 404);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Pengumuman KP berhasil diperbarui.',
+            'data' => $updated,
+        ]);
+    }
+
+    public function deleteAnnouncement(string $id): JsonResponse
+    {
+        if (!KpSettings::deleteAnnouncement($id)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pengumuman KP tidak ditemukan.',
+            ], 404);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Pengumuman KP berhasil dihapus.',
+        ]);
+    }
+
     public function bulkGenerateKartuBimbingan(Request $request): JsonResponse
     {
         $validated = $request->validate([

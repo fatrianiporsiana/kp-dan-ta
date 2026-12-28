@@ -31,7 +31,7 @@ function InfoRow({
     <div className="border-b border-slate-100 py-2.5 grid grid-cols-1 sm:grid-cols-12 gap-1 sm:gap-4 text-xs sm:text-sm">
       <span className="sm:col-span-4 text-slate-500 font-medium">{label}</span>
       <span
-        className={`sm:col-span-8 font-semibold text-left break-words ${
+        className={`sm:col-span-8 font-semibold text-left wrap-break-words ${
           highlight ? 'text-[#0038BC]' : 'text-slate-800'
         } ${mono ? 'font-mono tabular-nums' : ''}`}
       >

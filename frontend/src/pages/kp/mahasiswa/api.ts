@@ -664,6 +664,12 @@ function invalidateSnapshotCache(nim?: string): void {
   snapshotInFlight.clear();
 }
 
+if (typeof window !== 'undefined') {
+  window.addEventListener('kp:logbook-mutated', () => {
+    invalidateSnapshotCache();
+  });
+}
+
 function deriveAngkatan(nim: string): number {
   const currentYear = new Date().getFullYear();
   const match = nim.trim().match(/^(\d{2})/);
@@ -771,7 +777,7 @@ function mapBackendPendaftaranToSnapshot(
       regStatus: 'NONE',
       regData: {},
       logbookEntries: [],
-      logbookDetails: loadKpLogbookDetails(nim),
+      logbookDetails: {},
       notifications,
       announcements,
     };
@@ -1266,6 +1272,28 @@ export const kpApi = {
     return null;
   },
 
+  async fetchLogbookPdfUrl(): Promise<string> {
+    const token = getAuthToken();
+    const res = await fetch(`${API}/kp/logbook/pdf`, {
+      headers: {
+        Accept: 'application/pdf,application/octet-stream,*/*',
+        ...(token ? { Authorization: `Bearer ${token}` } : {}),
+      },
+    });
+    if (!res.ok) {
+      let msg = `Gagal mengunduh PDF logbook (${res.status}).`;
+      try {
+        const json = (await res.json()) as { message?: string };
+        if (json?.message) msg = json.message;
+      } catch {
+        // ignore non-JSON body
+      }
+      throw new Error(msg);
+    }
+    const blob = await res.blob();
+    return URL.createObjectURL(blob);
+  },
+
   async submitLogbookEntry(nim: string, entry: SubmitLogbookInput): Promise<LogbookEntry> {
     const res = await http<{ success?: boolean; data?: BackendLogbookRow }>('/kp/logbook', {
       method: 'POST',
@@ -1308,20 +1336,5 @@ export const kpApi = {
     }
 
     return nextEntry;
-  },
-
-  async confirmLogbookByStudent(nim: string, entryId: string) {
-    await delay(200);
-    const students = loadKpStudents();
-    const idx = findOrCreateStudentIndex(students, nim);
-    const current = students[idx].logbookEntries ?? [];
-
-    students[idx] = {
-      ...students[idx],
-      logbookEntries: current.map((item) =>
-        item.id === entryId ? { ...item, accMahasiswa: true } : item,
-      ),
-    };
-    saveKpStudents(students);
   },
 };

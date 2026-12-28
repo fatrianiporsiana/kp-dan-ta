@@ -656,9 +656,25 @@ const KP_TEMPLATES_CACHE_TTL_MS = 30_000;
 let kpTemplatesCache: { data: KpTemplatesResult; fetchedAt: number } | null = null;
 let kpTemplatesInFlight: Promise<KpTemplatesResult> | null = null;
 
+let kpSettingsCache: { data: KpDocumentSettings; fetchedAt: number } | null = null;
+let kpSettingsInFlight: Promise<KpDocumentSettings> | null = null;
+
+let kpAnnouncementsCache: { data: KpAnnouncement[]; fetchedAt: number } | null = null;
+let kpAnnouncementsInFlight: Promise<KpAnnouncement[]> | null = null;
+
 function invalidateKpTemplatesCache(): void {
   kpTemplatesCache = null;
   kpTemplatesInFlight = null;
+}
+
+function invalidateKpSettingsCache(): void {
+  kpSettingsCache = null;
+  kpSettingsInFlight = null;
+}
+
+function invalidateKpAnnouncementsCache(): void {
+  kpAnnouncementsCache = null;
+  kpAnnouncementsInFlight = null;
 }
 
 function invalidateStaffSnapshotCache(nim?: string): void {
@@ -904,6 +920,8 @@ export const kpStaffApi = {
     }
 
     invalidateKpTemplatesCache();
+    invalidateKpSettingsCache();
+    invalidateStaffSnapshotCache();
 
     return {
       id: res.data.id,
@@ -922,6 +940,8 @@ export const kpStaffApi = {
     if (!current?.kode) return;
     await http(`/staff/templates/${encodeURIComponent(current.kode)}`, { method: 'DELETE' });
     invalidateKpTemplatesCache();
+    invalidateKpSettingsCache();
+    invalidateStaffSnapshotCache();
   },
 
   async fetchTemplateBlobUrl(templateKode: string): Promise<string> {
@@ -1249,27 +1269,49 @@ export const kpStaffApi = {
     throw new Error('Mahasiswa belum berada pada tahap verifikasi penyelesaian yang aktif.');
   },
 
-  async getDocumentSettings(): Promise<KpDocumentSettings> {
-    const [templates, periodeRes] = await Promise.all([
-      kpStaffApi.getKpTemplates().catch(() => ({})),
-      http<{
-        success: boolean;
-        data?: { tanggalMulai?: string; tanggalSelesai?: string };
-      }>('/kp/staff/pengaturan/periode-bimbingan').catch(() => ({
-        success: false,
-        data: undefined,
-      })),
-    ]);
-    const mulai = periodeRes.data?.tanggalMulai || DEFAULT_KP_DOC_SETTINGS.tanggalMulaiBimbingan;
-    const selesai =
-      periodeRes.data?.tanggalSelesai || DEFAULT_KP_DOC_SETTINGS.tanggalSelesaiBimbingan;
-    return {
-      ...DEFAULT_KP_DOC_SETTINGS,
-      ...templates,
-      tanggalMulaiBimbingan: mulai,
-      tanggalSelesaiBimbingan: selesai,
-      batasWaktuBimbingan: selesai,
-    };
+  async getDocumentSettings(opts?: { force?: boolean }): Promise<KpDocumentSettings> {
+    const force = Boolean(opts?.force);
+    if (
+      !force &&
+      kpSettingsCache &&
+      Date.now() - kpSettingsCache.fetchedAt < KP_TEMPLATES_CACHE_TTL_MS
+    ) {
+      return kpSettingsCache.data;
+    }
+
+    if (force) {
+      kpSettingsInFlight = null;
+    } else if (kpSettingsInFlight) {
+      return kpSettingsInFlight;
+    }
+
+    const promise = (async (): Promise<KpDocumentSettings> => {
+      const [templates, periodeRes] = await Promise.all([
+        kpStaffApi.getKpTemplates({ force }),
+        http<{
+          success: boolean;
+          data?: { tanggalMulai?: string; tanggalSelesai?: string };
+        }>('/kp/staff/pengaturan/periode-bimbingan'),
+      ]);
+      const mulai =
+        periodeRes.data?.tanggalMulai || DEFAULT_KP_DOC_SETTINGS.tanggalMulaiBimbingan;
+      const selesai =
+        periodeRes.data?.tanggalSelesai || DEFAULT_KP_DOC_SETTINGS.tanggalSelesaiBimbingan;
+      const result: KpDocumentSettings = {
+        ...DEFAULT_KP_DOC_SETTINGS,
+        ...templates,
+        tanggalMulaiBimbingan: mulai,
+        tanggalSelesaiBimbingan: selesai,
+        batasWaktuBimbingan: selesai,
+      };
+      kpSettingsCache = { data: result, fetchedAt: Date.now() };
+      return result;
+    })().finally(() => {
+      kpSettingsInFlight = null;
+    });
+
+    kpSettingsInFlight = promise;
+    return promise;
   },
 
   async saveDocumentSettings(next: KpDocumentSettings): Promise<KpDocumentSettings> {
@@ -1285,6 +1327,8 @@ export const kpStaffApi = {
     });
     const mulai = res.data?.tanggalMulai || next.tanggalMulaiBimbingan;
     const selesai = res.data?.tanggalSelesai || next.tanggalSelesaiBimbingan;
+    invalidateKpSettingsCache();
+    invalidateStaffSnapshotCache();
     return normalizeKpDocumentSettings({
       ...next,
       tanggalMulaiBimbingan: mulai,
@@ -1319,26 +1363,89 @@ export const kpStaffApi = {
     return res.data;
   },
 
-  async getAnnouncements(): Promise<KpAnnouncement[]> {
-    return [];
+  async getAnnouncements(opts?: { force?: boolean }): Promise<KpAnnouncement[]> {
+    const force = Boolean(opts?.force);
+    if (
+      !force &&
+      kpAnnouncementsCache &&
+      Date.now() - kpAnnouncementsCache.fetchedAt < KP_TEMPLATES_CACHE_TTL_MS
+    ) {
+      return kpAnnouncementsCache.data;
+    }
+
+    if (force) {
+      kpAnnouncementsInFlight = null;
+    } else if (kpAnnouncementsInFlight) {
+      return kpAnnouncementsInFlight;
+    }
+
+    const promise = (async (): Promise<KpAnnouncement[]> => {
+      const res = await http<{ success: boolean; data?: KpAnnouncement[] }>(
+        '/kp/staff/pengaturan/pengumuman',
+      );
+      const list = Array.isArray(res.data) ? res.data : [];
+      kpAnnouncementsCache = { data: list, fetchedAt: Date.now() };
+      return list;
+    })().finally(() => {
+      kpAnnouncementsInFlight = null;
+    });
+
+    kpAnnouncementsInFlight = promise;
+    return promise;
   },
 
-  async createAnnouncement(_input: { title: string; body: string }): Promise<KpAnnouncement[]> {
-    throw new Error('Fitur pengumuman KP belum tersedia di server.');
+  async createAnnouncement(input: { title: string; body: string; at?: string }): Promise<KpAnnouncement[]> {
+    const title = input.title.trim();
+    const body = input.body.trim();
+    if (!title || !body) {
+      throw new Error('Judul dan isi pengumuman wajib diisi.');
+    }
+    await http('/kp/staff/pengaturan/pengumuman', {
+      method: 'POST',
+      body: JSON.stringify({
+        title,
+        body,
+        ...(input.at ? { at: input.at } : {}),
+      }),
+    });
+    invalidateKpAnnouncementsCache();
+    invalidateStaffSnapshotCache();
+    return kpStaffApi.getAnnouncements({ force: true });
   },
 
   async updateAnnouncement(
-    _id: string,
-    _input: { title: string; body: string },
+    id: string,
+    input: { title: string; body: string; at?: string },
   ): Promise<KpAnnouncement[]> {
-    throw new Error('Fitur pengumuman KP belum tersedia di server.');
+    const title = input.title.trim();
+    const body = input.body.trim();
+    if (!title || !body) {
+      throw new Error('Judul dan isi pengumuman wajib diisi.');
+    }
+    await http(`/kp/staff/pengaturan/pengumuman/${encodeURIComponent(id)}`, {
+      method: 'PUT',
+      body: JSON.stringify({
+        title,
+        body,
+        ...(input.at ? { at: input.at } : {}),
+      }),
+    });
+    invalidateKpAnnouncementsCache();
+    invalidateStaffSnapshotCache();
+    return kpStaffApi.getAnnouncements({ force: true });
   },
 
-  async deleteAnnouncement(_id: string): Promise<KpAnnouncement[]> {
-    throw new Error('Fitur pengumuman KP belum tersedia di server.');
+  async deleteAnnouncement(id: string): Promise<KpAnnouncement[]> {
+    await http(`/kp/staff/pengaturan/pengumuman/${encodeURIComponent(id)}`, {
+      method: 'DELETE',
+    });
+    invalidateKpAnnouncementsCache();
+    invalidateStaffSnapshotCache();
+    return kpStaffApi.getAnnouncements({ force: true });
   },
 
   async resetAnnouncements(): Promise<KpAnnouncement[]> {
-    return [];
+    invalidateKpAnnouncementsCache();
+    return kpStaffApi.getAnnouncements({ force: true });
   },
 };

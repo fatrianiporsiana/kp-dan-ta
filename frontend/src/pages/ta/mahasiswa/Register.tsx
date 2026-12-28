@@ -340,7 +340,7 @@ export default function Register() {
           <div
             className={`space-y-4 rounded-2xl border p-4 divide-y divide-slate-200 transition-colors ${
               form.track && form.regular
-                ? 'border-[#0038BC]/50 bg-[#0038BC]/[0.04]'
+                ? 'border-[#0038BC]/50 bg-[#0038BC]/4'
                 : 'border-slate-200 bg-[#EEEEEE]/50'
             }`}
           >

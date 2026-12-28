@@ -5,6 +5,7 @@ namespace App\Http\Controllers\Api;
 use App\Support\AturanBerkas;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\PendaftaranTAResource;
+use App\Models\Dosen;
 use App\Models\HasilSidangTA;
 use App\Models\PembimbingTA;
 use App\Models\PendaftaranKP;
@@ -12,8 +13,10 @@ use App\Models\PendaftaranTA;
 use App\Models\PengajuanSidangTA;
 use App\Models\PenyelesaianTA;
 use App\Models\PerpanjanganTA;
+use App\Models\TemplateDokumen;
 use Illuminate\Notifications\DatabaseNotification;
 use App\Support\LampiranTA;
+use App\Support\TaSettings;
 use App\Rules\DosenAktif;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
@@ -397,10 +400,12 @@ class PendaftaranTAController extends Controller
             ->exists();
 
         $kpCompleted = $hasCompletedPenyelesaian || $hasFinalPenilaian;
+        $settings = TaSettings::getSettings();
+        $allowWithoutKp = (bool) ($settings['izinkanTaTanpaKpSelesai'] ?? false);
 
         return [
             'kp_completed' => $kpCompleted,
-            'can_register_ta' => $kpCompleted,
+            'can_register_ta' => $kpCompleted || $allowWithoutKp,
         ];
     }
 
@@ -700,6 +705,451 @@ class PendaftaranTAController extends Controller
      * Daftar pendaftaran yang sudah dikirim (DRAFT tidak ditampilkan).
      * Query opsional: ?status=PENDING|APPROVED|REJECTED
      */
+    public function snapshotForStaff(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        $pendaftarans = PendaftaranTA::query()
+            ->select([
+                'id',
+                'mahasiswa_id',
+                'jalur',
+                'konsentrasi',
+                'dosen_usulan_1_id',
+                'dosen_usulan_2_id',
+                'alamat',
+                'tempat_lahir',
+                'tanggal_lahir',
+                'email_widyatama',
+                'nomor_telepon',
+                'ipk',
+                'skor_toefl',
+                'judul_ta',
+                'status',
+                'catatan',
+                'submitted_at',
+                'created_at',
+            ])
+            ->with([
+                'mahasiswa:id,user_id',
+                'mahasiswa.user:id,name,nomor_induk,email',
+                'dosenUsulan1:id,user_id',
+                'dosenUsulan1.user:id,name,nomor_induk',
+                'dosenUsulan2:id,user_id',
+                'dosenUsulan2.user:id,name,nomor_induk',
+                'pembimbing:id,pendaftaran_ta_id,dosen_id,peran',
+                'pembimbing.dosen:id,user_id',
+                'pembimbing.dosen.user:id,name,nomor_induk',
+                'dokumen:id,documentable_type,documentable_id,jenis,nama_file,ukuran',
+                'perpanjangan' => fn ($q) => $q->select([
+                    'id',
+                    'pendaftaran_ta_id',
+                    'alasan',
+                    'durasi_bulan',
+                    'status',
+                    'catatan',
+                    'submitted_at',
+                    'created_at',
+                ])->where('status', '!=', 'DRAFT')->latest('id'),
+                'perpanjangan.dokumen:id,documentable_type,documentable_id,jenis,nama_file,ukuran',
+                'pengajuanSidang' => fn ($q) => $q->select([
+                    'id',
+                    'pendaftaran_ta_id',
+                    'alamat',
+                    'tempat_lahir',
+                    'tanggal_lahir',
+                    'email_widyatama',
+                    'nomor_telepon',
+                    'ipk',
+                    'skor_toefl',
+                    'judul_ta',
+                    'status',
+                    'catatan',
+                    'dosen_confirmed_at',
+                    'submitted_at',
+                    'created_at',
+                ])->where('status', '!=', 'DRAFT')->latest('id'),
+                'pengajuanSidang.dokumen:id,documentable_type,documentable_id,jenis,nama_file,ukuran',
+                'pengajuanSidang.jadwal:id,pengajuan_sidang_ta_id,tanggal,waktu_mulai,waktu_selesai,ruang',
+                'pengajuanSidang.jadwal.penguji:id,jadwal_sidang_ta_id,dosen_id,urutan',
+                'pengajuanSidang.jadwal.penguji.dosen:id,user_id',
+                'pengajuanSidang.jadwal.penguji.dosen.user:id,name,nomor_induk',
+                'pengajuanSidang.hasilSidang:id,pengajuan_sidang_ta_id,keputusan,nilai_akhir,huruf,catatan,rekap,ditetapkan_oleh,finalized_at',
+                'pengajuanSidang.hasilSidang.ketua:id,user_id',
+                'pengajuanSidang.hasilSidang.ketua.user:id,name',
+                'penyelesaian' => fn ($q) => $q->select([
+                    'id',
+                    'pendaftaran_ta_id',
+                    'tahap',
+                    'status',
+                    'catatan',
+                    'submitted_at',
+                    'created_at',
+                ]),
+                'penyelesaian.dokumen:id,documentable_type,documentable_id,jenis,nama_file,ukuran',
+            ])
+            ->where('status', '!=', 'DRAFT')
+            ->latest('id')
+            ->get();
+
+        $mapFiles = static fn ($docs) => collect($docs)
+            ->mapWithKeys(fn ($d) => [
+                $d->jenis => [
+                    'docId' => (string) $d->id,
+                    'name' => $d->nama_file,
+                    'size' => (int) ($d->ukuran ?? 0),
+                ],
+            ])
+            ->all();
+
+        $mapDosen = static fn ($d) => $d ? [
+            'id' => (string) $d->id,
+            'name' => $d->user?->name ?? '-',
+            'nidn' => $d->user?->nomor_induk ?? '-',
+        ] : null;
+
+        $stats = [
+            'pendingRegistration' => 0,
+            'pendingDefense' => 0,
+            'pendingExtension' => 0,
+            'pendingCompletion' => 0,
+            'completedTA' => 0,
+        ];
+
+        $students = $pendaftarans->map(function (PendaftaranTA $p) use ($mapFiles, $mapDosen, &$stats) {
+            $mhsUser = $p->mahasiswa?->user;
+            $pembimbing = $p->pembimbing ?? collect();
+            $utama = $pembimbing->firstWhere('peran', 'utama')?->dosen;
+            $co = $pembimbing->firstWhere('peran', 'co')?->dosen;
+            $ext = ($p->perpanjangan ?? collect())->first();
+            $sidang = ($p->pengajuanSidang ?? collect())->first();
+            $penyelesaian = $p->penyelesaian ?? collect();
+            $c1 = $penyelesaian->firstWhere('tahap', 1);
+            $c2 = $penyelesaian->firstWhere('tahap', 2);
+
+            if ($p->status === 'PENDING') {
+                $stats['pendingRegistration']++;
+            }
+            if ($ext?->status === 'PENDING') {
+                $stats['pendingExtension']++;
+            }
+            if ($sidang?->status === 'PENDING') {
+                $stats['pendingDefense']++;
+            }
+            if ($c1?->status === 'PENDING' || $c2?->status === 'PENDING') {
+                $stats['pendingCompletion']++;
+            }
+            if (in_array($c2?->status, ['APPROVED', 'COMPLETED'], true)) {
+                $stats['completedTA']++;
+            }
+
+            $hasil = $sidang?->hasilSidang;
+            $examiners = $sidang?->jadwal
+                ? ($sidang->jadwal->penguji ?? collect())
+                    ->sortBy('urutan')
+                    ->map(fn ($item) => $mapDosen($item->dosen))
+                    ->filter()
+                    ->values()
+                    ->all()
+                : [];
+
+            return [
+                'pendaftaranId' => (string) $p->id,
+                'nim' => (string) ($mhsUser?->nomor_induk ?? ''),
+                'name' => (string) ($mhsUser?->name ?? 'Mahasiswa'),
+                'email' => (string) ($p->email_widyatama ?: ($mhsUser?->email ?? '')),
+                'phone' => (string) ($p->nomor_telepon ?? ''),
+                'track' => $p->jalur === 'jurnal' ? 'JURNAL' : 'SKRIPSI',
+                'regular' => $p->konsentrasi === 'reg_b' ? 'B' : 'A',
+                'title' => (string) ($p->judul_ta ?? ''),
+                'regStatus' => $p->status,
+                'regData' => [
+                    'alamat' => (string) ($p->alamat ?? ''),
+                    'tempatLahir' => (string) ($p->tempat_lahir ?? ''),
+                    'tanggalLahir' => $p->tanggal_lahir?->format('Y-m-d') ?? '',
+                    'ipk' => (string) ($p->ipk ?? ''),
+                    'toefl' => (string) ($p->skor_toefl ?? ''),
+                ],
+                'regFiles' => $mapFiles($p->dokumen),
+                'regSubmittedAt' => ($p->submitted_at ?? $p->created_at)?->toIso8601String() ?? '',
+                'regNote' => $p->catatan,
+                'proposedSupervisors' => [
+                    (string) ($p->dosen_usulan_1_id ?? ''),
+                    (string) ($p->dosen_usulan_2_id ?? ''),
+                ],
+                'proposedSupervisorNames' => [
+                    (string) ($p->dosenUsulan1?->user?->name ?? ''),
+                    (string) ($p->dosenUsulan2?->user?->name ?? ''),
+                ],
+                'prodiApprovalStatus' => $utama ? 'APPROVED' : 'PENDING',
+                'mainSupervisor' => $mapDosen($utama),
+                'coSupervisor' => $mapDosen($co),
+                'extStatus' => $ext?->status ?? 'NONE',
+                'extData' => $ext ? [
+                    'extId' => (string) $ext->id,
+                    'alasan' => $ext->alasan,
+                    'months' => $ext->durasi_bulan,
+                ] : null,
+                'extFiles' => $ext ? $mapFiles($ext->dokumen) : null,
+                'extSubmittedAt' => $ext ? ($ext->submitted_at ?? $ext->created_at)?->toIso8601String() : null,
+                'extNote' => $ext?->catatan,
+                'defenseId' => $sidang ? (string) $sidang->id : null,
+                'defenseStatus' => $sidang?->status ?? 'NONE',
+                'defenseData' => $sidang ? [
+                    'address' => (string) ($sidang->alamat ?? ''),
+                    'birthPlace' => (string) ($sidang->tempat_lahir ?? ''),
+                    'birthDate' => $sidang->tanggal_lahir?->format('Y-m-d') ?? '',
+                    'phone' => (string) ($sidang->nomor_telepon ?? ''),
+                    'email' => (string) ($sidang->email_widyatama ?? ''),
+                    'title' => (string) ($sidang->judul_ta ?? ''),
+                    'gpa' => (string) ($sidang->ipk ?? ''),
+                    'toeflScore' => (string) ($sidang->skor_toefl ?? ''),
+                ] : null,
+                'defenseFiles' => $sidang ? $mapFiles($sidang->dokumen) : null,
+                'defenseSubmittedAt' => $sidang ? ($sidang->submitted_at ?? $sidang->created_at)?->toIso8601String() : null,
+                'defenseNote' => $sidang?->catatan,
+                'examiners' => $examiners,
+                'schedule' => $sidang?->jadwal ? [
+                    'date' => $sidang->jadwal->tanggal->format('Y-m-d'),
+                    'time' => substr((string) $sidang->jadwal->waktu_mulai, 0, 5),
+                    'endTime' => substr((string) $sidang->jadwal->waktu_selesai, 0, 5),
+                    'room' => $sidang->jadwal->ruang,
+                ] : null,
+                'c1Id' => $c1 ? (string) $c1->id : null,
+                'c1Status' => $c1?->status ?? 'NONE',
+                'c1Files' => $c1 ? $mapFiles($c1->dokumen) : null,
+                'c1Note' => $c1?->catatan,
+                'c1SubmittedAt' => $c1 ? ($c1->submitted_at ?? $c1->created_at)?->toIso8601String() : null,
+                'c2Id' => $c2 ? (string) $c2->id : null,
+                'c2Status' => $c2?->status ?? 'NONE',
+                'c2Files' => $c2 ? $mapFiles($c2->dokumen) : null,
+                'c2Note' => $c2?->catatan,
+                'c2SubmittedAt' => $c2 ? ($c2->submitted_at ?? $c2->created_at)?->toIso8601String() : null,
+                'grade' => $hasil ? [
+                    'score' => (float) $hasil->nilai_akhir,
+                    'gradeLetter' => $hasil->huruf,
+                    'decision' => $hasil->keputusan,
+                    'decisionLabel' => HasilSidangTA::KEPUTUSAN[$hasil->keputusan] ?? $hasil->keputusan,
+                    'approvalStatus' => 'FINAL',
+                    'gradedBy' => $hasil->ketua?->user?->name ?? 'Ketua Sidang',
+                    'gradedAt' => $hasil->finalized_at?->toIso8601String(),
+                    'note' => $hasil->catatan,
+                    'components' => collect($hasil->rekap ?? [])
+                        ->map(fn ($b) => [
+                            'label' => (string) ($b['label'] ?? '-'),
+                            'assessorName' => (string) ($b['nama'] ?? '-'),
+                            'weight' => (float) ($b['bobot'] ?? 0),
+                            'score' => (float) ($b['nilai'] ?? 0),
+                            'weightedScore' => (float) ($b['nilai_x_bobot'] ?? 0),
+                        ])
+                        ->values()
+                        ->all(),
+                ] : null,
+            ];
+        })->values()->all();
+
+        $lecturers = Dosen::query()
+            ->select(['id', 'user_id'])
+            ->with('user:id,name,nomor_induk')
+            ->where('is_active', true)
+            ->orderBy('id')
+            ->get()
+            ->map(fn (Dosen $d) => [
+                'id' => (string) $d->id,
+                'name' => $d->user?->name ?? '-',
+                'nidn' => $d->user?->nomor_induk ?? '-',
+            ])
+            ->values()
+            ->all();
+
+        $templates = TemplateDokumen::query()
+            ->select(['id', 'kode', 'nama_file', 'ukuran', 'mime_type', 'updated_at'])
+            ->where('modul', 'ta')
+            ->whereIn('kode', ['form-ta-skripsi', 'form-jurnal-mandiri', 'form_ta_skripsi', 'form_jurnal_mandiri'])
+            ->get()
+            ->keyBy('kode');
+
+        $formatTemplate = static fn (?TemplateDokumen $tpl) => $tpl ? [
+            'id' => (int) $tpl->id,
+            'kode' => (string) $tpl->kode,
+            'name' => $tpl->nama_file,
+            'size' => (int) ($tpl->ukuran ?? 0),
+            'type' => (string) ($tpl->mime_type ?? ''),
+            'dataUrl' => '',
+            'updatedAt' => $tpl->updated_at?->toIso8601String() ?? '',
+        ] : null;
+
+        $taSettings = TaSettings::getSettings();
+        $announcements = TaSettings::getAnnouncements();
+        if ($announcements === []) {
+            $announcements = $user->notifications()
+                ->select(['id', 'data', 'created_at'])
+                ->latest()
+                ->limit(10)
+                ->get()
+                ->filter(fn (DatabaseNotification $n) => (($n->data['modul'] ?? null) === 'ta'))
+                ->map(fn (DatabaseNotification $n) => [
+                    'id' => (string) $n->id,
+                    'title' => (string) ($n->data['judul'] ?? 'Pengumuman TA'),
+                    'body' => (string) ($n->data['pesan'] ?? ''),
+                    'at' => $n->created_at?->toIso8601String() ?? '',
+                ])
+                ->values()
+                ->all();
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Snapshot TA staff berhasil diambil.',
+            'data' => [
+                'staff' => [
+                    'name' => (string) ($user->name ?? 'Staff'),
+                    'email' => (string) ($user->email ?? ''),
+                ],
+                'students' => $students,
+                'lecturers' => $lecturers,
+                'stats' => $stats,
+                'notifications' => [],
+                'documentSettings' => [
+                    'tanggalMulaiBimbingan' => $taSettings['tanggalMulaiBimbingan'],
+                    'tanggalSelesaiBimbingan' => $taSettings['tanggalSelesaiBimbingan'],
+                    'tanggalMulaiPenyelesaian' => $taSettings['tanggalMulaiPenyelesaian'],
+                    'tanggalSelesaiPenyelesaian' => $taSettings['tanggalSelesaiPenyelesaian'],
+                    'batasWaktuBimbingan' => $taSettings['batasWaktuBimbingan'],
+                    'batasWaktuPenyelesaian' => $taSettings['batasWaktuPenyelesaian'],
+                    'izinkanTaTanpaKpSelesai' => $taSettings['izinkanTaTanpaKpSelesai'],
+                    'templateFormTa' => $formatTemplate(
+                        $templates->get('form-ta-skripsi') ?? $templates->get('form_ta_skripsi')
+                    ),
+                    'templateFormJurnal' => $formatTemplate(
+                        $templates->get('form-jurnal-mandiri') ?? $templates->get('form_jurnal_mandiri')
+                    ),
+                ],
+                'announcements' => $announcements,
+            ],
+        ]);
+    }
+
+    public function getSettings(): JsonResponse
+    {
+        return response()->json([
+            'success' => true,
+            'message' => 'Pengaturan TA berhasil diambil.',
+            'data' => TaSettings::getSettings(),
+        ]);
+    }
+
+    public function saveSettings(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'tanggal_mulai_bimbingan' => ['sometimes', 'date_format:Y-m-d'],
+            'tanggal_selesai_bimbingan' => ['sometimes', 'date_format:Y-m-d'],
+            'tanggal_mulai_penyelesaian' => ['sometimes', 'date_format:Y-m-d'],
+            'tanggal_selesai_penyelesaian' => ['sometimes', 'date_format:Y-m-d'],
+            'izinkan_ta_tanpa_kp_selesai' => ['sometimes', 'boolean'],
+        ]);
+
+        $current = TaSettings::getSettings();
+        $mulaiBimbingan = $validated['tanggal_mulai_bimbingan'] ?? $current['tanggalMulaiBimbingan'];
+        $selesaiBimbingan = $validated['tanggal_selesai_bimbingan'] ?? $current['tanggalSelesaiBimbingan'];
+        if ($selesaiBimbingan < $mulaiBimbingan) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Tanggal selesai bimbingan tidak boleh lebih awal dari tanggal mulai.',
+            ], 422);
+        }
+
+        $mulaiPenyelesaian = $validated['tanggal_mulai_penyelesaian'] ?? $current['tanggalMulaiPenyelesaian'];
+        $selesaiPenyelesaian = $validated['tanggal_selesai_penyelesaian'] ?? $current['tanggalSelesaiPenyelesaian'];
+        if ($selesaiPenyelesaian < $mulaiPenyelesaian) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Tanggal selesai penyelesaian tidak boleh lebih awal dari tanggal mulai.',
+            ], 422);
+        }
+
+        $saved = TaSettings::saveSettings([
+            'tanggalMulaiBimbingan' => $mulaiBimbingan,
+            'tanggalSelesaiBimbingan' => $selesaiBimbingan,
+            'tanggalMulaiPenyelesaian' => $mulaiPenyelesaian,
+            'tanggalSelesaiPenyelesaian' => $selesaiPenyelesaian,
+            'izinkanTaTanpaKpSelesai' => array_key_exists('izinkan_ta_tanpa_kp_selesai', $validated)
+                ? (bool) $validated['izinkan_ta_tanpa_kp_selesai']
+                : $current['izinkanTaTanpaKpSelesai'],
+        ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Pengaturan TA berhasil disimpan.',
+            'data' => $saved,
+        ]);
+    }
+
+    public function createAnnouncement(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'title' => ['required', 'string', 'max:255'],
+            'body' => ['required', 'string', 'max:5000'],
+            'at' => ['nullable', 'date_format:Y-m-d'],
+        ]);
+
+        $created = TaSettings::createAnnouncement(
+            $validated['title'],
+            $validated['body'],
+            $validated['at'] ?? null,
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Pengumuman TA berhasil ditambahkan.',
+            'data' => $created,
+        ], 201);
+    }
+
+    public function updateAnnouncement(Request $request, string $id): JsonResponse
+    {
+        $validated = $request->validate([
+            'title' => ['required', 'string', 'max:255'],
+            'body' => ['required', 'string', 'max:5000'],
+            'at' => ['nullable', 'date_format:Y-m-d'],
+        ]);
+
+        $updated = TaSettings::updateAnnouncement(
+            $id,
+            $validated['title'],
+            $validated['body'],
+            $validated['at'] ?? null,
+        );
+
+        if ($updated === null) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pengumuman TA tidak ditemukan.',
+            ], 404);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Pengumuman TA berhasil diperbarui.',
+            'data' => $updated,
+        ]);
+    }
+
+    public function deleteAnnouncement(string $id): JsonResponse
+    {
+        if (!TaSettings::deleteAnnouncement($id)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pengumuman TA tidak ditemukan.',
+            ], 404);
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Pengumuman TA berhasil dihapus.',
+        ]);
+    }
+
     public function indexForStaff(Request $request): JsonResponse
     {
         $validated = $request->validate([

@@ -280,6 +280,21 @@ class LogbookKPController extends Controller
         ]);
 
         $query = $pendaftaran->logbook()
+            ->select([
+                'id',
+                'pendaftaran_kp_id',
+                'tanggal',
+                'bidang_kerja',
+                'deskripsi_kegiatan',
+                'proses_penyelesaian',
+                'luaran_hasil',
+                'nama_pic',
+                'status',
+                'paraf_applied',
+                'catatan',
+                'verified_at',
+                'created_at',
+            ])
             ->orderByRaw("CASE WHEN status = 'PENDING' THEN 0 ELSE 1 END")
             ->orderByDesc('created_at')
             ->orderByDesc('id');

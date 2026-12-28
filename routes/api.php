@@ -276,6 +276,10 @@ Route::prefix('kp')
         Route::post('/staff/kartu-bimbingan/bulk-generate', [PendaftaranKPController::class, 'bulkGenerateKartuBimbingan']);
         Route::get('/staff/pengaturan/periode-bimbingan', [PendaftaranKPController::class, 'getPeriodeBimbinganSettings']);
         Route::put('/staff/pengaturan/periode-bimbingan', [PendaftaranKPController::class, 'savePeriodeBimbinganSettings']);
+        Route::get('/staff/pengaturan/pengumuman', [PendaftaranKPController::class, 'getAnnouncements']);
+        Route::post('/staff/pengaturan/pengumuman', [PendaftaranKPController::class, 'createAnnouncement']);
+        Route::put('/staff/pengaturan/pengumuman/{id}', [PendaftaranKPController::class, 'updateAnnouncement']);
+        Route::delete('/staff/pengaturan/pengumuman/{id}', [PendaftaranKPController::class, 'deleteAnnouncement']);
         Route::get('/staff/pendaftaran/{pendaftaran}/formulir/pdf', [FormulirPermohonanController::class, 'kpStaff']);
     });
 
@@ -309,7 +313,6 @@ Route::prefix('ta')
         Route::post('/staff/pendaftaran/{pendaftaran}/pembimbing', [PendaftaranTAController::class, 'assignPembimbing']);
 
         // Penguji ditetapkan bersama jadwal sidang.
-        Route::put('/staff/sidang/{sidang}/jadwal', [JadwalSidangTAController::class, 'simpan']);
         Route::delete('/staff/sidang/{sidang}/jadwal', [JadwalSidangTAController::class, 'hapus']);
 
         // Membuka kunci penilaian sidang untuk koreksi
@@ -424,6 +427,7 @@ Route::prefix('ta')
 Route::prefix('ta')
     ->middleware(['auth:sanctum', 'full-access'])
     ->group(function () {
+        Route::get('/staff/snapshot', [PendaftaranTAController::class, 'snapshotForStaff']);
         Route::get('/staff/pendaftaran', [PendaftaranTAController::class, 'indexForStaff']);
         Route::get('/staff/pendaftaran/{pendaftaran}', [PendaftaranTAController::class, 'showForStaff']);
         Route::get('/staff/pendaftaran/{pendaftaran}/formulir/pdf', [FormulirPermohonanController::class, 'taStaff']);
@@ -434,6 +438,9 @@ Route::prefix('ta')
         Route::patch('/staff/perpanjangan/{perpanjangan}/approve', [PerpanjanganTAController::class, 'approve']);
         Route::patch('/staff/perpanjangan/{perpanjangan}/reject', [PerpanjanganTAController::class, 'reject']);
 
+        Route::patch('/staff/penyelesaian/{penyelesaian}/approve', [PenyelesaianTAController::class, 'approve']);
+        Route::patch('/staff/penyelesaian/{penyelesaian}/reject', [PenyelesaianTAController::class, 'reject']);
+
         Route::get('/staff/sidang', [PengajuanSidangTAController::class, 'indexForStaff']);
         Route::get('/staff/sidang/{sidang}', [PengajuanSidangTAController::class, 'showForStaff']);
         Route::patch('/staff/sidang/{sidang}/approve', [PengajuanSidangTAController::class, 'staffApprove']);
@@ -442,6 +449,7 @@ Route::prefix('ta')
         Route::get('/staff/siap-diuji', [JadwalSidangTAController::class, 'siapDiuji']);
         Route::get('/staff/jadwal', [JadwalSidangTAController::class, 'daftarJadwal']);
         Route::post('/staff/sidang/{sidang}/jadwal/cek', [JadwalSidangTAController::class, 'cekBentrok']);
+        Route::put('/staff/sidang/{sidang}/jadwal', [JadwalSidangTAController::class, 'simpan']);
 
         Route::get('/staff/revisi', [RevisiSidangTAController::class, 'indexForStaff']);
         Route::get('/staff/revisi/{sidang}', [RevisiSidangTAController::class, 'showForStaff']);
@@ -450,6 +458,13 @@ Route::prefix('ta')
         Route::get('/staff/penilaian-sidang', [PenilaianSidangTAController::class, 'indexForStaff']);
         Route::get('/staff/penilaian-sidang/{sidang}', [PenilaianSidangTAController::class, 'showForStaff']);
         Route::get('/staff/penilaian-sidang/{sidang}/pdf', [PenilaianSidangTAController::class, 'pdf']);
+
+        // Pengaturan modul TA & pengumuman
+        Route::get('/staff/pengaturan', [PendaftaranTAController::class, 'getSettings']);
+        Route::put('/staff/pengaturan', [PendaftaranTAController::class, 'saveSettings']);
+        Route::post('/staff/pengaturan/pengumuman', [PendaftaranTAController::class, 'createAnnouncement']);
+        Route::put('/staff/pengaturan/pengumuman/{id}', [PendaftaranTAController::class, 'updateAnnouncement']);
+        Route::delete('/staff/pengaturan/pengumuman/{id}', [PendaftaranTAController::class, 'deleteAnnouncement']);
     });
 
 

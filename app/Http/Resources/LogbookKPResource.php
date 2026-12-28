@@ -19,6 +19,7 @@ class LogbookKPResource extends JsonResource
             'luaran_hasil' => $this->luaran_hasil,
             'nama_pic' => $this->nama_pic,
             'status' => $this->status,
+            'paraf_applied' => (bool) $this->paraf_applied,
             'catatan' => $this->catatan,
             'verified_at' => $this->verified_at,
             'created_at' => $this->created_at,
