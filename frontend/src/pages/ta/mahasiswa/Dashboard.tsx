@@ -47,10 +47,10 @@ function CalCard() {
   ];
 
   return (
-    <DsSectionCard className="p-4">
+    <DsSectionCard className="p-4 border border-slate-200 bg-white">
       <div className="flex items-center justify-between mb-3">
-        <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[#1d399c]">
-          <CalendarDays className="w-4 h-4 text-[#e07016]" />
+        <span className="inline-flex items-center gap-1.5 text-sm font-bold text-[#0038BC]">
+          <CalendarDays className="w-4 h-4 text-[#EF8F00]" />
           {cur.toLocaleDateString('id-ID', { month: 'short', year: 'numeric' })}
         </span>
         <div className="flex gap-1">
@@ -58,7 +58,7 @@ function CalCard() {
             type="button"
             aria-label="Bulan lalu"
             onClick={() => setCur(new Date(y, m - 1, 1))}
-            className="p-1 rounded-lg hover:bg-blue-50 text-slate-500 hover:text-[#1d399c] cursor-pointer"
+            className="p-1 rounded-lg hover:bg-[#0038BC]/10 text-slate-500 hover:text-[#0038BC] cursor-pointer"
           >
             <ChevronLeft className="w-4 h-4" />
           </button>
@@ -66,7 +66,7 @@ function CalCard() {
             type="button"
             aria-label="Bulan depan"
             onClick={() => setCur(new Date(y, m + 1, 1))}
-            className="p-1 rounded-lg hover:bg-blue-50 text-slate-500 hover:text-[#1d399c] cursor-pointer"
+            className="p-1 rounded-lg hover:bg-[#0038BC]/10 text-slate-500 hover:text-[#0038BC] cursor-pointer"
           >
             <ChevronRight className="w-4 h-4" />
           </button>
@@ -92,10 +92,10 @@ function CalCard() {
               onClick={() => setPicked(day)}
               className={`py-1.5 rounded-lg transition cursor-pointer ${
                 day === picked
-                  ? 'bg-[#e07016] text-white font-bold'
+                  ? 'bg-[#EF8F00] text-white font-bold'
                   : day === today.getDate() && m === today.getMonth() && y === today.getFullYear()
-                  ? 'bg-[#1d399c] text-white font-bold'
-                  : 'text-slate-700 hover:bg-blue-50 hover:text-[#1d399c]'
+                  ? 'bg-[#0038BC] text-white font-bold'
+                  : 'text-slate-700 hover:bg-[#0038BC]/10 hover:text-[#0038BC]'
               }`}
             >
               {day}
@@ -129,27 +129,28 @@ export default function Dashboard() {
   const currentStepNum = started ? Math.min(cur + 1, total) : 0;
   const pct = Math.round((currentStepNum / total) * 100);
   const colWidthPct = 100 / stages.length;
+  const npm = user?.nim || data.profile.npm;
 
   const menus = [
     { to: taPath('status-pendaftaran'), title: 'Status Pendaftaran', Icon: FileCheck2 },
     { to: taPath('perpanjangan'), title: 'Perpanjangan', Icon: CalendarPlus },
-    { to: taPath('pengajuan-sidang'), title: 'Pengajuan Sidang', Icon: CalendarClock },
+    { to: taPath('pengajuan-sidang'), title: 'Sidang', Icon: CalendarClock },
     { to: taPath('status-sidang'), title: 'Status Sidang', Icon: FileText },
     { to: taPath('penyelesaian'), title: 'Penyelesaian', Icon: CheckCircle2 },
     ...(data.grade ? [{ to: taPath('nilai'), title: 'Nilai', Icon: Award }] : []),
   ];
 
   const annSection = (
-    <DsSectionCard className="p-4 space-y-2.5">
-      <h3 className="text-sm font-bold text-[#1d399c]">Pengumuman</h3>
+    <DsSectionCard className="p-4 space-y-2.5 border border-slate-200 bg-white">
+      <h3 className="text-sm font-bold text-[#0038BC]">Pengumuman</h3>
       {data.announcements.length === 0 ? (
         <p className="text-xs text-slate-500">Belum ada pengumuman terbaru.</p>
       ) : (
         data.announcements.map((a) => (
-          <div key={a.id} className="rounded-xl bg-[#1d399c] text-white p-3.5 space-y-1">
+          <div key={a.id} className="rounded-xl bg-[#0038BC] text-white p-3.5 space-y-1">
             <div className="flex items-center justify-between gap-2">
               <p className="text-xs font-bold">{a.title}</p>
-              <span className="text-[10px] text-blue-200 shrink-0">{fmtDate(a.at)}</span>
+              <span className="text-[10px] text-blue-100 shrink-0">{fmtDate(a.at)}</span>
             </div>
             <p className="text-[11px] text-blue-100">{a.body}</p>
           </div>
@@ -159,33 +160,27 @@ export default function Dashboard() {
   );
 
   return (
-    <div className="rounded-3xl overflow-hidden border border-slate-200 bg-slate-50 shadow-lg grid grid-cols-1 lg:grid-cols-12">
+    <div className="rounded-3xl overflow-hidden border border-slate-200 bg-[#EEEEEE]/70 shadow-lg grid grid-cols-1 lg:grid-cols-12">
       <div className="lg:col-span-8 bg-white p-4 sm:p-6 space-y-5 border-b lg:border-b-0 lg:border-r border-slate-200">
         <DsGreetingBanner
           name={user?.name || data.profile.name || 'Mahasiswa'}
-          eyebrow={`${user?.nim || data.profile.npm || '-'} • ${
-            reg ? LABELS.registration[reg.status] : 'Belum dimulai'
-          }`}
-          subtitle={
-            reg?.title
-              ? reg.title
-              : 'Pantau tahapan Tugas Akhir Anda dari pendaftaran hingga penyelesaian.'
-          }
+          eyebrow=""
+          subtitle={npm ? `NPM: ${npm}` : undefined}
           rightAction={
             <Link
               to={taPath('pendaftaran')}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-white text-[#1d399c] hover:bg-orange-50 px-3.5 py-2 text-xs font-bold shrink-0 w-fit"
+              className="inline-flex items-center gap-1.5 rounded-xl border border-[#0038BC]/20 bg-white text-[#0038BC] hover:bg-[#0038BC]/10 px-3.5 py-2 text-xs font-bold shrink-0 w-fit"
             >
               <span>Pendaftaran</span>
-              <ArrowRight className="w-4 h-4 text-[#e07016]" />
+              <ArrowRight className="w-4 h-4 text-[#EF8F00]" />
             </Link>
           }
         />
 
-        <DsSectionCard className="p-4">
+        <DsSectionCard className="p-4 border border-slate-200 bg-white">
           <div className="flex justify-between items-center text-sm mb-4">
-            <h3 className="font-bold text-[#1d399c] inline-flex items-center gap-1.5">
-              <TrendingUp className="w-4 h-4 text-[#e07016]" />
+            <h3 className="font-bold text-[#0038BC] inline-flex items-center gap-1.5">
+              <TrendingUp className="w-4 h-4 text-[#EF8F00]" />
               Progres Tugas Akhir
             </h3>
             <span className="text-xs text-slate-500">
@@ -215,7 +210,7 @@ export default function Dashboard() {
                   : errStage
                   ? 'bg-red-600 text-white ring-4 ring-red-100'
                   : act
-                  ? 'bg-[#e07016] text-white ring-4 ring-orange-100'
+                  ? 'bg-[#EF8F00] text-white ring-4 ring-[#EF8F00]/20'
                   : 'bg-slate-200 text-slate-600';
 
                 return (
@@ -252,8 +247,8 @@ export default function Dashboard() {
               onClick={() => setTab(k)}
               className={`rounded-full px-3.5 py-1.5 text-xs font-semibold transition cursor-pointer ${
                 tab === k
-                  ? 'bg-[#e07016] text-white'
-                  : 'bg-slate-100 text-slate-600 hover:bg-blue-50 hover:text-[#1d399c] active:bg-blue-100'
+                  ? 'bg-[#0038BC] text-white'
+                  : 'bg-white border border-slate-200 text-slate-600 hover:bg-[#0038BC]/10 hover:text-[#0038BC] active:bg-[#0038BC]/15'
               }`}
             >
               {lbl}
@@ -268,15 +263,15 @@ export default function Dashboard() {
                 <Link
                   key={to}
                   to={to}
-                  className="group flex items-center justify-between gap-2 rounded-2xl border border-slate-200 bg-white hover:border-blue-400 hover:bg-blue-50/40 active:bg-blue-100/60 p-3.5 transition"
+                  className="group flex items-center justify-between gap-2 rounded-2xl border border-[#EF8F00]/35 bg-[#EF8F00]/10 hover:border-[#0038BC] hover:bg-[#0038BC]/10 active:bg-[#0038BC]/15 p-3.5 transition"
                 >
                   <div className="flex items-center gap-2.5 min-w-0">
-                    <span className="rounded-xl bg-orange-50 text-[#e07016] group-hover:bg-[#1d399c] group-hover:text-white p-2 transition-colors shrink-0">
+                    <span className="rounded-xl bg-[#EF8F00] text-white group-hover:bg-[#0038BC] group-hover:text-white p-2 transition-colors shrink-0">
                       <Icon className="w-4 h-4" />
                     </span>
-                    <p className="text-xs font-bold text-[#1d399c] truncate">{title}</p>
+                    <p className="text-xs font-bold text-[#0038BC] wrap-break-word">{title}</p>
                   </div>
-                  <ArrowRight className="w-4 h-4 text-[#e07016] group-hover:text-[#1d399c] shrink-0" />
+                  <ArrowRight className="w-4 h-4 text-[#EF8F00] group-hover:text-[#0038BC] shrink-0" />
                 </Link>
               ))}
             </div>
@@ -290,10 +285,10 @@ export default function Dashboard() {
         )}
       </div>
 
-      <aside className="lg:col-span-4 p-4 sm:p-5 space-y-4 bg-slate-50/90">
-        <DsSectionCard className="p-4 space-y-2.5">
+      <aside className="lg:col-span-4 p-4 sm:p-5 space-y-4 bg-[#EEEEEE]/70">
+        <DsSectionCard className="p-4 space-y-2.5 border border-slate-200 bg-white">
           <div className="flex items-center justify-between gap-2">
-            <span className="text-xs font-bold uppercase tracking-wider text-[#1d399c]">
+            <span className="text-xs font-bold uppercase tracking-wider text-[#0038BC]">
               Status TA
             </span>
             {reg ? (
@@ -307,36 +302,36 @@ export default function Dashboard() {
           <div className="space-y-1.5">
             <div className="flex justify-between text-xs font-semibold text-slate-600">
               <span>Progres</span>
-              <span className="text-[#e07016] font-bold">{pct}%</span>
+              <span className="text-[#EF8F00] font-bold">{pct}%</span>
             </div>
             <div className="h-2 w-full rounded-full bg-slate-200 overflow-hidden">
               <div
-                className="h-full rounded-full bg-[#e07016] transition-all"
+                className="h-full rounded-full bg-[#EF8F00] transition-all"
                 style={{ width: `${pct}%` }}
               />
             </div>
           </div>
         </DsSectionCard>
 
-        <DsSectionCard className="p-4 space-y-2.5">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-[#1d399c]">
+        <DsSectionCard className="p-4 space-y-2.5 border border-slate-200 bg-white">
+          <h3 className="text-xs font-bold uppercase tracking-wider text-[#0038BC]">
             Dosen Pembimbing
           </h3>
-          <div className="rounded-xl bg-slate-50 p-2.5 text-xs">
-            <p className="font-bold text-[#e07016]">Pembimbing Utama</p>
-            <p className="font-semibold text-slate-900 mt-0.5">
+          <div className="rounded-xl bg-[#EEEEEE]/70 p-2.5 text-xs">
+            <p className="font-bold text-[#EF8F00]">Pembimbing Utama</p>
+            <p className="font-semibold text-slate-900 mt-0.5 wrap-break-word">
               {reg?.mainSupervisor?.name || '-'}
             </p>
           </div>
-          <div className="rounded-xl bg-slate-50 p-2.5 text-xs space-y-1">
-            <p className="font-bold text-[#e07016]">Co-Pembimbing</p>
-            <p className="font-semibold text-slate-900">
+          <div className="rounded-xl bg-[#EEEEEE]/70 p-2.5 text-xs space-y-1">
+            <p className="font-bold text-[#EF8F00]">Co-Pembimbing</p>
+            <p className="font-semibold text-slate-900 wrap-break-word">
               {reg?.coSupervisor?.name || '-'}
             </p>
             {reg?.title && (
-              <p className="text-slate-500 inline-flex items-center gap-1">
-                <FileText className="w-3.5 h-3.5 text-[#1d399c] shrink-0" />
-                <span className="truncate">{reg.title}</span>
+              <p className="text-slate-500 flex items-start gap-1 wrap-break-word">
+                <FileText className="w-3.5 h-3.5 text-[#0038BC] shrink-0 mt-0.5" />
+                <span>{reg.title}</span>
               </p>
             )}
           </div>

@@ -1,6 +1,6 @@
 import { useState } from 'react';
 import { CalendarPlus, CheckCircle, Lock, Send } from 'lucide-react';
-import { Badge, Alert, Card } from '../../../components/ui';
+import { Badge, Alert, Card, AutoTextarea } from '../../../components/ui';
 import { DsPrimaryButton } from '../../../components/DesignSystem';
 import { ActionPopup, useActionPopup } from '../../../components/ActionPopup';
 import { useAuth } from '../../../Auth';
@@ -219,7 +219,7 @@ export function Extension() {
               <label className="block text-xs font-semibold text-slate-700 mb-1">
                 Alasan Perpanjangan <span className="text-red-600">*</span>
               </label>
-              <textarea
+              <AutoTextarea
                 rows={3}
                 value={alasan}
                 onChange={(e) => setAlasan(e.target.value)}

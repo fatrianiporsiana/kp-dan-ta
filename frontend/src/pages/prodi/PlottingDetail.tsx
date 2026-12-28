@@ -3,6 +3,7 @@ import { useParams } from 'react-router-dom';
 import { Check, Download, ExternalLink, FileText, X } from 'lucide-react';
 import { useAuth } from '../../Auth';
 import { ActionPopup, useActionPopup } from '../../components/ActionPopup';
+import { AutoTextarea } from '../../components/ui';
 import { DsSectionCard } from '../../components/DesignSystem';
 import {
   buildFormKpDocumentHtml,
@@ -351,7 +352,7 @@ export default function PlottingDetail() {
               <label className="block text-xs font-semibold text-slate-700">
                 Catatan (wajib jika menolak)
               </label>
-              <textarea
+              <AutoTextarea
                 rows={3}
                 value={note}
                 onChange={(e) => setNote(e.target.value)}

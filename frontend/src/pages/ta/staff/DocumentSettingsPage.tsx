@@ -16,7 +16,7 @@ import {
   Trash2,
 } from 'lucide-react';
 import { ActionPopup, useActionPopup } from '../../../components/ActionPopup';
-import { Alert } from '../../../components/ui';
+import { Alert, AutoTextarea } from '../../../components/ui';
 import { DsSectionCard } from '../../../components/DesignSystem';
 import {
   MAX_WORD_TEMPLATE_MB,
@@ -777,7 +777,7 @@ function AnnouncementFormSection({
             <label className="block text-xs font-semibold text-slate-600 mb-1">
               Isi Pengumuman
             </label>
-            <textarea
+            <AutoTextarea
               rows={5}
               value={body}
               onChange={(e) => setBody(e.target.value)}

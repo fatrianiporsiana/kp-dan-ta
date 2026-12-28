@@ -12,6 +12,7 @@ import {
   Send,
 } from 'lucide-react';
 import { useAuth } from '../../../Auth';
+import { AutoTextarea } from '../../../components/ui';
 import {
   BAP_RUBRIC_GROUPS,
   computeFinalScore,
@@ -885,7 +886,7 @@ function BAPFormView({
                   <span className="mb-1 block font-bold text-slate-700">
                     Catatan Perbaikan / Umum
                   </span>
-                  <textarea
+                  <AutoTextarea
                     rows={3}
                     value={notes}
                     onChange={(e) => setNotes(e.target.value)}

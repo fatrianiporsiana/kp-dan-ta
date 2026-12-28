@@ -6,6 +6,7 @@
 
 /* ───────────────────────── Types ───────────────────────── */
 
+import { http, invalidateHttpCache } from '../../../lib/http';
 import { DOSEN_QUOTAS, loadKpStudents } from '../../kp/mahasiswa/api';
 import type { TaFormDocData } from '../taDocumentsPdf';
 
@@ -45,6 +46,8 @@ export interface RegistrationInput {
 }
 
 export interface Registration extends RegistrationInput {
+  id?: number;
+  rawStatus?: string;
   files: Record<string, UploadedFile>;
   status: ReviewStatus;
   staffNote?: string;
@@ -60,8 +63,10 @@ export interface Registration extends RegistrationInput {
 export interface Extension {
   id: string;
   reason: string;
-  months: number;
+  months?: number;
   file: UploadedFile;
+  files?: Record<string, UploadedFile>;
+  rawStatus?: string;
   status: ReviewStatus;
   note?: string;
   submittedAt: string;
@@ -79,6 +84,9 @@ export interface DefenseData {
 }
 
 export interface Defense {
+  id?: number;
+  rawStatus?: string;
+  jurnalBerbayar?: boolean;
   data: DefenseData;
   files: Record<string, UploadedFile>;
   status: ReviewStatus;
@@ -112,16 +120,32 @@ export interface Announcement {
   at: string;
 }
 
+export interface TaGradeComponent {
+  label: string;
+  assessorName: string;
+  weight: number;
+  score: number;
+  weightedScore: number;
+}
+
 export interface TaGrade {
   score: number;
   gradeLetter: string;
+  passed?: boolean;
+  decision?: string;
+  decisionLabel?: string;
+  approvalStatus?: string;
   gradedBy?: string;
   gradedAt?: string;
+  finalizedAt?: string;
   note?: string;
+  components?: TaGradeComponent[];
 }
 
 export interface Snapshot {
   profile: StudentProfile;
+  kpCompleted: boolean;
+  canRegisterTa: boolean;
   registration?: Registration;
   extensions: Extension[];
   defense?: Defense;
@@ -155,6 +179,8 @@ const LECTURERS: Lecturer[] = DOSEN_QUOTAS.map((d, idx) => ({
 
 const db: Snapshot = {
   profile: { name: '', npm: '' },
+  kpCompleted: false,
+  canRegisterTa: false,
   extensions: [],
   completion: {},
   announcements: [
@@ -443,195 +469,294 @@ export function buildTaFormDocFromRegistration(
 
 /* ───────────────────────── API ───────────────────────── */
 
+interface BackendTaDosen {
+  id: number;
+  nomor_induk?: string | null;
+  name: string;
+}
+
+interface BackendTaDokumen {
+  jenis: string;
+  nama_file: string;
+  ukuran: number;
+  mime_type?: string;
+}
+
+interface BackendTaRegistration {
+  id: number;
+  status: string;
+  catatan?: string | null;
+  submitted_at?: string | null;
+  created_at?: string | null;
+  data_pribadi: {
+    alamat: string;
+    tempat_lahir: string;
+    tanggal_lahir?: string | null;
+    email_widyatama: string;
+    nomor_telepon: string;
+    ipk: string | number;
+    skor_toefl: string | number;
+  };
+  data_ta: {
+    jalur: 'skripsi' | 'jurnal';
+    konsentrasi: 'reg_a' | 'reg_b';
+    judul_ta: string;
+  };
+  dosen_usulan?: {
+    dosen_1?: BackendTaDosen | null;
+    dosen_2?: BackendTaDosen | null;
+  };
+  dosen_pembimbing?: {
+    utama?: BackendTaDosen | null;
+    co?: BackendTaDosen | null;
+  };
+  dokumen?: BackendTaDokumen[];
+}
+
+interface BackendTaSnapshot {
+  profile: { npm: string; name: string };
+  kp_completed?: boolean;
+  can_register_ta?: boolean;
+  registration: BackendTaRegistration | null;
+  extensions: Snapshot['extensions'];
+  defense: Defense | null;
+  completion?: Completion;
+  grade: Snapshot['grade'] | null;
+  announcements: Announcement[];
+}
+
+function mapBackendDosen(d?: BackendTaDosen | null): Lecturer | undefined {
+  if (!d) return undefined;
+  return {
+    id: String(d.id),
+    name: d.name,
+    nidn: d.nomor_induk ?? '-',
+  };
+}
+
+function mapBackendRegistration(
+  raw: BackendTaRegistration,
+  profile: StudentProfile,
+): Registration {
+  const files: Record<string, UploadedFile> = {};
+  for (const doc of raw.dokumen ?? []) {
+    files[doc.jenis] = { name: doc.nama_file, size: doc.ukuran };
+  }
+  const reg: Registration = {
+    id: raw.id,
+    rawStatus: raw.status,
+    track: raw.data_ta.jalur === 'jurnal' ? 'JURNAL' : 'SKRIPSI',
+    regular: raw.data_ta.konsentrasi === 'reg_b' ? 'B' : 'A',
+    semester: '7',
+    address: raw.data_pribadi.alamat || '-',
+    birthPlace: raw.data_pribadi.tempat_lahir || '',
+    birthDate: raw.data_pribadi.tanggal_lahir || '',
+    phone: raw.data_pribadi.nomor_telepon || '',
+    email: raw.data_pribadi.email_widyatama || '',
+    title: raw.data_ta.judul_ta || '',
+    proposedSupervisors: [
+      String(raw.dosen_usulan?.dosen_1?.id ?? ''),
+      String(raw.dosen_usulan?.dosen_2?.id ?? ''),
+    ],
+    gpa: String(raw.data_pribadi.ipk ?? ''),
+    toeflScore: String(raw.data_pribadi.skor_toefl ?? ''),
+    files,
+    status: raw.status === 'DRAFT' ? 'PENDING' : toReviewStatus(raw.status),
+    staffNote: raw.catatan ?? undefined,
+    submittedAt: raw.submitted_at || raw.created_at || now(),
+    mainSupervisor: mapBackendDosen(raw.dosen_pembimbing?.utama),
+    coSupervisor: mapBackendDosen(raw.dosen_pembimbing?.co),
+  };
+  reg.formDoc = buildTaFormDocFromRegistration(profile, reg);
+  return reg;
+}
+
+const DEFENSE_DOC_TYPE_MAP: Record<string, string> = {
+  pasFoto: 'pas_foto',
+  nilaiAkhir: 'verifikasi_nilai_akhir',
+  pembayaran: 'histori_pembayaran',
+  akteLahir: 'akte_kelahiran',
+  toefl: 'sertifikat_toefl',
+  draf: 'draf_laporan',
+  kartuBimbingan: 'kartu_bimbingan',
+  lsp: 'sertifikat_lsp',
+  pkm: 'sertifikat_pkm',
+  ilmiah: 'sertifikat_kegiatan_ilmiah',
+  jurnal: 'jurnal',
+  loa: 'loa',
+  plagiasi: 'bukti_non_plagiarisme',
+  buktiBayarJurnal: 'bukti_bayar_jurnal',
+  korespondensi: 'bukti_korespondensi_publisher',
+  indexSinta: 'bukti_index_publisher',
+};
+
+const REVERSE_DEFENSE_DOC_TYPE_MAP: Record<string, string> = Object.fromEntries(
+  Object.entries(DEFENSE_DOC_TYPE_MAP).map(([fe, be]) => [be, fe]),
+);
+
+function mapBackendDefense(raw: Defense): Defense {
+  const mappedFiles: Record<string, UploadedFile> = {};
+  for (const [k, v] of Object.entries(raw.files ?? {})) {
+    const feKey = REVERSE_DEFENSE_DOC_TYPE_MAP[k] ?? k;
+    mappedFiles[feKey] = v;
+  }
+  return {
+    ...raw,
+    files: mappedFiles,
+  };
+}
+
 export const taApi = {
+  invalidateSnapshot(): void {
+    invalidateHttpCache('/ta/mahasiswa/snapshot');
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new CustomEvent('ta:mutated'));
+    }
+  },
+
   async getSnapshot(profile?: { nim?: string; name?: string }): Promise<Snapshot> {
-    await delay(350);
-    if (profile?.nim) {
-      if (db.profile.npm && db.profile.npm !== profile.nim) {
-        db.registration = undefined;
-        db.extensions = [];
-        db.defense = undefined;
-        db.completion = {};
-        db.grade = undefined;
-      }
-      db.profile = {
-        npm: profile.nim,
-        name: profile.name || db.profile.name || 'Mahasiswa',
-      };
-    }
+    const res = await http<{ success: boolean; data: BackendTaSnapshot }>(
+      '/ta/mahasiswa/snapshot',
+    );
+    const payload = res.data;
+    const resolvedProfile: StudentProfile = {
+      npm: payload.profile?.npm || profile?.nim || '',
+      name: payload.profile?.name || profile?.name || 'Mahasiswa',
+    };
 
-    const sharedList = loadSharedTaStudents();
-    const shared = db.profile.npm
-      ? sharedList.find((s) => s.nim === db.profile.npm)
+    const kpCompleted = Boolean(payload.kp_completed);
+    const canRegisterTa = Boolean(payload.can_register_ta ?? payload.kp_completed);
+
+    db.profile = resolvedProfile;
+    db.kpCompleted = kpCompleted;
+    db.canRegisterTa = canRegisterTa;
+    db.registration = payload.registration
+      ? mapBackendRegistration(payload.registration, resolvedProfile)
       : undefined;
-    const stored = db.profile.npm
-      ? loadTaRegistrationsFromStorage()[db.profile.npm]
-      : undefined;
-
-    if (shared && shared.regStatus && shared.regStatus !== 'NONE') {
-      const reg: Registration = {
-        track: shared.track,
-        regular: shared.regular,
-        semester: shared.regData?.semester || '7',
-        address: shared.regData?.alamat || '-',
-        birthPlace: shared.regData?.tempatLahir || '',
-        birthDate: shared.regData?.tanggalLahir || '',
-        phone: shared.phone || '',
-        email: shared.email || '',
-        title: shared.title || '',
-        proposedSupervisors: shared.proposedSupervisors || ['', ''],
-        gpa: shared.regData?.ipk || '',
-        toeflScore: shared.regData?.toefl || '',
-        files: shared.regFiles || {},
-        status: toReviewStatus(shared.regStatus),
-        staffNote: shared.regNote,
-        submittedAt: shared.regSubmittedAt || now(),
-        mainSupervisor: shared.mainSupervisor,
-        coSupervisor: shared.coSupervisor,
-        prodiApprovedAt: shared.prodiApprovedAt,
-        prodiApprovedBy: shared.prodiApprovedBy,
-        templateFile: shared.templateFile,
-      };
-      reg.formDoc = buildTaFormDocFromRegistration(db.profile, reg);
-      db.registration = reg;
-
-      if (shared.extStatus && shared.extStatus !== 'NONE') {
-        const firstExtFile = Object.values(shared.extFiles || {})[0] || {
-          name: 'berkas-perpanjangan.pdf',
-          size: 0,
-        };
-        db.extensions = [
-          {
-            id: `ext-${shared.nim}`,
-            reason: String(shared.extData?.alasan || '-'),
-            months: Number(shared.extData?.months || 1),
-            file: firstExtFile,
-            status: toReviewStatus(shared.extStatus),
-            note: shared.extNote,
-            submittedAt: shared.extSubmittedAt || now(),
-          },
-        ];
-      } else {
-        db.extensions = [];
-      }
-
-      if (shared.defenseStatus && shared.defenseStatus !== 'NONE') {
-        db.defense = {
-          data: {
-            address: shared.defenseData?.address || shared.regData?.alamat || '',
-            birthPlace: shared.defenseData?.birthPlace || shared.regData?.tempatLahir || '',
-            birthDate: shared.defenseData?.birthDate || shared.regData?.tanggalLahir || '',
-            phone: shared.defenseData?.phone || shared.phone || '',
-            email: shared.defenseData?.email || shared.email || '',
-            title: shared.defenseData?.title || shared.defenseData?.judul || shared.title || '',
-            gpa: shared.defenseData?.gpa || shared.defenseData?.ipk || shared.regData?.ipk || '',
-            toeflScore: shared.defenseData?.toeflScore || shared.defenseData?.toefl || shared.regData?.toefl || '',
-          },
-          files: shared.defenseFiles || {},
-          status: toReviewStatus(shared.defenseStatus),
-          staffNote: shared.defenseNote,
-          submittedAt: shared.defenseSubmittedAt || now(),
-          examiners: shared.examiners || [],
-          schedule: shared.schedule,
-        };
-      } else {
-        db.defense = undefined;
-      }
-
-      db.completion = {
-        stage1:
-          shared.c1Status && shared.c1Status !== 'NONE'
-            ? {
-                files: shared.c1Files || {},
-                status: toReviewStatus(shared.c1Status),
-                note: shared.c1Note,
-                submittedAt: shared.c1SubmittedAt || now(),
-              }
-            : undefined,
-        stage2:
-          shared.c2Status && shared.c2Status !== 'NONE'
-            ? {
-                files: shared.c2Files || {},
-                submittedAt: shared.c2SubmittedAt || now(),
-              }
-            : undefined,
-      };
-      db.grade = shared.grade;
-    } else if (stored?.registration) {
-      db.registration = {
-        ...stored.registration,
-        formDoc: buildTaFormDocFromRegistration(db.profile, stored.registration),
-      };
-    }
-
-    const sharedAnnouncements = loadSharedAnnouncements();
-    if (sharedAnnouncements) {
-      db.announcements = sharedAnnouncements;
-    }
+    db.extensions = Array.isArray(payload.extensions) ? payload.extensions : [];
+    db.defense = payload.defense ? mapBackendDefense(payload.defense) : undefined;
+    db.completion = payload.completion ?? {};
+    db.grade = payload.grade ?? undefined;
+    db.announcements = Array.isArray(payload.announcements) ? payload.announcements : [];
 
     return clone(db);
   },
 
   async getLecturers(): Promise<Lecturer[]> {
-    await delay(150);
-    return clone(LECTURERS);
+    const res = await http<{
+      success: boolean;
+      data: Array<{ id: number; name: string; nomor_induk?: string | null }>;
+    }>('/dosen');
+    return (Array.isArray(res.data) ? res.data : []).map((d) => ({
+      id: String(d.id),
+      name: d.name,
+      nidn: d.nomor_induk ?? '-',
+    }));
   },
 
-  async submitRegistration(input: RegistrationInput, files: Record<string, File>) {
-    await delay();
-    const submittedAt = now();
-    const reg: Registration = {
-      ...input,
-      semester: input.semester?.trim() || '7',
-      files: metaMap(files),
-      status: 'PENDING',
-      submittedAt,
+  async getInitialPrefill(): Promise<{
+    address: string;
+    birthPlace: string;
+    birthDate: string;
+    phone: string;
+    email: string;
+    gpa: string;
+  }> {
+    try {
+      const res = await http<{
+        success: boolean;
+        data: {
+          alamat?: string;
+          tempat_lahir?: string;
+          tanggal_lahir?: string;
+          email_widyatama?: string;
+          nomor_telepon?: string;
+          ipk?: string | number;
+        } | null;
+      }>('/ta/pendaftaran/isian-awal');
+      const d = res.data;
+      if (!d) {
+        return { address: '', birthPlace: '', birthDate: '', phone: '', email: '', gpa: '' };
+      }
+      return {
+        address: d.alamat || '',
+        birthPlace: d.tempat_lahir || '',
+        birthDate: d.tanggal_lahir || '',
+        phone: d.nomor_telepon || '',
+        email: d.email_widyatama || '',
+        gpa: d.ipk != null ? String(d.ipk) : '',
+      };
+    } catch {
+      return { address: '', birthPlace: '', birthDate: '', phone: '', email: '', gpa: '' };
+    }
+  },
+
+  async submitRegistration(
+    input: RegistrationInput,
+    files: Record<string, File>,
+    existingId?: number,
+  ) {
+    const docTypeMap: Record<string, string> = {
+      proposal: 'proposal',
+      nilaiBimbingan: 'verifikasi_nilai',
+      pembayaran: 'histori_pembayaran',
+      frs: 'frs',
+      toefl: 'sertifikat_toefl',
+      lsp: 'sertifikat_lsp',
+      pkm: 'sertifikat_pkm',
+      ilmiah: 'sertifikat_kegiatan_ilmiah',
     };
-    reg.formDoc = buildTaFormDocFromRegistration(db.profile, reg);
-    db.registration = reg;
-    saveTaRegistrationToStorage(db.profile.npm, {
-      nim: db.profile.npm,
-      name: db.profile.name,
-      registration: reg,
+
+    const payload = {
+      jalur: input.track === 'JURNAL' ? 'jurnal' : 'skripsi',
+      konsentrasi: input.regular === 'B' ? 'reg_b' : 'reg_a',
+      alamat: input.address,
+      tempat_lahir: input.birthPlace,
+      tanggal_lahir: input.birthDate,
+      email_widyatama: input.email,
+      nomor_telepon: input.phone,
+      ipk: Number(input.gpa),
+      skor_toefl: Number.parseInt(input.toeflScore || '0', 10),
+      judul_ta: input.title,
+      dosen_usulan_1_id: Number(input.proposedSupervisors[0]),
+      dosen_usulan_2_id: Number(input.proposedSupervisors[1]),
+    };
+
+    const saved = existingId
+      ? await http<{ success: boolean; data: BackendTaRegistration }>(
+          `/ta/pendaftaran/${existingId}`,
+          {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+          },
+        )
+      : await http<{ success: boolean; data: BackendTaRegistration }>(
+          '/ta/pendaftaran',
+          {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          },
+        );
+
+    const pendaftaranId = saved.data.id;
+
+    for (const [key, file] of Object.entries(files)) {
+      if (!file) continue;
+      const jenis = docTypeMap[key] ?? key;
+      const formData = new FormData();
+      formData.append('jenis', jenis);
+      formData.append('file', file);
+      await http(`/ta/pendaftaran/${pendaftaranId}/dokumen`, {
+        method: 'POST',
+        body: formData,
+      });
+    }
+
+    await http(`/ta/pendaftaran/${pendaftaranId}/submit`, {
+      method: 'POST',
     });
 
-    const list = loadSharedTaStudents();
-    const idx = list.findIndex((s) => s.nim === db.profile.npm);
-    const nextRecord: SharedStudentTA = {
-      ...(idx >= 0 ? list[idx] : {}),
-      nim: db.profile.npm,
-      name: db.profile.name,
-      email: input.email,
-      phone: input.phone,
-      track: input.track,
-      regular: input.regular,
-      title: input.title,
-      regStatus: 'PENDING',
-      regData: {
-        alamat: input.address,
-        tempatLahir: input.birthPlace,
-        tanggalLahir: input.birthDate,
-        semester: input.semester?.trim() || '7',
-        ipk: input.gpa,
-        toefl: input.toeflScore,
-      },
-      regFiles: reg.files,
-      regSubmittedAt: submittedAt,
-      regNote: undefined,
-      proposedSupervisors: input.proposedSupervisors,
-      prodiApprovalStatus: idx >= 0 && list[idx].mainSupervisor ? list[idx].prodiApprovalStatus : 'PENDING',
-      formDoc: reg.formDoc,
-    };
-    if (idx >= 0) list[idx] = nextRecord;
-    else list.unshift(nextRecord);
-    saveSharedTaStudents(list);
-    pushSharedTaNotification({
-      target: 'staff',
-      nim: db.profile.npm,
-      title: 'Pendaftaran TA Baru',
-      body: `${db.profile.name} (${db.profile.npm}) mengirim pendaftaran Tugas Akhir jalur ${input.track}.`,
-      to: '/app/ta/verifikasi',
-    });
+    this.invalidateSnapshot();
   },
 
   async uploadRegistrationTemplate(file: File) {
@@ -654,132 +779,124 @@ export const taApi = {
     }
   },
 
-  async submitExtension(input: { reason: string; months: number }, file: File) {
-    await delay();
-    const submittedAt = now();
-    const uploaded = meta(file);
-    db.extensions.unshift({
-      id: `ext-${Date.now()}`,
-      ...input,
-      file: uploaded,
-      status: 'PENDING',
-      submittedAt,
-    });
-    const list = loadSharedTaStudents();
-    const idx = list.findIndex((s) => s.nim === db.profile.npm);
-    if (idx >= 0) {
-      list[idx] = {
-        ...list[idx],
-        extStatus: 'PENDING',
-        extData: { alasan: input.reason, months: input.months },
-        extFiles: { kartuBimbingan: uploaded },
-        extSubmittedAt: submittedAt,
-        extNote: undefined,
-      };
-      saveSharedTaStudents(list);
+  async submitExtension(
+    input: { reason: string; months?: number },
+    files: Record<string, File>,
+    existingId?: string,
+  ) {
+    const payload = {
+      alasan: input.reason,
+      durasi_bulan: input.months ?? 1,
+    };
+
+    const saved = existingId
+      ? await http<{ success: boolean; data: { id: number } }>(
+          `/ta/perpanjangan/${encodeURIComponent(existingId)}`,
+          {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+          },
+        )
+      : await http<{ success: boolean; data: { id: number } }>(
+          '/ta/perpanjangan',
+          {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          },
+        );
+
+    const perpanjanganId = saved.data.id;
+    for (const jenis of ['kartuBimbingan', 'frsSemesterDepan', 'buktiPembayaran'] as const) {
+      const file = files[jenis];
+      if (!file) continue;
+      const formData = new FormData();
+      formData.append('jenis', jenis);
+      formData.append('file', file);
+      await http(`/ta/perpanjangan/${perpanjanganId}/dokumen`, {
+        method: 'POST',
+        body: formData,
+      });
     }
-    pushSharedTaNotification({
-      target: 'staff',
-      nim: db.profile.npm,
-      title: 'Pengajuan Perpanjangan TA',
-      body: `${db.profile.name} (${db.profile.npm}) mengajukan perpanjangan TA selama ${input.months} bulan.`,
-      to: '/app/ta/perpanjangan-ta',
-    });
+
+    this.invalidateSnapshot();
   },
 
-  async submitDefense(data: DefenseData, files: Record<string, File>) {
-    await delay();
-    const submittedAt = now();
-    const mappedFiles = metaMap(files);
-    db.defense = {
-      data,
-      files: mappedFiles,
-      status: 'PENDING',
-      submittedAt,
-      examiners: [],
+  async submitDefense(
+    data: DefenseData & { jurnalBerbayar?: boolean },
+    files: Record<string, File>,
+    existingId?: number,
+  ) {
+    const payload = {
+      alamat: data.address,
+      tempat_lahir: data.birthPlace,
+      tanggal_lahir: data.birthDate,
+      email_widyatama: data.email,
+      nomor_telepon: data.phone,
+      ipk: Number(data.gpa),
+      skor_toefl: Number.parseInt(data.toeflScore || '0', 10),
+      judul_ta: data.title,
+      jurnal_berbayar: Boolean(data.jurnalBerbayar),
     };
-    const list = loadSharedTaStudents();
-    const idx = list.findIndex((s) => s.nim === db.profile.npm);
-    if (idx >= 0) {
-      list[idx] = {
-        ...list[idx],
-        title: data.title || list[idx].title,
-        defenseStatus: 'PENDING',
-        defenseData: {
-          ...data,
-          judul: data.title,
-          ipk: data.gpa,
-          toefl: data.toeflScore,
-        },
-        defenseFiles: mappedFiles,
-        defenseSubmittedAt: submittedAt,
-        defenseNote: undefined,
-      };
-      saveSharedTaStudents(list);
+
+    const saved = existingId
+      ? await http<{ success: boolean; data: { id: number } }>(
+          `/ta/sidang/${existingId}`,
+          {
+            method: 'PUT',
+            body: JSON.stringify(payload),
+          },
+        )
+      : await http<{ success: boolean; data: { id: number } }>(
+          '/ta/sidang',
+          {
+            method: 'POST',
+            body: JSON.stringify(payload),
+          },
+        );
+
+    const sidangId = saved.data.id;
+
+    for (const [key, file] of Object.entries(files)) {
+      if (!file) continue;
+      const jenis = DEFENSE_DOC_TYPE_MAP[key] ?? key;
+      const formData = new FormData();
+      formData.append('jenis', jenis);
+      formData.append('file', file);
+      await http(`/ta/sidang/${sidangId}/dokumen`, {
+        method: 'POST',
+        body: formData,
+      });
     }
-    pushSharedTaNotification({
-      target: 'staff',
-      nim: db.profile.npm,
-      title: 'Pengajuan Sidang TA Baru',
-      body: `${db.profile.name} (${db.profile.npm}) mengirim berkas pengajuan sidang TA.`,
-      to: '/app/ta/verifikasi-sidang',
+
+    await http(`/ta/sidang/${sidangId}/submit`, {
+      method: 'POST',
     });
+
+    this.invalidateSnapshot();
   },
 
   async submitCompletionStage1(files: Record<string, File>) {
-    await delay();
-    const submittedAt = now();
-    const mappedFiles = metaMap(files);
-    db.completion.stage1 = {
-      files: mappedFiles,
-      status: 'PENDING',
-      submittedAt,
-    };
-    const list = loadSharedTaStudents();
-    const idx = list.findIndex((s) => s.nim === db.profile.npm);
-    if (idx >= 0) {
-      list[idx] = {
-        ...list[idx],
-        c1Status: 'PENDING',
-        c1Files: mappedFiles,
-        c1SubmittedAt: submittedAt,
-        c1Note: undefined,
-      };
-      saveSharedTaStudents(list);
+    const formData = new FormData();
+    for (const [key, file] of Object.entries(files)) {
+      if (file) formData.append(key, file);
     }
-    pushSharedTaNotification({
-      target: 'staff',
-      nim: db.profile.npm,
-      title: 'Penyelesaian TA Tahap 1',
-      body: `${db.profile.name} (${db.profile.npm}) mengunggah berkas penyelesaian Tahap 1.`,
-      to: '/app/ta/penyelesaian-ta',
+    await http('/ta/penyelesaian/tahap-1', {
+      method: 'POST',
+      body: formData,
     });
+    this.invalidateSnapshot();
   },
 
   async submitCompletionStage2(files: Record<string, File>) {
-    await delay();
-    const submittedAt = now();
-    const mappedFiles = metaMap(files);
-    db.completion.stage2 = { files: mappedFiles, submittedAt };
-    const list = loadSharedTaStudents();
-    const idx = list.findIndex((s) => s.nim === db.profile.npm);
-    if (idx >= 0) {
-      list[idx] = {
-        ...list[idx],
-        c2Status: 'PENDING',
-        c2Files: mappedFiles,
-        c2SubmittedAt: submittedAt,
-        c2Note: undefined,
-      };
-      saveSharedTaStudents(list);
+    const formData = new FormData();
+    for (const [key, file] of Object.entries(files)) {
+      if (file) formData.append(key, file);
     }
-    pushSharedTaNotification({
-      target: 'staff',
-      nim: db.profile.npm,
-      title: 'Penyelesaian TA Tahap 2',
-      body: `${db.profile.name} (${db.profile.npm}) mengunggah berkas penyelesaian Tahap 2.`,
-      to: '/app/ta/penyelesaian-ta',
+    await http('/ta/penyelesaian/tahap-2', {
+      method: 'POST',
+      body: formData,
     });
+    this.invalidateSnapshot();
   },
 };
 

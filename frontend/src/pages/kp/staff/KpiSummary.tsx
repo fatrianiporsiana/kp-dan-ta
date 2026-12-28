@@ -1,20 +1,22 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { BarChart3, Download, Eye, RotateCcw, Search } from 'lucide-react';
+import { BarChart3, CalendarPlus, Eye, Loader2, RotateCcw, Search } from 'lucide-react';
+import { useAuth } from '../../../Auth';
 import { DsSectionCard } from '../../../components/DesignSystem';
 import { Badge, Alert } from '../../../components/ui';
+import { ActionPopup, useActionPopup } from '../../../components/ActionPopup';
 import {
-  downloadPenilaianPdf,
   getCompletionStage,
-  resolveKpGradeDocument,
-  type StoredKpGradePayload,
+  kpStaffApi,
+  type StudentKP,
 } from './api';
 import {
-  GradeDocumentPreviewModal,
   LoadError,
+  StaffFileReaderModal,
   StaffLoadingCard,
   staffBtnCls,
   useSnapshot,
+  type StaffPreviewTarget,
 } from './shared';
 
 type StatusFilter =
@@ -26,12 +28,69 @@ type StatusFilter =
   | 'COMPLETED'
   | 'REJECTED';
 
-export default function KpiSummary() {
+export default function KpiSummary({
+  basePath = '/app/rekap-kp',
+}: {
+  basePath?: string;
+} = {}) {
+  const { role } = useAuth();
+  const isStaff = role === 'staff';
   const nav = useNavigate();
   const { data, loading, error, reload } = useSnapshot();
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<StatusFilter>('ALL');
-  const [gradePreview, setGradePreview] = useState<StoredKpGradePayload | null>(null);
+  const [gradePreview, setGradePreview] = useState<StaffPreviewTarget | null>(null);
+  const [loadingGradeNim, setLoadingGradeNim] = useState<string | null>(null);
+  const [gradeError, setGradeError] = useState<string | null>(null);
+  const [lastGradeStudent, setLastGradeStudent] = useState<StudentKP | null>(null);
+  const [bulkBusy, setBulkBusy] = useState(false);
+  const { popup, showSuccess, showError, closePopup } = useActionPopup();
+  const blobUrlRef = useRef<string | null>(null);
+
+  const revokeBlobUrl = () => {
+    if (blobUrlRef.current) {
+      URL.revokeObjectURL(blobUrlRef.current);
+      blobUrlRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      revokeBlobUrl();
+    };
+  }, []);
+
+  const handleCloseGradePreview = () => {
+    revokeBlobUrl();
+    setGradePreview(null);
+  };
+
+  const handleOpenGradePdf = async (student: StudentKP) => {
+    const pendaftaranId = student.grade?.pendaftaranKpId;
+    if (!pendaftaranId) {
+      nav(`${basePath}/${encodeURIComponent(student.nim)}/nilai`);
+      return;
+    }
+    setGradeError(null);
+    setLastGradeStudent(student);
+    setLoadingGradeNim(student.nim);
+    try {
+      const cacheBust = student.grade?.kaprodiSignedAt || student.grade?.formNilaiStatus || Date.now();
+      const url = await kpStaffApi.fetchFormNilaiPdfUrl(pendaftaranId, cacheBust);
+      revokeBlobUrl();
+      blobUrlRef.current = url;
+      setGradePreview({
+        label: `Form Nilai KP — ${student.name}`,
+        fileName: `Form_Nilai_KP_${student.nim}.pdf`,
+        url,
+        kind: 'pdf',
+      });
+    } catch (err) {
+      setGradeError(err instanceof Error ? err.message : 'Gagal memuat file nilai KP.');
+    } finally {
+      setLoadingGradeNim(null);
+    }
+  };
 
   const students = useMemo(() => data?.students ?? [], [data]);
 
@@ -83,6 +142,16 @@ export default function KpiSummary() {
 
   const hasActiveFilter = query.trim() !== '' || statusFilter !== 'ALL';
 
+  const missingKartuCount = useMemo(
+    () =>
+      students.filter(
+        (s) =>
+          (s.regStatus === 'APPROVED' || s.regStatus === 'COMPLETED') &&
+          !s.kartuBimbinganPeriod,
+      ).length,
+    [students],
+  );
+
   const resetFilters = () => {
     setQuery('');
     setStatusFilter('ALL');
@@ -98,6 +167,27 @@ export default function KpiSummary() {
 
   const pendingTotal =
     data.stats.pendingRegistration + data.stats.pendingExtension + data.stats.pendingCompletion;
+
+  const handleBulkGenerateKartu = async () => {
+    setBulkBusy(true);
+    try {
+      const result = await kpStaffApi.bulkGenerateKartuBimbingan();
+      await reload();
+      showSuccess(
+        'Kartu Bimbingan KP',
+        result.updatedCount > 0
+          ? `Periode Kartu Bimbingan berhasil di-generate untuk ${result.updatedCount} mahasiswa.`
+          : 'Semua mahasiswa KP yang disetujui sudah memiliki periode Kartu Bimbingan.',
+      );
+    } catch (err) {
+      showError(
+        'Gagal Generate Kartu Bimbingan',
+        err instanceof Error ? err.message : 'Terjadi kesalahan saat memproses permintaan.',
+      );
+    } finally {
+      setBulkBusy(false);
+    }
+  };
 
   return (
     <div className="space-y-4">
@@ -117,6 +207,22 @@ export default function KpiSummary() {
             </div>
           </div>
           <div className="flex flex-wrap items-center gap-2">
+            {isStaff && missingKartuCount > 0 && (
+              <button
+                type="button"
+                disabled={bulkBusy}
+                onClick={() => void handleBulkGenerateKartu()}
+                className={staffBtnCls.outlineBlueSm}
+                title="Generate periode Kartu Bimbingan untuk semua mahasiswa disetujui yang belum memiliki periode"
+              >
+                {bulkBusy ? (
+                  <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                ) : (
+                  <CalendarPlus className="w-3.5 h-3.5" />
+                )}
+                Generate Kartu Bimbingan ({missingKartuCount})
+              </button>
+            )}
             <span className="rounded-full bg-[#FDF5EC] border border-[#EF8F00]/30 px-3 py-1 text-xs font-bold text-[#EF8F00] tabular-nums">
               Menunggu: {pendingTotal}
             </span>
@@ -177,6 +283,15 @@ export default function KpiSummary() {
           </div>
         )}
 
+        {gradeError && (
+          <LoadError
+            message={gradeError}
+            onRetry={() => {
+              if (lastGradeStudent) void handleOpenGradePdf(lastGradeStudent);
+            }}
+          />
+        )}
+
         {students.length === 0 ? (
           <Alert>Belum ada data rekap KP mahasiswa.</Alert>
         ) : filtered.length === 0 ? (
@@ -210,7 +325,6 @@ export default function KpiSummary() {
                       ? s.c1Status
                       : 'NONE';
                   const hasComp = compStatus !== 'NONE';
-                  const gradeDoc = resolveKpGradeDocument(s);
 
                   return (
                     <tr
@@ -223,7 +337,7 @@ export default function KpiSummary() {
                       <td className="py-3.5 px-3">
                         <button
                           type="button"
-                          onClick={() => nav(`/app/rekap-kp/${encodedNim}/pendaftaran`)}
+                          onClick={() => nav(`${basePath}/${encodedNim}/pendaftaran`)}
                           className="font-bold text-slate-900 hover:text-[#0038BC] hover:underline text-left cursor-pointer block leading-snug"
                         >
                           {s.name}
@@ -240,7 +354,7 @@ export default function KpiSummary() {
                       <td className="py-3.5 px-3 whitespace-nowrap">
                         <button
                           type="button"
-                          onClick={() => nav(`/app/rekap-kp/${encodedNim}/pendaftaran`)}
+                          onClick={() => nav(`${basePath}/${encodedNim}/pendaftaran`)}
                           title="Lihat detail Pendaftaran KP"
                           className="cursor-pointer hover:opacity-80 transition"
                         >
@@ -251,7 +365,7 @@ export default function KpiSummary() {
                         {hasExt ? (
                           <button
                             type="button"
-                            onClick={() => nav(`/app/rekap-kp/${encodedNim}/perpanjangan`)}
+                            onClick={() => nav(`${basePath}/${encodedNim}/perpanjangan`)}
                             title="Lihat detail Perpanjangan KP"
                             className="cursor-pointer hover:opacity-80 transition"
                           >
@@ -265,7 +379,7 @@ export default function KpiSummary() {
                         {hasComp ? (
                           <button
                             type="button"
-                            onClick={() => nav(`/app/rekap-kp/${encodedNim}/penyelesaian`)}
+                            onClick={() => nav(`${basePath}/${encodedNim}/penyelesaian`)}
                             title="Lihat detail Penyelesaian KP"
                             className="cursor-pointer hover:opacity-80 transition"
                           >
@@ -275,52 +389,33 @@ export default function KpiSummary() {
                           <Badge s="NONE" />
                         )}
                       </td>
-                      <td className="py-3.5 px-3 font-bold text-[#0038BC] whitespace-nowrap">
+                      <td className="py-3.5 px-3 whitespace-nowrap">
                         {letterGrade ? (
                           <button
                             type="button"
-                            onClick={() => nav(`/app/rekap-kp/${encodedNim}/nilai`)}
-                            title="Lihat Form Nilai KP & Rincian Penilaian"
-                            className="inline-flex items-center justify-center rounded-lg border border-[#0038BC]/25 bg-[#eef2fa] hover:bg-[#0038BC] hover:text-white px-2.5 py-0.5 text-xs font-extrabold text-[#0038BC] cursor-pointer transition"
+                            disabled={loadingGradeNim === s.nim}
+                            onClick={() => void handleOpenGradePdf(s)}
+                            title="Pratinjau Form Nilai KP"
+                            className="inline-flex items-center gap-1 font-bold text-[#0038BC] hover:underline disabled:opacity-50 cursor-pointer"
                           >
-                            {letterGrade}
+                            {loadingGradeNim === s.nim && (
+                              <Loader2 className="w-3.5 h-3.5 animate-spin" />
+                            )}
+                            <span>{letterGrade}</span>
                           </button>
                         ) : (
-                          '-'
+                          <span className="text-slate-400 font-normal">-</span>
                         )}
                       </td>
                       <td className="py-3.5 px-3 text-right whitespace-nowrap">
-                        <div className="inline-flex items-center justify-end gap-1.5">
-                          {gradeDoc && (
-                            <>
-                              <button
-                                type="button"
-                                onClick={() => setGradePreview(gradeDoc)}
-                                className={staffBtnCls.outlineBlueSm}
-                                title="Pratinjau Formulir Penilaian KP"
-                              >
-                                Form Nilai
-                              </button>
-                              <button
-                                type="button"
-                                onClick={() => downloadPenilaianPdf(gradeDoc)}
-                                className={staffBtnCls.iconBlue}
-                                title="Unduh Formulir Nilai PDF"
-                                aria-label={`Unduh Formulir Nilai ${s.name}`}
-                              >
-                                <Download className="w-3.5 h-3.5" />
-                              </button>
-                            </>
-                          )}
-                          <button
-                            type="button"
-                            onClick={() => nav(`/app/rekap-kp/${encodedNim}/pendaftaran`)}
-                            className={staffBtnCls.outlineBlueSm}
-                          >
-                            <Eye className="w-3.5 h-3.5" />
-                            Detail
-                          </button>
-                        </div>
+                        <button
+                          type="button"
+                          onClick={() => nav(`${basePath}/${encodedNim}/pendaftaran`)}
+                          className={staffBtnCls.outlineBlueSm}
+                        >
+                          <Eye className="w-3.5 h-3.5" />
+                          Detail
+                        </button>
                       </td>
                     </tr>
                   );
@@ -329,7 +424,8 @@ export default function KpiSummary() {
             </table>
           </div>
         )}
-        <GradeDocumentPreviewModal detail={gradePreview} onClose={() => setGradePreview(null)} />
+        <StaffFileReaderModal preview={gradePreview} onClose={handleCloseGradePreview} />
+        <ActionPopup popup={popup} onClose={closePopup} />
       </DsSectionCard>
     </div>
   );

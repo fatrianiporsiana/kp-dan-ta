@@ -23,9 +23,10 @@
         .nilai td, .nilai th { border: 1px solid #111; padding: 5px 7px; vertical-align: middle; }
         .bg-soft { background: #e8f1fa; }
         .angka { width: 18%; text-align: center; font-weight: bold; }
-        .te-table td, .skala td { border: 1px solid #111; padding: 2px 5px; font-size: 8pt; }
+        .te-table { width: 100%; background: #fff; border-collapse: collapse; }
+        .te-table td, .skala td, .skala th { border: 1px solid #111; padding: 2px 5px; font-size: 8pt; }
         .te-table td.kode { width: 22px; text-align: center; font-weight: bold; }
-        .skala td { text-align: center; }
+        .skala td, .skala th { text-align: center; background: #fce4d6; }
         .ttd-dosen { margin-top: 14px; width: 42%; margin-left: 56%; }
         .ttd-space { height: 50px; }
         .ttd-img { max-height: 46px; max-width: 140px; display: block; margin: 2px 0; }
@@ -87,6 +88,9 @@
 
     <div class="diisi-note">Diisi oleh pembimbing kampus</div>
 
+    @php
+        $persenSatu = $jumlahKomponen > 0 ? $komponen[0]['persen'] ?? null : null;
+    @endphp
     <table class="nilai">
         @foreach ($komponen as $idx => $item)
             <tr>
@@ -98,25 +102,28 @@
                         </div>
                         <br>
                         :<br><br>
-                        @if ($formatKurikulum2019)
-                            ( 60 % Komponen a + 40 % Komponen b )
+                        @if ($formatKurikulum2019 && $jumlahKomponen >= 2)
+                            ( {{ $angka($komponen[0]['persen'] ?? 60) }} % Komponen a + {{ $angka($komponen[1]['persen'] ?? 40) }} % Komponen b )
                         @else
-                            ( Rata-rata {{ $jumlahKomponen }} Komponen )
+                            ( Rata-rata {{ $jumlahKomponen }} Komponen @ {{ $angka($persenSatu) }}% )
                         @endif
                         <br>:
                     </td>
                 @endif
-                <td style="width: 48%;">{{ $item['nama'] }}</td>
+                <td style="width: 48%;">
+                    {{ $item['nama'] }}
+                    <span style="color: #475569; font-size: 8pt;">({{ $angka($item['persen'] ?? null) }}%)</span>
+                </td>
                 <td class="angka">{{ $angka($item['nilai']) }}</td>
             </tr>
         @endforeach
         <tr>
             <td class="bg-soft">
                 <b>
-                    @if ($formatKurikulum2019)
-                        60 % Komponen A + 40 % Komponen B
+                    @if ($formatKurikulum2019 && $jumlahKomponen >= 2)
+                        {{ $angka($komponen[0]['persen'] ?? 60) }} % Komponen A + {{ $angka($komponen[1]['persen'] ?? 40) }} % Komponen B
                     @else
-                        Nilai Akhir Kerja Praktek
+                        Nilai Akhir Kerja Praktek ({{ $jumlahKomponen }} Komponen)
                     @endif
                 </b>
             </td>
@@ -145,8 +152,8 @@
                         <td style="border: none; padding: 0; width: 64%;">
                             <table class="skala">
                                 <tr>
-                                    <th style="background: #f5f5f5; font-size: 8pt;">NILAI ANGKA</th>
-                                    <th style="background: #f5f5f5; font-size: 8pt;">NILAI HURUF</th>
+                                    <th style="font-size: 8pt;">NILAI ANGKA</th>
+                                    <th style="font-size: 8pt;">NILAI HURUF</th>
                                 </tr>
                                 @foreach ($skala as $i => [$batas, $huruf])
                                     <tr>

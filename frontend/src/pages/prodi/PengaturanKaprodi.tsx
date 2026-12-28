@@ -1,9 +1,10 @@
 import { useEffect, useRef, useState } from 'react';
-import { FileImage, Trash2, Upload } from 'lucide-react';
+import { FileImage, Pencil, PenTool, Trash2, Upload } from 'lucide-react';
+import { useAuth } from '../../Auth';
 import { ActionPopup, useActionPopup } from '../../components/ActionPopup';
 import { DsSectionCard } from '../../components/DesignSystem';
 import { Alert } from '../../components/ui';
-import { dosenSettingsApi, type DosenSignatureSettings } from '../kp/dosen/api';
+import { prodiApi, prodiSettingsApi, type ProdiSignatureSettings } from './api';
 
 const MAX_PNG_BYTES = 2 * 1024 * 1024;
 
@@ -24,25 +25,78 @@ async function isValidPngFile(file: File): Promise<boolean> {
   );
 }
 
+const cardSurfaceCls =
+  'p-5 sm:p-6 space-y-5 border border-slate-200 bg-white shadow-[0_12px_28px_-10px_rgba(15,23,42,0.12)]';
+
+const editBtnCls =
+  'inline-flex items-center gap-1.5 rounded-xl bg-emerald-600 hover:bg-emerald-700 text-white px-3.5 py-2 text-xs font-semibold transition cursor-pointer disabled:opacity-50';
+
+const uploadBtnCls =
+  'inline-flex items-center gap-1.5 rounded-xl bg-[#0038BC] hover:bg-[#002c96] text-white px-3.5 py-2 text-xs font-semibold transition cursor-pointer disabled:opacity-50';
+
+const dangerBtnCls =
+  'inline-flex items-center justify-center gap-1.5 rounded-xl bg-red-600 hover:bg-red-700 active:bg-red-800 disabled:opacity-50 disabled:cursor-not-allowed px-4 py-2 text-xs sm:text-sm font-bold text-white transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-red-300';
+
 export function KaprodiPengaturanPage() {
-  const [settings, setSettings] = useState<DosenSignatureSettings | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { user } = useAuth();
+  const userKey = user?.id ?? user?.name ?? null;
+
+  const [settings, setSettings] = useState<ProdiSignatureSettings | null>(() =>
+    prodiSettingsApi.getCachedSettings(userKey),
+  );
+  const [loading, setLoading] = useState(() => !prodiSettingsApi.getCachedSettings(userKey));
   const [error, setError] = useState('');
   const [busy, setBusy] = useState(false);
 
-  const fileInputRef = useRef<HTMLInputElement | null>(null);
+  const sigInputRef = useRef<HTMLInputElement>(null!);
   const { popup, showSuccess, showError, closePopup } = useActionPopup();
 
   useEffect(() => {
-    setLoading(true);
-    dosenSettingsApi
-      .getSettings()
-      .then((data) => setSettings(data))
-      .catch((err) =>
-        setError(err instanceof Error ? err.message : 'Gagal memuat pengaturan Kaprodi.'),
-      )
-      .finally(() => setLoading(false));
-  }, []);
+    let active = true;
+    const cached = prodiSettingsApi.getCachedSettings(userKey);
+    if (cached) {
+      setSettings(cached);
+      setLoading(false);
+    } else {
+      setLoading(true);
+    }
+    setError('');
+
+    prodiSettingsApi
+      .getSettings({ force: true, userKey })
+      .then((fresh) => {
+        if (!active) return;
+        setSettings(fresh);
+        setError('');
+      })
+      .catch((err) => {
+        if (!active) return;
+        if (!cached) {
+          setError(err instanceof Error ? err.message : 'Gagal memuat pengaturan Prodi.');
+        }
+      })
+      .finally(() => {
+        if (active) setLoading(false);
+      });
+
+    return () => {
+      active = false;
+    };
+  }, [userKey]);
+
+  const syncAfterMutation = async (updated?: ProdiSignatureSettings | null) => {
+    prodiApi.invalidateSnapshot();
+    if (updated) {
+      setSettings(updated);
+      return;
+    }
+    try {
+      const fresh = await prodiSettingsApi.getSettings({ force: true, userKey });
+      setSettings(fresh);
+    } catch {
+      // Gunakan respons terbaru jika refetch gagal
+    }
+  };
 
   const handleFileChange = async (e: React.ChangeEvent<HTMLInputElement>) => {
     const file = e.target.files?.[0];
@@ -50,40 +104,40 @@ export function KaprodiPengaturanPage() {
     if (!file) return;
 
     if (file.size > MAX_PNG_BYTES) {
-      showError('Ukuran Terlalu Besar', 'Ukuran berkas tanda tangan/stempel maksimal 2 MB.');
+      showError('Ukuran Terlalu Besar', 'Maksimal 2 MB.');
       return;
     }
 
     if (!(await isValidPngFile(file))) {
-      showError('Format Tidak Valid', 'Berkas wajib berupa gambar PNG transparan (.png).');
+      showError('Format Tidak Valid', 'Wajib PNG transparan (.png).');
       return;
     }
 
     setBusy(true);
     try {
-      const updated = await dosenSettingsApi.uploadSignature(file);
-      setSettings(updated);
-      showSuccess('Tanda Tangan Disimpan', 'Tanda tangan / stempel Kaprodi berhasil disimpan.');
+      const updated = await prodiSettingsApi.uploadSignature(file, userKey);
+      await syncAfterMutation(updated);
+      showSuccess('Tanda Tangan Disimpan', 'Tanda Tangan PNG berhasil disimpan.');
     } catch (err) {
       showError(
         'Gagal Mengunggah',
-        err instanceof Error ? err.message : 'Tidak dapat mengunggah tanda tangan.',
+        err instanceof Error ? err.message : 'Tidak dapat mengunggah berkas.',
       );
     } finally {
       setBusy(false);
     }
   };
 
-  const handleDeleteSignature = async () => {
+  const handleDelete = async () => {
     setBusy(true);
     try {
-      const updated = await dosenSettingsApi.deleteSignature();
-      setSettings(updated);
-      showSuccess('Tanda Tangan Dihapus', 'Tanda tangan / stempel Kaprodi telah dihapus.');
+      const updated = await prodiSettingsApi.deleteSignature(userKey);
+      await syncAfterMutation(updated);
+      showSuccess('Tanda Tangan Dihapus', 'Tanda Tangan berhasil dihapus.');
     } catch (err) {
       showError(
         'Gagal Menghapus',
-        err instanceof Error ? err.message : 'Tidak dapat menghapus tanda tangan.',
+        err instanceof Error ? err.message : 'Tidak dapat menghapus berkas.',
       );
     } finally {
       setBusy(false);
@@ -92,69 +146,106 @@ export function KaprodiPengaturanPage() {
 
   if (loading) {
     return (
-      <DsSectionCard className="p-6 text-sm text-slate-500">
-        Memuat pengaturan Kaprodi…
+      <DsSectionCard className="p-4 sm:p-5">
+        <p className="text-sm text-slate-500">Memuat pengaturan Prodi…</p>
       </DsSectionCard>
     );
   }
-
   if (error) return <Alert t="error">{error}</Alert>;
 
+  const hasAsset = Boolean(settings?.has_signature);
+  const dataUrl = settings?.signature_data_url ?? null;
+
   return (
-    <div className="mx-auto max-w-3xl space-y-4">
-      <DsSectionCard className="p-5 sm:p-6 border border-slate-200 bg-white space-y-5">
-        <div className="border-b border-slate-200 pb-4">
-          <h2 className="text-lg font-bold text-[#0038BC]">Pengaturan Tanda Tangan Kaprodi</h2>
-          <p className="text-xs text-slate-500 mt-1">
-            Unggah 1 tanda tangan / stempel PNG transparan untuk pengesahan Form Nilai KP.
-          </p>
+    <div className="mx-auto max-w-4xl space-y-4">
+      <DsSectionCard className={cardSurfaceCls}>
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
+          <div className="flex items-center gap-3">
+            <span
+              className="rounded-xl p-2.5 shrink-0 inline-flex items-center justify-center"
+              style={{ backgroundColor: '#FDF5EC', color: '#EF8F00' }}
+            >
+              <PenTool className="h-5 w-5" strokeWidth={2} style={{ color: '#EF8F00' }} />
+            </span>
+            <div>
+              <h2 className="font-bold text-xl text-[#0038BC] leading-tight">
+                Pengaturan Tanda Tangan
+              </h2>
+            </div>
+          </div>
         </div>
 
-        <div className="rounded-2xl border border-slate-200 bg-slate-50/70 p-4 flex flex-col sm:flex-row items-center gap-4">
-          <div className="w-48 h-24 rounded-xl border border-dashed border-slate-300 bg-white flex items-center justify-center overflow-hidden shrink-0">
-            {settings?.signature_data_url ? (
-              <img
-                src={settings.signature_data_url}
-                alt="Pratinjau TTD Kaprodi"
-                className="max-h-20 max-w-44 object-contain"
-              />
-            ) : (
-              <span className="inline-flex items-center gap-1.5 text-xs text-slate-400">
-                <FileImage className="w-4 h-4" />
-                Belum ada TTD
+        <div className="grid grid-cols-1 md:grid-cols-2 gap-4">
+          <section className="rounded-2xl border border-slate-200 bg-white p-4 sm:p-5 space-y-4 shadow-[0_8px_20px_-12px_rgba(15,23,42,0.12)]">
+            <div className="flex items-center gap-3">
+              <span
+                className="rounded-xl p-2 shrink-0 inline-flex items-center justify-center"
+                style={{ backgroundColor: '#FDF5EC', color: '#EF8F00' }}
+              >
+                <PenTool className="h-4 w-4" strokeWidth={2} style={{ color: '#EF8F00' }} />
               </span>
-            )}
-          </div>
+              <div>
+                <h3 className="text-sm font-bold text-[#0038BC] leading-tight">
+                  Tanda Tangan (TTD)
+                </h3>
+                <p className="text-xs text-slate-500 mt-0.5">Untuk Form Nilai KP PDF.</p>
+              </div>
+            </div>
 
-          <div className="flex flex-wrap items-center gap-2">
-            <input
-              ref={fileInputRef}
-              type="file"
-              accept="image/png,.png"
-              className="hidden"
-              onChange={(e) => void handleFileChange(e)}
-            />
-            <button
-              type="button"
-              disabled={busy}
-              onClick={() => fileInputRef.current?.click()}
-              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0038BC] hover:bg-[#002e9c] disabled:opacity-60 px-4 py-2 text-xs font-bold text-white cursor-pointer transition"
-            >
-              <Upload className="w-4 h-4" />
-              {settings?.has_signature ? 'Ganti PNG' : 'Unggah PNG'}
-            </button>
-            {settings?.has_signature && (
+            <div className="h-28 rounded-xl border border-dashed border-slate-300 bg-slate-50/70 flex items-center justify-center overflow-hidden p-2">
+              {dataUrl ? (
+                <img
+                  src={dataUrl}
+                  alt="Pratinjau Tanda Tangan"
+                  className="max-h-24 max-w-48 object-contain"
+                />
+              ) : (
+                <span className="inline-flex items-center gap-1.5 text-xs text-slate-400">
+                  <FileImage className="w-4 h-4" />
+                  Belum ada
+                </span>
+              )}
+            </div>
+
+            <div className="flex flex-wrap items-center gap-2">
+              <input
+                ref={sigInputRef}
+                type="file"
+                accept="image/png,.png"
+                className="hidden"
+                onChange={(e) => void handleFileChange(e)}
+              />
               <button
                 type="button"
                 disabled={busy}
-                onClick={() => void handleDeleteSignature()}
-                className="inline-flex items-center gap-1.5 rounded-xl border border-red-200 bg-white hover:bg-red-50 disabled:opacity-60 px-3.5 py-2 text-xs font-bold text-red-600 cursor-pointer transition"
+                onClick={() => sigInputRef.current?.click()}
+                className={hasAsset ? editBtnCls : uploadBtnCls}
               >
-                <Trash2 className="w-4 h-4" />
-                Hapus
+                {hasAsset ? (
+                  <>
+                    <Pencil className="w-4 h-4" />
+                    Edit
+                  </>
+                ) : (
+                  <>
+                    <Upload className="w-4 h-4" />
+                    Unggah
+                  </>
+                )}
               </button>
-            )}
-          </div>
+              {hasAsset && (
+                <button
+                  type="button"
+                  disabled={busy}
+                  onClick={() => void handleDelete()}
+                  className={dangerBtnCls}
+                >
+                  <Trash2 className="w-4 h-4" />
+                  Hapus
+                </button>
+              )}
+            </div>
+          </section>
         </div>
       </DsSectionCard>
 

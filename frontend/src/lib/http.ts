@@ -1,8 +1,24 @@
 export const API = process.env.REACT_APP_API_URL || 'http://127.0.0.1:8000/api';
 
 const DEFAULT_TIMEOUT_MS = 15000;
+const GET_CACHE_FRESH_TTL_MS = 10_000;
+const GET_CACHE_STALE_TTL_MS = 60_000;
 
 const TOKEN_KEY = 'auth_token';
+const inflightGetRequests = new Map<string, Promise<unknown>>();
+const getResponseCache = new Map<string, { data: unknown; fetchedAt: number }>();
+
+export function invalidateHttpCache(prefix?: string): void {
+  if (!prefix) {
+    getResponseCache.clear();
+    return;
+  }
+  for (const key of getResponseCache.keys()) {
+    if (key.includes(prefix)) {
+      getResponseCache.delete(key);
+    }
+  }
+}
 
 export class HttpError extends Error {
   readonly status: number;
@@ -44,6 +60,8 @@ export function clearAuthToken(): void {
     window.sessionStorage.removeItem(TOKEN_KEY);
   } catch {
     // Abaikan error storage
+  } finally {
+    getResponseCache.clear();
   }
 }
 
@@ -85,56 +103,106 @@ export async function http<T>(path: string, init: RequestInit = {}): Promise<T> 
     headers.set('Authorization', `Bearer ${token}`);
   }
 
-  const controller = new AbortController();
-  let timedOut = false;
-  const timeoutId = setTimeout(() => {
-    timedOut = true;
-    controller.abort();
-  }, DEFAULT_TIMEOUT_MS);
+  const method = (init.method || 'GET').toUpperCase();
+  const isGet = method === 'GET';
+  const cacheKey = `${token ?? 'anon'}::${url}`;
+  const canUseSwrCache = isGet && !init.signal && init.cache !== 'no-store';
 
-  const externalSignal = init.signal;
-  const onExternalAbort = () => controller.abort();
-  if (externalSignal) {
-    if (externalSignal.aborted) {
-      clearTimeout(timeoutId);
-      controller.abort();
-    } else {
-      externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+  const fetchAndCache = (): Promise<T> => {
+    const canDedupe = isGet && !init.signal;
+    if (canDedupe) {
+      const existing = inflightGetRequests.get(cacheKey);
+      if (existing) {
+        return existing as Promise<T>;
+      }
+    }
+
+    const exec = (async (): Promise<T> => {
+      const controller = new AbortController();
+      let timedOut = false;
+      const timeoutId = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+      }, DEFAULT_TIMEOUT_MS);
+
+      const externalSignal = init.signal;
+      const onExternalAbort = () => controller.abort();
+      if (externalSignal) {
+        if (externalSignal.aborted) {
+          clearTimeout(timeoutId);
+          controller.abort();
+        } else {
+          externalSignal.addEventListener('abort', onExternalAbort, { once: true });
+        }
+      }
+
+      let res: Response;
+      try {
+        res = await fetch(url, { ...init, headers, signal: controller.signal });
+      } catch (err) {
+        if (timedOut) {
+          throw new Error('Permintaan ke server timeout. Periksa koneksi backend dan coba lagi.');
+        }
+        throw err;
+      } finally {
+        clearTimeout(timeoutId);
+        externalSignal?.removeEventListener('abort', onExternalAbort);
+      }
+
+      let body: unknown = null;
+      const contentType = res.headers.get('content-type') || '';
+      if (contentType.includes('application/json')) {
+        try {
+          body = await res.json();
+        } catch {
+          body = null;
+        }
+      }
+
+      if (res.status === 401) {
+        clearAuthToken();
+        onUnauthorizedHandler?.();
+        throw new HttpError(extractErrorMessage(body, res.status), res.status);
+      }
+
+      if (!res.ok) {
+        throw new HttpError(extractErrorMessage(body, res.status), res.status);
+      }
+
+      if (canUseSwrCache) {
+        getResponseCache.set(cacheKey, { data: body, fetchedAt: Date.now() });
+      } else if (!isGet) {
+        getResponseCache.clear();
+      }
+
+      return body as T;
+    })();
+
+    if (canDedupe) {
+      inflightGetRequests.set(cacheKey, exec);
+      return exec.finally(() => {
+        if (inflightGetRequests.get(cacheKey) === exec) {
+          inflightGetRequests.delete(cacheKey);
+        }
+      });
+    }
+
+    return exec;
+  };
+
+  if (canUseSwrCache) {
+    const cached = getResponseCache.get(cacheKey);
+    if (cached) {
+      const age = Date.now() - cached.fetchedAt;
+      if (age < GET_CACHE_FRESH_TTL_MS) {
+        return cached.data as T;
+      }
+      if (age < GET_CACHE_STALE_TTL_MS) {
+        void fetchAndCache().catch(() => undefined);
+        return cached.data as T;
+      }
     }
   }
 
-  let res: Response;
-  try {
-    res = await fetch(url, { ...init, headers, signal: controller.signal });
-  } catch (err) {
-    if (timedOut) {
-      throw new Error('Permintaan ke server timeout. Periksa koneksi backend dan coba lagi.');
-    }
-    throw err;
-  } finally {
-    clearTimeout(timeoutId);
-    externalSignal?.removeEventListener('abort', onExternalAbort);
-  }
-
-  let body: unknown = null;
-  const contentType = res.headers.get('content-type') || '';
-  if (contentType.includes('application/json')) {
-    try {
-      body = await res.json();
-    } catch {
-      body = null;
-    }
-  }
-
-  if (res.status === 401) {
-    clearAuthToken();
-    onUnauthorizedHandler?.();
-    throw new HttpError(extractErrorMessage(body, res.status), res.status);
-  }
-
-  if (!res.ok) {
-    throw new HttpError(extractErrorMessage(body, res.status), res.status);
-  }
-
-  return body as T;
+  return fetchAndCache();
 }

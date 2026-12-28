@@ -1,4 +1,4 @@
-import { http } from '../../../lib/http';
+import { API, getAuthToken, http } from '../../../lib/http';
 import { type Status } from '../../../types';
 import {
   type KartuBimbinganPeriod,
@@ -619,6 +619,52 @@ export const dosenKpApi = {
       });
     }
     this.invalidateSnapshot();
+  },
+
+  async fetchFormNilaiPdfUrl(
+    pendaftaranId: string | number,
+    cacheBust?: string | number,
+  ): Promise<string> {
+    const token = getAuthToken();
+    const v = encodeURIComponent(String(cacheBust ?? Date.now()));
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
+    try {
+      const res = await fetch(`${API}/kp/dosen/penilaian/${pendaftaranId}/pdf?v=${v}`, {
+        cache: 'no-store',
+        signal: controller.signal,
+        headers: {
+          Accept: 'application/pdf,*/*',
+          ...(token ? { Authorization: `Bearer ${token}` } : {}),
+        },
+      });
+      if (!res.ok) {
+        let msg = `Gagal memuat Form Nilai KP PDF (${res.status})`;
+        try {
+          const json = (await res.json()) as { message?: string };
+          if (json?.message) msg = json.message;
+        } catch {
+          // Abaikan bila respon bukan JSON
+        }
+        throw new Error(msg);
+      }
+      const blob = await res.blob();
+      if (blob.size === 0) {
+        throw new Error('File PDF Form Nilai KP kosong.');
+      }
+      const pdfBlob =
+        blob.type === 'application/pdf'
+          ? blob
+          : new Blob([blob], { type: 'application/pdf' });
+      return URL.createObjectURL(pdfBlob);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        throw new Error('Waktu muat Form Nilai KP PDF habis. Silakan coba lagi.');
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
   },
 
   async deleteGrade(nim: string): Promise<void> {

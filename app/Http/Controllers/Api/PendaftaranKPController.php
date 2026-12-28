@@ -9,6 +9,7 @@ use App\Models\Dosen;
 use App\Models\PembimbingKP;
 use App\Models\PendaftaranKP;
 use App\Rules\DosenAktif;
+use App\Support\KpSettings;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Validation\ValidationException;
@@ -352,13 +353,22 @@ class PendaftaranKPController extends Controller
     public function indexForStaff(Request $request): JsonResponse
     {
         $pendaftaran = PendaftaranKP::with([
-            'mahasiswa.user',
-            'dosenUsulan1.user',
-            'dosenUsulan2.user',
-            'pembimbing.dosen.user',
-            'dokumen',
-            'penyelesaian.dokumen',
-            'perpanjangan' => fn ($q) => $q->with('dokumen')->latest('id'),
+            'mahasiswa:id,user_id',
+            'mahasiswa.user:id,name,nomor_induk,email',
+            'dosenUsulan1:id,user_id',
+            'dosenUsulan1.user:id,name',
+            'dosenUsulan2:id,user_id',
+            'dosenUsulan2.user:id,name',
+            'pembimbing:id,pendaftaran_kp_id,dosen_id,assigned_by,assigned_at',
+            'pembimbing.dosen:id,user_id',
+            'pembimbing.dosen.user:id,name',
+            'dokumen:id,pendaftaran_kp_id,jenis,nama_file,ukuran,mime_type',
+            'penyelesaian:id,pendaftaran_kp_id,status,tahap,catatan,submitted_at',
+            'penyelesaian.dokumen:id,penyelesaian_kp_id,jenis,nama_file,ukuran,mime_type',
+            'perpanjangan' => fn ($q) => $q
+                ->select(['id', 'pendaftaran_kp_id', 'status', 'catatan', 'alasan', 'tanggal_selesai_lama', 'tanggal_selesai_baru', 'submitted_at'])
+                ->with('dokumen:id,perpanjangan_kp_id,jenis,nama_file,ukuran,mime_type')
+                ->latest('id'),
         ])
             ->latest('id')
             ->get();
@@ -662,9 +672,12 @@ class PendaftaranKPController extends Controller
             ], 409);
         }
 
+        $periodeDefault = KpSettings::getPeriodeBimbingan();
         $pendaftaran->update([
             'status' => 'STAFF_APPROVED',
             'catatan' => null,
+            'kartu_bimbingan_mulai' => $pendaftaran->kartu_bimbingan_mulai ?? $periodeDefault['tanggalMulai'],
+            'kartu_bimbingan_selesai' => $pendaftaran->kartu_bimbingan_selesai ?? $periodeDefault['tanggalSelesai'],
         ]);
 
         $pendaftaran->load([
@@ -868,6 +881,68 @@ class PendaftaranKPController extends Controller
                 'tanggalMulai' => $pendaftaran->kartu_bimbingan_mulai->format('Y-m-d'),
                 'tanggalSelesai' => $pendaftaran->kartu_bimbingan_selesai->format('Y-m-d'),
                 'updatedAt' => $pendaftaran->updated_at?->toIso8601String(),
+            ],
+        ]);
+    }
+
+    public function getPeriodeBimbinganSettings(): JsonResponse
+    {
+        return response()->json([
+            'success' => true,
+            'data' => KpSettings::getPeriodeBimbingan(),
+        ]);
+    }
+
+    public function savePeriodeBimbinganSettings(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'tanggal_mulai' => ['required', 'date_format:Y-m-d'],
+            'tanggal_selesai' => ['required', 'date_format:Y-m-d', 'after_or_equal:tanggal_mulai'],
+        ]);
+
+        $saved = KpSettings::savePeriodeBimbingan(
+            $validated['tanggal_mulai'],
+            $validated['tanggal_selesai']
+        );
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Periode default Kartu Bimbingan KP berhasil disimpan.',
+            'data' => $saved,
+        ]);
+    }
+
+    public function bulkGenerateKartuBimbingan(Request $request): JsonResponse
+    {
+        $validated = $request->validate([
+            'tanggal_mulai' => ['nullable', 'date_format:Y-m-d'],
+            'tanggal_selesai' => ['nullable', 'date_format:Y-m-d', 'after_or_equal:tanggal_mulai'],
+        ]);
+
+        $defaultPeriode = KpSettings::getPeriodeBimbingan();
+        $mulai = $validated['tanggal_mulai'] ?? $defaultPeriode['tanggalMulai'];
+        $selesai = $validated['tanggal_selesai'] ?? $defaultPeriode['tanggalSelesai'];
+
+        $updatedCount = PendaftaranKP::query()
+            ->whereIn('status', ['APPROVED', 'COMPLETED'])
+            ->where(function ($q) {
+                $q->whereNull('kartu_bimbingan_mulai')
+                    ->orWhereNull('kartu_bimbingan_selesai');
+            })
+            ->update([
+                'kartu_bimbingan_mulai' => $mulai,
+                'kartu_bimbingan_selesai' => $selesai,
+            ]);
+
+        return response()->json([
+            'success' => true,
+            'message' => $updatedCount > 0
+                ? "Kartu Bimbingan KP berhasil di-generate untuk {$updatedCount} mahasiswa."
+                : 'Semua mahasiswa KP yang disetujui sudah memiliki periode Kartu Bimbingan.',
+            'data' => [
+                'updatedCount' => $updatedCount,
+                'tanggalMulai' => $mulai,
+                'tanggalSelesai' => $selesai,
             ],
         ]);
     }

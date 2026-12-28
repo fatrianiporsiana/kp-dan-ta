@@ -79,6 +79,11 @@ class PendaftaranTA extends Model
         return $this->hasMany(PengajuanSidangTA::class, 'pendaftaran_ta_id');
     }
 
+    public function penyelesaian(): HasMany
+    {
+        return $this->hasMany(PenyelesaianTA::class, 'pendaftaran_ta_id');
+    }
+
     public function dokumen(): MorphMany
     {
         return $this->morphMany(DokumenKP::class, 'documentable');

@@ -1,7 +1,7 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Send, ArrowLeft, ArrowRight, FilePlus2 } from 'lucide-react';
 import { useAuth } from '../../../Auth';
-import { Alert } from '../../../components/ui';
+import { Alert, AutoTextarea } from '../../../components/ui';
 import {
   DsSectionCard,
   DsPrimaryButton,
@@ -476,15 +476,13 @@ export function Register() {
                   return (
                     <div key={k} className="sm:col-span-2 min-w-0">
                       <FieldLabel label={l} required={!isOptional} />
-                      <textarea
+                      <AutoTextarea
                         ref={(el) => {
                           inputRefs.current[idx] = el;
-                          autoResizeTextarea(el);
                         }}
                         rows={2}
                         value={f[k] || ''}
                         onChange={(e) => {
-                          autoResizeTextarea(e.currentTarget);
                           set(k, e.target.value);
                         }}
                         onKeyDown={(e) => {

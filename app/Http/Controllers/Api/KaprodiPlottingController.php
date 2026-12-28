@@ -7,6 +7,7 @@ use App\Models\Dosen;
 use App\Models\PembimbingKP;
 use App\Models\PendaftaranKP;
 use App\Rules\DosenAktif;
+use App\Support\KpSettings;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\DB;
@@ -144,7 +145,9 @@ class KaprodiPlottingController extends Controller
             ], 409);
         }
 
-        DB::transaction(function () use ($pendaftaran, $validated) {
+        $periodeDefault = KpSettings::getPeriodeBimbingan();
+
+        DB::transaction(function () use ($pendaftaran, $validated, $periodeDefault) {
             $pendaftaran->pembimbing()->updateOrCreate(
                 ['pendaftaran_kp_id' => $pendaftaran->id],
                 ['dosen_id' => $validated['dosen_id']]
@@ -153,6 +156,8 @@ class KaprodiPlottingController extends Controller
             $pendaftaran->update([
                 'status' => 'APPROVED',
                 'catatan' => null,
+                'kartu_bimbingan_mulai' => $pendaftaran->kartu_bimbingan_mulai ?? $periodeDefault['tanggalMulai'],
+                'kartu_bimbingan_selesai' => $pendaftaran->kartu_bimbingan_selesai ?? $periodeDefault['tanggalSelesai'],
             ]);
         });
 

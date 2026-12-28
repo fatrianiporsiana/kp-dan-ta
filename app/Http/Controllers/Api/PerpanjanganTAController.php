@@ -83,7 +83,9 @@ class PerpanjanganTAController extends Controller
 
         $validated = $this->validateForm($request);
 
-        $perpanjangan = $pendaftaran->perpanjangan()->create($validated + [
+        $perpanjangan = $pendaftaran->perpanjangan()->create([
+            'alasan' => $validated['alasan'],
+            'durasi_bulan' => $validated['durasi_bulan'] ?? 1,
             'status' => 'DRAFT',
         ]);
 
@@ -109,7 +111,7 @@ class PerpanjanganTAController extends Controller
             return $this->forbiddenPerpanjangan();
         }
 
-        if ($perpanjangan->status !== 'DRAFT') {
+        if (!in_array($perpanjangan->status, ['DRAFT', 'REJECTED'], true)) {
             return $this->alreadySubmitted();
         }
 
@@ -137,7 +139,7 @@ class PerpanjanganTAController extends Controller
             return $this->forbiddenPerpanjangan();
         }
 
-        if ($perpanjangan->status !== 'DRAFT') {
+        if (!in_array($perpanjangan->status, ['DRAFT', 'REJECTED'], true)) {
             return $this->alreadySubmitted();
         }
 
@@ -165,21 +167,33 @@ class PerpanjanganTAController extends Controller
             return $this->forbiddenPerpanjangan();
         }
 
-        if (!in_array($perpanjangan->status, ['DRAFT', 'PENDING'], true)) {
+        if (!in_array($perpanjangan->status, ['DRAFT', 'PENDING', 'REJECTED'], true)) {
             return response()->json([
                 'success' => false,
                 'message' => 'Pengajuan yang sudah diproses tidak dapat diubah.',
             ], 409);
         }
 
+        $jenis = (string) $request->input('jenis', 'scan_perpanjangan');
+        if (!in_array($jenis, ['scan_perpanjangan', 'kartuBimbingan', 'frsSemesterDepan', 'buktiPembayaran'], true)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Jenis dokumen perpanjangan tidak valid.',
+            ], 422);
+        }
+
+        $fileRule = in_array($jenis, ['frsSemesterDepan', 'buktiPembayaran'], true)
+            ? AturanBerkas::pdfAtauGambar(2048)
+            : AturanBerkas::pdf(2048);
+
         $request->validate([
-            'file' => AturanBerkas::pdf(5120),
+            'file' => $fileRule,
         ]);
 
         $file = $request->file('file');
 
-        // Simpan file baru dulu; scan lama dihapus setelah yang baru berhasil dibuat.
-        $scanLama = $perpanjangan->dokumen()->get();
+        // Simpan file baru dulu; scan lama dengan jenis yang sama dihapus setelah yang baru berhasil dibuat.
+        $scanLama = $perpanjangan->dokumen()->where('jenis', $jenis)->get();
 
         $path = $file->store(
             'dokumen-kp/ta/perpanjangan/' . $perpanjangan->id,
@@ -187,7 +201,7 @@ class PerpanjanganTAController extends Controller
         );
 
         $perpanjangan->dokumen()->create([
-            'jenis' => 'scan_perpanjangan',
+            'jenis' => $jenis,
             'nama_file' => $file->getClientOriginalName(),
             'path' => $path,
             'ukuran' => $file->getSize(),
@@ -331,7 +345,9 @@ class PerpanjanganTAController extends Controller
      */
     private function pendaftaranAktif(int $mahasiswaId): ?PendaftaranTA
     {
-        return PendaftaranTA::with('pembimbing')
+        return PendaftaranTA::query()
+            ->select(['id', 'mahasiswa_id', 'status'])
+            ->with('pembimbing:id,pendaftaran_ta_id,dosen_id')
             ->where('mahasiswa_id', $mahasiswaId)
             ->where('status', 'APPROVED')
             ->latest('id')
@@ -343,7 +359,17 @@ class PerpanjanganTAController extends Controller
         PendaftaranTA $pendaftaran
     ): JsonResponse {
         $items = $pendaftaran->perpanjangan()
-            ->with('dokumen')
+            ->select([
+                'id',
+                'pendaftaran_ta_id',
+                'alasan',
+                'durasi_bulan',
+                'status',
+                'catatan',
+                'submitted_at',
+                'created_at',
+            ])
+            ->with('dokumen:id,perpanjangan_ta_id,jenis,nama_file,ukuran,mime_type,created_at')
             ->latest('id')
             ->get();
 
@@ -367,7 +393,7 @@ class PerpanjanganTAController extends Controller
         return $request->validate([
             'alasan' => ['required', 'string', 'max:2000'],
             'durasi_bulan' => [
-                'required',
+                'nullable',
                 'integer',
                 'min:1',
                 'max:' . self::MAKS_DURASI_BULAN,

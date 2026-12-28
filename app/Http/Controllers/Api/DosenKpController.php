@@ -9,12 +9,11 @@ use App\Models\PendaftaranKP;
 use App\Models\PenilaianKP;
 use App\Models\SkemaPenilaian;
 use App\Models\User;
+use App\Support\FormNilaiKpPdf;
 use App\Support\KonversiNilai;
-use App\Support\PdfRenderer;
 use App\Support\PenilaianKPPresenter;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Carbon;
 use Illuminate\Support\Facades\Storage;
 
 class DosenKpController extends Controller
@@ -82,20 +81,31 @@ class DosenKpController extends Controller
         $batasWaktu = $validated['batas_waktu_bimbingan']
             ?? $pendaftaran->kartu_bimbingan_selesai?->format('Y-m-d');
 
+        // Hitung ulang nilai akhir & huruf secara konsisten memakai bobot DB (skema_penilaians).
+        if (!empty($nilaiKomponen) && $skema->komponen->isNotEmpty()) {
+            $nilaiByKode = collect($nilaiKomponen)->pluck('nilai', 'kode')->map(fn ($v) => (float) $v)->all();
+            $bobotByKode = $skema->komponen->pluck('bobot', 'kode')->map(fn ($v) => (float) $v)->all();
+            $nilaiAkhir = KonversiNilai::rataBerbobot($nilaiByKode, $bobotByKode);
+            $huruf = KonversiNilai::huruf($nilaiAkhir) ?? 'E';
+        } else {
+            $nilaiAkhir = round((float) $validated['score'], 2);
+            $huruf = KonversiNilai::huruf($nilaiAkhir) ?? strtoupper(trim($validated['grade_letter']));
+        }
+
         $penilaian = PenilaianKP::updateOrCreate(
             ['pendaftaran_kp_id' => $pendaftaran->id],
             [
                 'skema_penilaian_id' => $skema->id,
                 'dosen_id' => $dosen->id,
                 'nilai_komponen' => $nilaiKomponen,
-                'nilai_akhir' => round((float) $validated['score'], 2),
-                'huruf' => strtoupper(trim($validated['grade_letter'])),
+                'nilai_akhir' => $nilaiAkhir,
+                'huruf' => $huruf,
                 'status_khusus' => null,
                 'catatan' => $validated['catatan'] ?? null,
                 'batas_waktu_bimbingan' => $batasWaktu,
                 'tanggal_penyerahan_laporan' => now()->toDateString(),
                 'status' => 'DRAFT',
-                'form_nilai_status' => 'DRAFT_DOSEN',
+                'form_nilai_status' => 'MENUNGGU_TTD_KAPRODI',
                 'finalized_at' => null,
             ]
         );
@@ -107,13 +117,12 @@ class DosenKpController extends Controller
         $this->generateDraftFormNilaiPdf(
             $pendaftaran,
             $penilaian->fresh(['skema.komponen']),
-            $user,
             $useSignature
         );
 
         return response()->json([
             'success' => true,
-            'message' => 'Draft nilai KP berhasil disimpan.',
+            'message' => 'Nilai KP berhasil disimpan dan diteruskan ke Kaprodi untuk pengesahan.',
             'data' => PenilaianKPPresenter::data($pendaftaran, $skema, $penilaian->fresh()) + [
                 'form_nilai_status' => $penilaian->form_nilai_status,
             ],
@@ -156,7 +165,6 @@ class DosenKpController extends Controller
         $this->generateDraftFormNilaiPdf(
             $pendaftaran,
             $penilaian->fresh(['skema.komponen']),
-            $user,
             $useSignature
         );
 
@@ -259,55 +267,17 @@ class DosenKpController extends Controller
     private function generateDraftFormNilaiPdf(
         PendaftaranKP $pendaftaran,
         PenilaianKP $penilaian,
-        User $dosenUser,
         bool $useSignature
     ): void {
         try {
-            $skema = $penilaian->skema;
-            $nilaiPerKode = collect($penilaian->nilai_komponen ?? [])->pluck('nilai', 'kode');
-            $mahasiswa = $pendaftaran->mahasiswa?->user;
+            $pdfBytes = FormNilaiKpPdf::renderBytes(
+                $pendaftaran,
+                null,
+                $useSignature,
+                false,
+            );
 
-            $signatureDataUri = null;
-            if ($useSignature && $dosenUser->signature_path && Storage::disk('local')->exists($dosenUser->signature_path)) {
-                $signatureDataUri = 'data:image/png;base64,' . base64_encode(
-                    (string) Storage::disk('local')->get($dosenUser->signature_path)
-                );
-            }
-
-            $namaKaprodi = (string) (config('prodi.nama_kaprodi') ?: User::query()
-                ->where('is_active', true)
-                ->whereHas('roles', fn ($q) => $q->where('name', 'kaprodi'))
-                ->orderBy('id')
-                ->value('name'));
-
-            $tanggalId = fn ($tanggal) => $tanggal
-                ? Carbon::parse($tanggal)->locale('id')->translatedFormat('j F Y')
-                : '';
-
-            $pdfBytes = PdfRenderer::render('pdf.formulir-nilai-kp', [
-                'prodi' => config('prodi.nama', 'Informatika'),
-                'kota' => config('prodi.kota', 'Bandung'),
-                'namaKaprodi' => $namaKaprodi,
-                'mahasiswa' => $mahasiswa,
-                'pendaftaran' => $pendaftaran,
-                'pembimbingKampus' => $pendaftaran->pembimbing?->dosen?->user?->name ?? $dosenUser->name,
-                'skema' => $skema,
-                'komponen' => $skema ? $skema->komponen->map(fn ($k) => [
-                    'nama' => $k->nama,
-                    'bobot' => $k->bobot,
-                    'nilai' => $nilaiPerKode[$k->kode] ?? null,
-                ])->all() : [],
-                'formatKurikulum2019' => $skema?->kode === 'kp-2019',
-                'penilaian' => $penilaian,
-                'skala' => KonversiNilai::SKALA,
-                'draft' => $penilaian->status !== 'FINAL',
-                'dosenSignatureDataUri' => $signatureDataUri,
-                'kaprodiSignatureDataUri' => null,
-                'tanggalCetak' => $tanggalId($penilaian->finalized_at ?? now()),
-                'tanggal' => $tanggalId,
-            ]);
-
-            $nim = $mahasiswa?->nomor_induk ?? $pendaftaran->id;
+            $nim = $pendaftaran->mahasiswa?->user?->nomor_induk ?? $pendaftaran->id;
             $fileName = "Form_Nilai_KP_{$nim}.pdf";
             $path = "kp/form-nilai/{$pendaftaran->id}_{$fileName}";
             Storage::disk('local')->put($path, $pdfBytes);

@@ -68,7 +68,10 @@ export default function Completion() {
     setE1(e);
     if (Object.values(e).some(Boolean)) {
       scrollToFirstError();
-      showError('Berkas Tahap 1 Belum Lengkap', 'Unggah seluruh berkas prasyarat cetak terlebih dahulu.');
+      showError(
+        'Berkas Tahap 1 Belum Lengkap',
+        'Unggah seluruh berkas prasyarat cetak terlebih dahulu.',
+      );
       return;
     }
     setS1Loading(true);
@@ -81,8 +84,9 @@ export default function Completion() {
         'Berkas Tahap 1 Terkirim',
         'Berkas penyelesaian Tahap 1 telah dikirim untuk diverifikasi Staff.',
       );
-    } catch {
-      const msg = 'Gagal mengirim berkas Tahap 1.';
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message ? err.message : 'Gagal mengirim berkas Tahap 1.';
       setSubmitError(msg);
       showError('Gagal Mengirim Berkas', msg);
     } finally {
@@ -111,8 +115,9 @@ export default function Completion() {
         'Penyelesaian TA Selesai',
         'Berkas Tahap 2 berhasil dikirim. Anda dinyatakan bebas tanggungan Tugas Akhir.',
       );
-    } catch {
-      const msg = 'Gagal mengirim berkas Tahap 2.';
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message ? err.message : 'Gagal mengirim berkas Tahap 2.';
       setSubmitError(msg);
       showError('Gagal Mengirim Berkas', msg);
     } finally {
@@ -120,14 +125,14 @@ export default function Completion() {
     }
   };
 
-  const renderGrid = (
+  const renderStackedUploads = (
     defs: AttachmentDef[],
     files: Record<string, File | null>,
     errs: Record<string, string>,
     setFiles: React.Dispatch<React.SetStateAction<Record<string, File | null>>>,
     setErrs: React.Dispatch<React.SetStateAction<Record<string, string>>>,
   ) => (
-    <div className="grid gap-4 md:grid-cols-2">
+    <div className="space-y-4">
       {defs.map((d, i) => {
         const picked = files[d.key] || null;
         return (
@@ -169,118 +174,132 @@ export default function Completion() {
   );
 
   return (
-    <div className="space-y-5">
-      <DsSectionCard className="p-4 sm:p-5">
+    <div className="max-w-3xl mx-auto">
+      <DsSectionCard className="p-4 sm:p-6 border border-slate-200 bg-white shadow-lg rounded-3xl space-y-5">
+        <div className="flex items-center gap-3 border-b border-slate-200 pb-3">
+          <span className="rounded-xl bg-[#EF8F00]/10 text-[#EF8F00] p-2.5">
+            <FileCheck2 className="w-5 h-5" />
+          </span>
+          <div>
+            <h2 className="font-bold text-base sm:text-lg text-[#0038BC]">
+              Penyelesaian Tugas Akhir
+            </h2>
+            <p className="text-xs text-slate-500">
+              Unggah berkas prasyarat cetak (Tahap 1) dan bukti penyerahan perpustakaan (Tahap 2).
+            </p>
+          </div>
+        </div>
+
         <DsStepIndicator steps={COMPLETION_STEPS} currentIndex={currentStepIndex} />
-      </DsSectionCard>
 
-      {isCompleted && (
-        <Alert tone="success" title="TA selesai">
-          Selamat! Anda dinyatakan bebas tanggungan TA. Nilai akhir akan diproses oleh dosen.
-        </Alert>
-      )}
-
-      {/* Tahap 1 */}
-      <DsSectionCard className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
-          <div className="flex items-center gap-3">
-            <span className="rounded-xl bg-orange-50 text-[#e07016] p-2.5">
-              <FileCheck2 className="w-5 h-5" />
-            </span>
-            <h2 className="font-bold text-base sm:text-lg text-[#1d399c]">
-              Tahap 1 — Upload Berkas (Prasyarat Cetak)
-            </h2>
-          </div>
-          {stage1 && <StatusBadge status={stage1.status} labels={LABELS.documents} />}
-        </div>
-
-        {stage1Rejected && <RejectionNote note={stage1?.note} title="Berkas Tahap 1 ditolak" />}
-        {stage1Approved && <Alert tone="success">Tahap 1 disetujui. Silakan lanjut ke Tahap 2.</Alert>}
-        {stage1?.status === 'PENDING' && (
-          <Alert tone="info">Berkas Tahap 1 sedang diverifikasi Staff.</Alert>
-        )}
-
-        {(!stage1 || stage1Rejected) && (
-          <>
-            {renderGrid(stage1Defs, f1, e1, setF1, setE1)}
-            {submitError && <Alert tone="danger">{submitError}</Alert>}
-            <div className="flex justify-end">
-              <DsPrimaryButton loading={s1Loading} onClick={() => void submit1()}>
-                <Send className="h-4 w-4" aria-hidden />
-                {stage1Rejected ? 'Kirim Ulang Berkas' : 'Kirim Berkas Tahap 1'}
-              </DsPrimaryButton>
-            </div>
-          </>
-        )}
-
-        {stage1 && !stage1Rejected && (
-          <dl className="grid gap-3 text-sm sm:grid-cols-2">
-            <div>
-              <dt className="text-slate-500">Dikirim</dt>
-              <dd className="font-medium text-slate-900">{fmtDate(stage1.submittedAt)}</dd>
-            </div>
-            <div>
-              <dt className="text-slate-500">Jumlah berkas</dt>
-              <dd className="font-medium text-slate-900">{Object.keys(stage1.files).length}</dd>
-            </div>
-          </dl>
-        )}
-      </DsSectionCard>
-
-      {/* Tahap 2 */}
-      <DsSectionCard className="space-y-4">
-        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
-          <div className="flex items-center gap-3">
-            <span className="rounded-xl bg-orange-50 text-[#e07016] p-2.5">
-              <CheckCircle2 className="w-5 h-5" />
-            </span>
-            <h2 className="font-bold text-base sm:text-lg text-[#1d399c]">
-              Tahap 2 — Upload Bukti Penyerahan Perpustakaan (Final)
-            </h2>
-          </div>
-          {!stage1Approved ? (
-            <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500">
-              <Lock className="h-3.5 w-3.5" aria-hidden /> Terkunci
-            </span>
-          ) : stage2 ? (
-            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800 ring-1 ring-inset ring-emerald-200">
-              Selesai
-            </span>
-          ) : null}
-        </div>
-
-        {!stage1Approved ? (
-          <Alert tone="locked" title="Tahap 2 terkunci">
-            Tahap ini terbuka setelah Tahap 1 disetujui Staff.
+        {isCompleted && (
+          <Alert tone="success" title="TA selesai">
+            Selamat! Anda dinyatakan bebas tanggungan TA. Nilai akhir akan diproses oleh dosen.
           </Alert>
-        ) : stage2 ? (
-          <div className="space-y-4">
-            <Alert tone="success" title="TA Selesai">
-              Anda dinyatakan bebas tanggungan TA. Nilai akhir akan diproses oleh dosen.
-            </Alert>
-            <dl className="grid gap-3 text-sm sm:grid-cols-2">
-              <div>
-                <dt className="text-slate-500">Dikirim</dt>
-                <dd className="font-medium text-slate-900">{fmtDate(stage2.submittedAt)}</dd>
-              </div>
-              <div>
-                <dt className="text-slate-500">Jumlah berkas</dt>
-                <dd className="font-medium text-slate-900">{Object.keys(stage2.files).length}</dd>
-              </div>
-            </dl>
-          </div>
-        ) : (
-          <div className="space-y-4">
-            {renderGrid(COMPLETION_STAGE2, f2, e2, setF2, setE2)}
-            {submitError && <Alert tone="danger">{submitError}</Alert>}
-            <div className="flex justify-end">
-              <DsPrimaryButton loading={s2Loading} onClick={() => void submit2()}>
-                <Send className="h-4 w-4" aria-hidden />
-                Selesaikan TA
-              </DsPrimaryButton>
-            </div>
-          </div>
         )}
+
+        {/* Tahap 1 */}
+        <div className="border-t border-slate-200 pt-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <span className="rounded-xl bg-[#EF8F00]/10 text-[#EF8F00] p-2">
+                <FileCheck2 className="w-4 h-4" />
+              </span>
+              <h3 className="font-bold text-sm sm:text-base text-[#0038BC]">
+                Tahap 1 — Upload Berkas (Prasyarat Cetak)
+              </h3>
+            </div>
+            {stage1 && <StatusBadge status={stage1.status} labels={LABELS.documents} />}
+          </div>
+
+          {stage1Rejected && <RejectionNote note={stage1?.note} title="Berkas Tahap 1 ditolak" />}
+          {stage1Approved && <Alert tone="success">Tahap 1 disetujui. Silakan lanjut ke Tahap 2.</Alert>}
+          {stage1?.status === 'PENDING' && (
+            <Alert tone="info">Berkas Tahap 1 sedang diverifikasi Staff.</Alert>
+          )}
+
+          {(!stage1 || stage1Rejected) && (
+            <>
+              {renderStackedUploads(stage1Defs, f1, e1, setF1, setE1)}
+              {submitError && <Alert tone="danger">{submitError}</Alert>}
+              <div className="flex justify-end">
+                <DsPrimaryButton loading={s1Loading} onClick={() => void submit1()}>
+                  <Send className="h-4 w-4" aria-hidden />
+                  {stage1Rejected ? 'Kirim Ulang Berkas' : 'Kirim Berkas Tahap 1'}
+                </DsPrimaryButton>
+              </div>
+            </>
+          )}
+
+          {stage1 && !stage1Rejected && (
+            <div className="rounded-2xl border border-slate-200 bg-[#EEEEEE]/50 p-4 grid gap-3 text-sm sm:grid-cols-2">
+              <div>
+                <p className="text-xs text-slate-500">Dikirim</p>
+                <p className="font-medium text-slate-900">{fmtDate(stage1.submittedAt)}</p>
+              </div>
+              <div>
+                <p className="text-xs text-slate-500">Jumlah berkas</p>
+                <p className="font-medium text-slate-900">{Object.keys(stage1.files).length}</p>
+              </div>
+            </div>
+          )}
+        </div>
+
+        {/* Tahap 2 */}
+        <div className="border-t border-slate-200 pt-5 space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
+            <div className="flex items-center gap-2.5">
+              <span className="rounded-xl bg-[#EF8F00]/10 text-[#EF8F00] p-2">
+                <CheckCircle2 className="w-4 h-4" />
+              </span>
+              <h3 className="font-bold text-sm sm:text-base text-[#0038BC]">
+                Tahap 2 — Upload Bukti Penyerahan Perpustakaan (Final)
+              </h3>
+            </div>
+            {!stage1Approved ? (
+              <span className="inline-flex items-center gap-1.5 text-xs font-medium text-slate-500">
+                <Lock className="h-3.5 w-3.5" aria-hidden /> Terkunci
+              </span>
+            ) : stage2 ? (
+              <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-50 px-2.5 py-1 text-xs font-medium text-emerald-800 ring-1 ring-inset ring-emerald-200">
+                Selesai
+              </span>
+            ) : null}
+          </div>
+
+          {!stage1Approved ? (
+            <Alert tone="locked" title="Tahap 2 terkunci">
+              Tahap ini terbuka setelah Tahap 1 disetujui Staff.
+            </Alert>
+          ) : stage2 ? (
+            <div className="space-y-4">
+              <Alert tone="success" title="TA Selesai">
+                Anda dinyatakan bebas tanggungan TA. Nilai akhir akan diproses oleh dosen.
+              </Alert>
+              <div className="rounded-2xl border border-slate-200 bg-[#EEEEEE]/50 p-4 grid gap-3 text-sm sm:grid-cols-2">
+                <div>
+                  <p className="text-xs text-slate-500">Dikirim</p>
+                  <p className="font-medium text-slate-900">{fmtDate(stage2.submittedAt)}</p>
+                </div>
+                <div>
+                  <p className="text-xs text-slate-500">Jumlah berkas</p>
+                  <p className="font-medium text-slate-900">{Object.keys(stage2.files).length}</p>
+                </div>
+              </div>
+            </div>
+          ) : (
+            <div className="space-y-4">
+              {renderStackedUploads(COMPLETION_STAGE2, f2, e2, setF2, setE2)}
+              {submitError && <Alert tone="danger">{submitError}</Alert>}
+              <div className="flex justify-end">
+                <DsPrimaryButton loading={s2Loading} onClick={() => void submit2()}>
+                  <Send className="h-4 w-4" aria-hidden />
+                  Selesaikan TA
+                </DsPrimaryButton>
+              </div>
+            </div>
+          )}
+        </div>
       </DsSectionCard>
 
       <FileReaderModal preview={preview} onClose={() => setPreview(null)} />

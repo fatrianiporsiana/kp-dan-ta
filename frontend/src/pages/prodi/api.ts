@@ -1,4 +1,4 @@
-import { http } from '../../lib/http';
+import { http, invalidateHttpCache } from '../../lib/http';
 import {
   type DosenOption,
   type StudentKP,
@@ -301,6 +301,7 @@ export const prodiApi = {
     plottingDetailCache.clear();
     plottingDetailInFlight.clear();
     kpStaffApi.invalidateSnapshot();
+    invalidateHttpCache();
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('kp:prodi-mutated'));
     }
@@ -723,5 +724,128 @@ export const prodiApi = {
       issuedAt: opts.schedule.date || new Date().toISOString().slice(0, 10),
       prodiSignerName: signer,
     });
+  },
+};
+
+export interface ProdiSignatureSettings {
+  has_signature: boolean;
+  signature_url: string | null;
+  signature_data_url: string | null;
+  use_signature_form_nilai: boolean;
+}
+
+export interface GetProdiSettingsOptions {
+  force?: boolean;
+  userKey?: string | number | null;
+}
+
+const prodiSettingsCache = new Map<string, ProdiSignatureSettings>();
+const inflightProdiSettings = new Map<string, Promise<ProdiSignatureSettings>>();
+
+function resolveProdiSettingsKey(userKey?: string | number | null): string {
+  return userKey != null && String(userKey).trim() !== '' ? String(userKey).trim() : 'anon';
+}
+
+function notifyProdiSettingsChanged(
+  updated?: ProdiSignatureSettings,
+  userKey?: string | number | null,
+): void {
+  prodiSettingsCache.clear();
+  inflightProdiSettings.clear();
+  if (updated) {
+    prodiSettingsCache.set(resolveProdiSettingsKey(userKey), updated);
+  }
+  prodiApi.invalidateSnapshot();
+  if (typeof window !== 'undefined') {
+    window.dispatchEvent(new CustomEvent('kp:settings-updated'));
+  }
+}
+
+export const prodiSettingsApi = {
+  getCachedSettings(userKey?: string | number | null): ProdiSignatureSettings | null {
+    return prodiSettingsCache.get(resolveProdiSettingsKey(userKey)) ?? null;
+  },
+
+  invalidateSettings(userKey?: string | number | null): void {
+    if (userKey !== undefined) {
+      const key = resolveProdiSettingsKey(userKey);
+      prodiSettingsCache.delete(key);
+      inflightProdiSettings.delete(key);
+    } else {
+      prodiSettingsCache.clear();
+      inflightProdiSettings.clear();
+    }
+  },
+
+  async getSettings(options: GetProdiSettingsOptions = {}): Promise<ProdiSignatureSettings> {
+    const key = resolveProdiSettingsKey(options.userKey);
+    const { force = false } = options;
+
+    if (!force) {
+      const existing = inflightProdiSettings.get(key);
+      if (existing) return existing;
+    }
+
+    const req = (async () => {
+      const res = await http<{ success: boolean; data: ProdiSignatureSettings }>(
+        '/kp/prodi/pengaturan',
+      );
+      prodiSettingsCache.set(key, res.data);
+      return res.data;
+    })();
+
+    inflightProdiSettings.set(key, req);
+    try {
+      return await req;
+    } finally {
+      if (inflightProdiSettings.get(key) === req) {
+        inflightProdiSettings.delete(key);
+      }
+    }
+  },
+
+  async updateSettings(
+    payload: { use_signature_form_nilai?: boolean },
+    userKey?: string | number | null,
+  ): Promise<ProdiSignatureSettings> {
+    const res = await http<{ success: boolean; data: ProdiSignatureSettings }>(
+      '/kp/prodi/pengaturan',
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
+      },
+    );
+    notifyProdiSettingsChanged(res.data, userKey);
+    return res.data;
+  },
+
+  async uploadSignature(
+    file: File,
+    userKey?: string | number | null,
+  ): Promise<ProdiSignatureSettings> {
+    const formData = new FormData();
+    formData.append('signature', file);
+    const res = await http<{ success: boolean; data: ProdiSignatureSettings }>(
+      '/kp/prodi/pengaturan/signature',
+      {
+        method: 'POST',
+        body: formData,
+      },
+    );
+    notifyProdiSettingsChanged(res.data, userKey);
+    return res.data;
+  },
+
+  async deleteSignature(
+    userKey?: string | number | null,
+  ): Promise<ProdiSignatureSettings> {
+    const res = await http<{ success: boolean; data: ProdiSignatureSettings }>(
+      '/kp/prodi/pengaturan/signature',
+      {
+        method: 'DELETE',
+      },
+    );
+    notifyProdiSettingsChanged(res.data, userKey);
+    return res.data;
   },
 };

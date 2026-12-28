@@ -5,9 +5,14 @@ namespace App\Http\Controllers\Api;
 use App\Support\AturanBerkas;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\PendaftaranTAResource;
+use App\Models\HasilSidangTA;
 use App\Models\PembimbingTA;
 use App\Models\PendaftaranKP;
 use App\Models\PendaftaranTA;
+use App\Models\PengajuanSidangTA;
+use App\Models\PenyelesaianTA;
+use App\Models\PerpanjanganTA;
+use Illuminate\Notifications\DatabaseNotification;
 use App\Support\LampiranTA;
 use App\Rules\DosenAktif;
 use Illuminate\Http\JsonResponse;
@@ -29,11 +34,16 @@ use Illuminate\Validation\Rule;
 class PendaftaranTAController extends Controller
 {
     private const RELASI_LENGKAP = [
-        'mahasiswa.user',
-        'dosenUsulan1.user',
-        'dosenUsulan2.user',
-        'pembimbing.dosen.user',
-        'dokumen',
+        'mahasiswa:id,user_id',
+        'mahasiswa.user:id,name,nomor_induk,email',
+        'dosenUsulan1:id,user_id',
+        'dosenUsulan1.user:id,name,nomor_induk,email',
+        'dosenUsulan2:id,user_id',
+        'dosenUsulan2.user:id,name,nomor_induk,email',
+        'pembimbing:id,pendaftaran_ta_id,dosen_id,peran',
+        'pembimbing.dosen:id,user_id',
+        'pembimbing.dosen.user:id,name,nomor_induk,email',
+        'dokumen:id,pendaftaran_ta_id,jenis,nama_file,ukuran,mime_type,created_at',
     ];
 
     /*
@@ -101,6 +111,299 @@ class PendaftaranTAController extends Controller
     /**
      * Pendaftaran TA terbaru milik mahasiswa yang sedang login.
      */
+    public function snapshotForMahasiswa(Request $request): JsonResponse
+    {
+        $user = $request->user();
+        $mahasiswa = $user->mahasiswa;
+
+        if (!$mahasiswa) {
+            return $this->mahasiswaNotFound();
+        }
+
+        $pendaftaran = PendaftaranTA::query()
+            ->select([
+                'id',
+                'mahasiswa_id',
+                'jalur',
+                'konsentrasi',
+                'dosen_usulan_1_id',
+                'dosen_usulan_2_id',
+                'alamat',
+                'tempat_lahir',
+                'tanggal_lahir',
+                'email_widyatama',
+                'nomor_telepon',
+                'ipk',
+                'skor_toefl',
+                'judul_ta',
+                'status',
+                'catatan',
+                'submitted_at',
+                'created_at',
+            ])
+            ->with(self::RELASI_LENGKAP)
+            ->where('mahasiswa_id', $mahasiswa->id)
+            ->latest('id')
+            ->first();
+
+        $extensions = [];
+        $defense = null;
+        $completion = [];
+        $grade = null;
+
+        if ($pendaftaran) {
+            $extensions = PerpanjanganTA::query()
+                ->select([
+                    'id',
+                    'pendaftaran_ta_id',
+                    'alasan',
+                    'durasi_bulan',
+                    'status',
+                    'catatan',
+                    'submitted_at',
+                    'created_at',
+                ])
+                ->with('dokumen:id,perpanjangan_ta_id,jenis,nama_file,ukuran,mime_type')
+                ->where('pendaftaran_ta_id', $pendaftaran->id)
+                ->latest('id')
+                ->get()
+                ->map(function (PerpanjanganTA $ext) {
+                    $firstDoc = $ext->dokumen->first();
+                    $files = $ext->dokumen
+                        ->mapWithKeys(fn ($d) => [
+                            $d->jenis => [
+                                'name' => $d->nama_file,
+                                'size' => $d->ukuran,
+                                'type' => $d->mime_type,
+                            ],
+                        ])
+                        ->all();
+
+                    return [
+                        'id' => (string) $ext->id,
+                        'reason' => $ext->alasan,
+                        'months' => $ext->durasi_bulan,
+                        'file' => $firstDoc ? [
+                            'name' => $firstDoc->nama_file,
+                            'size' => $firstDoc->ukuran,
+                            'type' => $firstDoc->mime_type,
+                        ] : [
+                            'name' => 'berkas-perpanjangan.pdf',
+                            'size' => 0,
+                        ],
+                        'files' => $files,
+                        'rawStatus' => $ext->status,
+                        'status' => $ext->status === 'DRAFT' ? 'PENDING' : $ext->status,
+                        'note' => $ext->catatan,
+                        'submittedAt' => ($ext->submitted_at ?? $ext->created_at)?->toIso8601String(),
+                    ];
+                })
+                ->values()
+                ->all();
+
+            $sidang = PengajuanSidangTA::query()
+                ->select([
+                    'id',
+                    'pendaftaran_ta_id',
+                    'alamat',
+                    'tempat_lahir',
+                    'tanggal_lahir',
+                    'email_widyatama',
+                    'nomor_telepon',
+                    'ipk',
+                    'skor_toefl',
+                    'judul_ta',
+                    'jurnal_berbayar',
+                    'status',
+                    'catatan',
+                    'dosen_confirmed_at',
+                    'submitted_at',
+                    'created_at',
+                ])
+                ->with([
+                    'dokumen:id,pengajuan_sidang_ta_id,jenis,nama_file,ukuran,mime_type',
+                    'jadwal:id,pengajuan_sidang_ta_id,tanggal,waktu_mulai,waktu_selesai,ruang',
+                    'jadwal.penguji:id,jadwal_sidang_ta_id,dosen_id,urutan',
+                    'jadwal.penguji.dosen:id,user_id',
+                    'jadwal.penguji.dosen.user:id,name,nomor_induk',
+                    'hasilSidang:id,pengajuan_sidang_ta_id,keputusan,nilai_akhir,huruf,catatan,rekap,ditetapkan_oleh,finalized_at',
+                    'hasilSidang.ketua:id,user_id',
+                    'hasilSidang.ketua.user:id,name',
+                ])
+                ->where('pendaftaran_ta_id', $pendaftaran->id)
+                ->latest('id')
+                ->first();
+
+            if ($sidang) {
+                $examiners = $sidang->jadwal
+                    ? $sidang->jadwal->penguji
+                        ->sortBy('urutan')
+                        ->map(fn ($p) => [
+                            'id' => (string) ($p->dosen_id ?? ''),
+                            'name' => $p->dosen?->user?->name ?? '-',
+                            'nidn' => $p->dosen?->user?->nomor_induk ?? '-',
+                        ])
+                        ->values()
+                        ->all()
+                    : [];
+
+                $defense = [
+                    'id' => $sidang->id,
+                    'rawStatus' => $sidang->status,
+                    'jurnalBerbayar' => (bool) $sidang->jurnal_berbayar,
+                    'data' => [
+                        'address' => $sidang->alamat,
+                        'birthPlace' => $sidang->tempat_lahir,
+                        'birthDate' => $sidang->tanggal_lahir?->format('Y-m-d') ?? '',
+                        'phone' => $sidang->nomor_telepon,
+                        'email' => $sidang->email_widyatama,
+                        'title' => $sidang->judul_ta,
+                        'gpa' => (string) $sidang->ipk,
+                        'toeflScore' => (string) $sidang->skor_toefl,
+                    ],
+                    'files' => $sidang->dokumen
+                        ->mapWithKeys(fn ($d) => [
+                            $d->jenis => [
+                                'name' => $d->nama_file,
+                                'size' => $d->ukuran,
+                                'type' => $d->mime_type,
+                            ],
+                        ])
+                        ->all(),
+                    'status' => $sidang->status === 'DRAFT' ? 'PENDING' : $sidang->status,
+                    'staffNote' => $sidang->catatan,
+                    'submittedAt' => ($sidang->submitted_at ?? $sidang->created_at)?->toIso8601String(),
+                    'examiners' => $examiners,
+                    'schedule' => $sidang->jadwal ? [
+                        'date' => $sidang->jadwal->tanggal->format('Y-m-d'),
+                        'time' => substr((string) $sidang->jadwal->waktu_mulai, 0, 5),
+                        'room' => $sidang->jadwal->ruang,
+                    ] : null,
+                ];
+
+                $hasil = $sidang->hasilSidang;
+                if ($hasil) {
+                    $grade = [
+                        'score' => (float) $hasil->nilai_akhir,
+                        'gradeLetter' => $hasil->huruf,
+                        'passed' => $hasil->keputusan !== 'tidak_lulus',
+                        'decision' => $hasil->keputusan,
+                        'decisionLabel' => HasilSidangTA::KEPUTUSAN[$hasil->keputusan] ?? $hasil->keputusan,
+                        'approvalStatus' => 'FINAL',
+                        'gradedBy' => $hasil->ketua?->user?->name ?? 'Ketua Sidang',
+                        'gradedAt' => $hasil->finalized_at?->toIso8601String(),
+                        'finalizedAt' => $hasil->finalized_at?->toIso8601String(),
+                        'note' => $hasil->catatan,
+                        'components' => collect($hasil->rekap ?? [])
+                            ->map(fn ($b) => [
+                                'label' => (string) ($b['label'] ?? '-'),
+                                'assessorName' => (string) ($b['nama'] ?? '-'),
+                                'weight' => (float) ($b['bobot'] ?? 0),
+                                'score' => (float) ($b['nilai'] ?? 0),
+                                'weightedScore' => (float) ($b['nilai_x_bobot'] ?? 0),
+                            ])
+                            ->values()
+                            ->all(),
+                    ];
+                }
+            }
+
+            $completionRows = PenyelesaianTA::query()
+                ->select([
+                    'id',
+                    'pendaftaran_ta_id',
+                    'tahap',
+                    'status',
+                    'catatan',
+                    'submitted_at',
+                    'created_at',
+                ])
+                ->with('dokumen:id,documentable_type,documentable_id,jenis,nama_file,ukuran,mime_type')
+                ->where('pendaftaran_ta_id', $pendaftaran->id)
+                ->get()
+                ->keyBy('tahap');
+
+            $completion = PenyelesaianTAController::formatCompletion(
+                $completionRows->get(1),
+                $completionRows->get(2)
+            );
+        }
+
+        $announcements = $user->notifications()
+            ->select(['id', 'data', 'created_at'])
+            ->latest()
+            ->limit(10)
+            ->get()
+            ->filter(fn (DatabaseNotification $n) => (($n->data['modul'] ?? null) === 'ta'))
+            ->map(fn (DatabaseNotification $n) => [
+                'id' => (string) $n->id,
+                'title' => (string) ($n->data['judul'] ?? 'Pengumuman TA'),
+                'body' => (string) ($n->data['pesan'] ?? ''),
+                'at' => $n->created_at?->toIso8601String() ?? '',
+            ])
+            ->values()
+            ->all();
+
+        $eligibility = $this->evaluateKpEligibility($mahasiswa->id);
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Snapshot TA mahasiswa berhasil diambil.',
+            'data' => [
+                'profile' => [
+                    'npm' => $user->nomor_induk ?? '',
+                    'name' => $user->name ?? 'Mahasiswa',
+                ],
+                'kp_completed' => $eligibility['kp_completed'],
+                'can_register_ta' => $eligibility['can_register_ta'],
+                'registration' => $pendaftaran
+                    ? (new PendaftaranTAResource($pendaftaran))->resolve($request)
+                    : null,
+                'extensions' => $extensions,
+                'defense' => $defense,
+                'completion' => $completion,
+                'grade' => $grade,
+                'announcements' => $announcements,
+            ],
+        ]);
+    }
+
+    /**
+     * Evaluasi kelayakan pendaftaran TA berdasarkan penyelesaian / penilaian KP di DB.
+     *
+     * @return array{kp_completed: bool, can_register_ta: bool}
+     */
+    private function evaluateKpEligibility(int $mahasiswaId): array
+    {
+        $hasCompletedPenyelesaian = PendaftaranKP::query()
+            ->where('mahasiswa_id', $mahasiswaId)
+            ->whereIn('status', ['APPROVED', 'COMPLETED'])
+            ->whereHas('penyelesaian', function ($q) {
+                $q->where('tahap', 2)
+                    ->whereIn('status', ['APPROVED', 'COMPLETED', 'SELESAI']);
+            })
+            ->exists();
+
+        $hasFinalPenilaian = PendaftaranKP::query()
+            ->where('mahasiswa_id', $mahasiswaId)
+            ->whereIn('status', ['APPROVED', 'COMPLETED'])
+            ->whereHas('penilaian', function ($q) {
+                $q->whereNotNull('nilai_akhir')
+                    ->where(function ($sub) {
+                        $sub->where('status', 'FINAL')
+                            ->orWhere('form_nilai_status', 'TERKIRIM_STAF');
+                    });
+            })
+            ->exists();
+
+        $kpCompleted = $hasCompletedPenyelesaian || $hasFinalPenilaian;
+
+        return [
+            'kp_completed' => $kpCompleted,
+            'can_register_ta' => $kpCompleted,
+        ];
+    }
+
     public function show(Request $request): JsonResponse
     {
         $mahasiswa = $request->user()->mahasiswa;
@@ -140,6 +443,14 @@ class PendaftaranTAController extends Controller
                 'success' => false,
                 'message' => 'Kamu sudah memiliki pendaftaran TA yang sedang diisi, diproses, atau sudah disetujui.',
             ], 409);
+        }
+
+        $eligibility = $this->evaluateKpEligibility($mahasiswa->id);
+        if (!$eligibility['can_register_ta']) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Pendaftaran TA belum dibuka sebelum Kerja Praktek (KP) selesai.',
+            ], 403);
         }
 
         $validated = $this->validateForm($request);
@@ -530,7 +841,7 @@ class PendaftaranTAController extends Controller
 
     private function validateForm(Request $request): array
     {
-        return $request->validate([
+        $validated = $request->validate([
             'jalur' => ['required', Rule::in(PendaftaranTA::JALUR)],
             'konsentrasi' => ['required', Rule::in(PendaftaranTA::KONSENTRASI)],
 
@@ -550,7 +861,16 @@ class PendaftaranTAController extends Controller
                 'exists:dosens,id', new DosenAktif(),
                 'different:dosen_usulan_1_id',
             ],
+        ], [
+            'ipk.required' => 'IPK wajib diisi.',
+            'ipk.numeric' => 'IPK harus berupa angka antara 0.00 dan 4.00.',
+            'ipk.min' => 'IPK harus antara 0.00 dan 4.00.',
+            'ipk.max' => 'IPK harus antara 0.00 dan 4.00.',
         ]);
+
+        $validated['ipk'] = number_format((float) $validated['ipk'], 2, '.', '');
+
+        return $validated;
     }
 
     /**

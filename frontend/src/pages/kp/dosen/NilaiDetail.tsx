@@ -1,14 +1,14 @@
-import { useEffect, useState } from 'react';
+import { useEffect, useRef, useState } from 'react';
 import { useParams } from 'react-router-dom';
 import {
   CheckCircle2,
   Download,
   FileCheck2,
+  Loader2,
   Lock,
   Pencil,
   Printer,
   Save,
-  Send,
   Trash2,
 } from 'lucide-react';
 import { useAuth } from '../../../Auth';
@@ -20,10 +20,8 @@ import { getKpDocumentSettings } from '../staff/api';
 import { dosenKpApi, dosenSettingsApi } from './api';
 import {
   KP_GRADING_WEIGHTS,
-  buildPenilaianDocumentHtml,
   computeGradeLetter,
   computeWeightedKpScore,
-  downloadPenilaianPdf,
   getDetailedKpGrade,
   resolveKpTrackLabel,
   type KpCurriculum,
@@ -35,7 +33,6 @@ import {
   DosenConfirmPopup,
   DosenLoadError,
   DosenLoadingCard,
-  GradeDocumentPreviewModal,
   dosenBtnCls,
   dosenInputCls,
   useDosenKpSnapshot,
@@ -100,17 +97,32 @@ export function DosenNilaiDetailPage() {
 
   const [note, setNote] = useState('');
   const [saving, setSaving] = useState(false);
-  const [sending, setSending] = useState(false);
   const [deleting, setDeleting] = useState(false);
   const [useDigitalSignature, setUseDigitalSignature] = useState(true);
   const [dosenSignatureDataUri, setDosenSignatureDataUri] = useState<string | null>(null);
   const [confirmDeleteOpen, setConfirmDeleteOpen] = useState(false);
-  const [previewDoc, setPreviewDoc] = useState<StoredKpGradePayload | null>(null);
+  const [pdfUrl, setPdfUrl] = useState<string | null>(null);
+  const [pdfLoading, setPdfLoading] = useState(false);
+  const [pdfError, setPdfError] = useState('');
+  const pdfUrlRef = useRef<string | null>(null);
   const [reportPreview, setReportPreview] = useState<{
     label: string;
     fileName: string;
     url: string;
   } | null>(null);
+
+  const revokePdfUrl = () => {
+    if (pdfUrlRef.current) {
+      URL.revokeObjectURL(pdfUrlRef.current);
+      pdfUrlRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => {
+      revokePdfUrl();
+    };
+  }, []);
 
   const syncFormFromDetail = (detail: StoredKpGradePayload | null) => {
     setTrackOverride(detail?.trackType ?? null);
@@ -169,6 +181,52 @@ export function DosenNilaiDetailPage() {
     };
   }, []);
 
+  const topFormNilaiStatus =
+    advisee?.grade?.formNilaiStatus || savedDetail?.formNilaiStatus || 'MENUNGGU_TTD_KAPRODI';
+  const topShowPreview =
+    topFormNilaiStatus === 'TERKIRIM_STAF' ||
+    ((Boolean(advisee?.grade) || Boolean(savedDetail)) && !isEditing);
+  const topGradedAt = advisee?.grade?.gradedAt || savedDetail?.gradedAt || '';
+
+  useEffect(() => {
+    const pendaftaranId = advisee?.pendaftaranKpId;
+    if (!topShowPreview || !pendaftaranId) {
+      revokePdfUrl();
+      setPdfUrl(null);
+      setPdfError('');
+      return;
+    }
+    let active = true;
+    setPdfLoading(true);
+    setPdfError('');
+    dosenKpApi
+      .fetchFormNilaiPdfUrl(
+        pendaftaranId,
+        `${topFormNilaiStatus}-${topGradedAt}-${Date.now()}`,
+      )
+      .then((url) => {
+        if (!active) {
+          URL.revokeObjectURL(url);
+          return;
+        }
+        revokePdfUrl();
+        pdfUrlRef.current = url;
+        setPdfUrl(url);
+      })
+      .catch((err) => {
+        if (active) {
+          setPdfUrl(null);
+          setPdfError(err instanceof Error ? err.message : 'Gagal memuat PDF Form Nilai KP.');
+        }
+      })
+      .finally(() => {
+        if (active) setPdfLoading(false);
+      });
+    return () => {
+      active = false;
+    };
+  }, [topShowPreview, advisee?.pendaftaranKpId, topFormNilaiStatus, topGradedAt]);
+
   if (loading) return <DosenLoadingCard text="Memuat detail penilaian…" />;
 
   if (error || !data) {
@@ -189,7 +247,7 @@ export function DosenNilaiDetailPage() {
   }
 
   const activeTrackType: KpTrackType = trackOverride ?? advisee.trackType;
-  const pctLabel = (w: number) => `${Math.round(w * 100)}%`;
+  const pctLabel = (w: number) => `${Number((w * 100).toFixed(2))}%`;
 
   const rubricValues: KpRubricScores = {
     bimbinganTataTulis: Number(bimbinganTataTulis) || 0,
@@ -306,7 +364,7 @@ export function DosenNilaiDetailPage() {
         note: note.trim(),
         gradedBy: reviewer,
         gradedAt: new Date().toISOString(),
-        formNilaiStatus: 'DRAFT_DOSEN',
+        formNilaiStatus: 'MENUNGGU_TTD_KAPRODI',
         batasWaktuBimbingan,
         dosenSignatureDataUri: useDigitalSignature ? dosenSignatureDataUri : null,
         autoData: advisee.autoData,
@@ -323,8 +381,8 @@ export function DosenNilaiDetailPage() {
       await reload();
 
       showSuccess(
-        wasExisting ? 'Draft Nilai Diperbarui' : 'Draft Nilai Disimpan',
-        `${advisee.name} — ${calculatedScore} (${calculatedLetter})`,
+        wasExisting ? 'Nilai Diperbarui & Diteruskan ke Kaprodi' : 'Nilai Disimpan & Diteruskan ke Kaprodi',
+        `${advisee.name} — ${calculatedScore} (${calculatedLetter}) menunggu pengesahan Kaprodi.`,
       );
     } catch (err) {
       showError(
@@ -333,32 +391,6 @@ export function DosenNilaiDetailPage() {
       );
     } finally {
       setSaving(false);
-    }
-  };
-
-  const handleKirimKaprodi = async () => {
-    if (!effectiveDetail) return;
-    setSending(true);
-    try {
-      await dosenKpApi.kirimKaprodi(advisee.nim, useDigitalSignature);
-      const updated: StoredKpGradePayload = {
-        ...effectiveDetail,
-        formNilaiStatus: 'MENUNGGU_TTD_KAPRODI',
-        dosenSignatureDataUri: useDigitalSignature ? dosenSignatureDataUri : null,
-      };
-      setSavedDetail(updated);
-      await reload();
-      showSuccess(
-        'Dikirim ke Kaprodi',
-        `Form Nilai KP ${advisee.name} (${advisee.nim}) menunggu pengesahan Kaprodi.`,
-      );
-    } catch (err) {
-      showError(
-        'Gagal Mengirim ke Kaprodi',
-        err instanceof Error ? err.message : 'Terjadi kesalahan saat mengirim ke Kaprodi.',
-      );
-    } finally {
-      setSending(false);
     }
   };
 
@@ -413,7 +445,7 @@ export function DosenNilaiDetailPage() {
     : null;
 
   const activeFormNilaiStatus =
-    advisee.grade?.formNilaiStatus || effectiveDetail?.formNilaiStatus || 'DRAFT_DOSEN';
+    advisee.grade?.formNilaiStatus || effectiveDetail?.formNilaiStatus || 'MENUNGGU_TTD_KAPRODI';
   const isFinalizedByKaprodi = activeFormNilaiStatus === 'TERKIRIM_STAF';
   const isWaitingKaprodi = activeFormNilaiStatus === 'MENUNGGU_TTD_KAPRODI';
   const showPreviewOnly = isFinalizedByKaprodi || (Boolean(effectiveDetail) && !isEditing);
@@ -626,12 +658,27 @@ export function DosenNilaiDetailPage() {
                   )}
                 </div>
 
-                <div className="rounded-xl border border-slate-200 bg-slate-100 overflow-hidden">
-                  <iframe
-                    title="Pratinjau Form Nilai KP"
-                    srcDoc={buildPenilaianDocumentHtml(previewPayload)}
-                    className="w-full h-96 bg-white"
-                  />
+                <div className="rounded-xl border border-slate-200 bg-[#EEEEEE]/50 overflow-hidden">
+                  {pdfLoading ? (
+                    <div className="flex items-center justify-center gap-2 py-16 text-xs sm:text-sm text-slate-600">
+                      <Loader2 className="w-4 h-4 animate-spin text-[#0038BC]" />
+                      Memuat pratinjau Form Nilai KP…
+                    </div>
+                  ) : pdfError ? (
+                    <div className="p-4">
+                      <Alert t="error">{pdfError}</Alert>
+                    </div>
+                  ) : pdfUrl ? (
+                    <iframe
+                      title="Pratinjau Form Nilai KP"
+                      src={pdfUrl}
+                      className="w-full h-96 bg-white"
+                    />
+                  ) : (
+                    <div className="p-4">
+                      <Alert t="info">Pratinjau PDF Form Nilai KP belum tersedia.</Alert>
+                    </div>
+                  )}
                 </div>
 
                 {!isFinalizedByKaprodi && (
@@ -672,11 +719,18 @@ export function DosenNilaiDetailPage() {
               <div className="flex flex-wrap items-center gap-2">
                 <button
                   type="button"
-                  onClick={() => previewPayload && downloadPenilaianPdf(previewPayload)}
-                  className={actionOutlineCls}
+                  disabled={!pdfUrl}
+                  onClick={() => {
+                    if (!pdfUrl) return;
+                    const a = document.createElement('a');
+                    a.href = pdfUrl;
+                    a.download = `Form_Nilai_KP_${advisee.nim}.pdf`;
+                    a.click();
+                  }}
+                  className={`${actionOutlineCls} disabled:opacity-50`}
                 >
                   <Printer className="w-4 h-4 text-[#EF8F00]" />
-                  Cetak PDF
+                  Unduh PDF
                 </button>
                 {!isFinalizedByKaprodi && (
                   <button
@@ -689,17 +743,6 @@ export function DosenNilaiDetailPage() {
                   >
                     <Pencil className="w-4 h-4 text-[#0038BC]" />
                     Edit
-                  </button>
-                )}
-                {!isFinalizedByKaprodi && !isWaitingKaprodi && (
-                  <button
-                    type="button"
-                    disabled={sending}
-                    onClick={() => void handleKirimKaprodi()}
-                    className={dosenBtnCls.save}
-                  >
-                    <Send className="w-4 h-4" />
-                    {sending ? 'Mengirim…' : 'Kirim ke Kaprodi'}
                   </button>
                 )}
               </div>
@@ -955,8 +998,6 @@ export function DosenNilaiDetailPage() {
           </div>
         </div>
       )}
-
-      <GradeDocumentPreviewModal detail={previewDoc} onClose={() => setPreviewDoc(null)} />
 
       <DosenConfirmPopup
         open={confirmDeleteOpen}

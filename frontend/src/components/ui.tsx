@@ -1,4 +1,4 @@
-import React, { ReactNode, useState, useRef } from 'react';
+import React, { ReactNode, useCallback, useEffect, useLayoutEffect, useRef, useState } from 'react';
 import { FileText, Upload, X } from 'lucide-react';
 import { Status } from '../types';
 export { Footer } from './Footer';
@@ -80,6 +80,74 @@ export function Field({
     </label>
   );
 }
+
+/* ═══════════ AUTO-EXPANDING TEXTAREA ═══════════ */
+
+/** Textarea yang otomatis menyesuaikan tinggi sesuai isi tanpa scrollbar internal. */
+export const AutoTextarea = React.forwardRef<
+  HTMLTextAreaElement,
+  React.TextareaHTMLAttributes<HTMLTextAreaElement>
+>(function AutoTextarea(
+  { className = '', value, rows = 2, style, onInput, onChange, ...props },
+  ref,
+) {
+  const innerRef = useRef<HTMLTextAreaElement | null>(null);
+  const lastWidthRef = useRef<number>(0);
+
+  const resize = useCallback((el: HTMLTextAreaElement | null) => {
+    if (!el) return;
+    el.style.height = 'auto';
+    el.style.height = `${el.scrollHeight}px`;
+  }, []);
+
+  useLayoutEffect(() => {
+    resize(innerRef.current);
+  }, [value, resize]);
+
+  useEffect(() => {
+    const el = innerRef.current;
+    if (!el || typeof ResizeObserver === 'undefined') return;
+    lastWidthRef.current = el.clientWidth;
+    const observer = new ResizeObserver(() => {
+      const w = el.clientWidth;
+      if (w !== lastWidthRef.current) {
+        lastWidthRef.current = w;
+        resize(el);
+      }
+    });
+    observer.observe(el);
+    return () => observer.disconnect();
+  }, [resize]);
+
+  const setRefs = useCallback(
+    (node: HTMLTextAreaElement | null) => {
+      innerRef.current = node;
+      if (typeof ref === 'function') ref(node);
+      else if (ref) ref.current = node;
+      if (node) resize(node);
+    },
+    [ref, resize],
+  );
+
+  return (
+    <textarea
+      {...props}
+      ref={setRefs}
+      rows={rows}
+      value={value}
+      style={{ overflowY: 'hidden', resize: 'none', ...style }}
+      className={`overflow-hidden resize-none ${className}`}
+      onInput={(e) => {
+        resize(e.currentTarget);
+        onInput?.(e);
+      }}
+      onChange={(e) => {
+        resize(e.currentTarget);
+        onChange?.(e);
+      }}
+    />
+  );
+});
 
 /* ═══════════ FILE FIELD (Compact + Simetris + MIME PDF) ═══════════ */
 

@@ -1,15 +1,10 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
-import { AlertTriangle, ArrowLeft, Download, X } from 'lucide-react';
+import { useCallback, useEffect, useState } from 'react';
+import { AlertTriangle, ArrowLeft } from 'lucide-react';
 import { useAuth } from '../../../Auth';
 import { Alert } from '../../../components/ui';
-import { DsPrimaryButton, DsSectionCard } from '../../../components/DesignSystem';
+import { DsSectionCard } from '../../../components/DesignSystem';
 import { HttpError } from '../../../lib/http';
 import { dosenKpApi, type DosenKpSnapshot } from './api';
-import {
-  buildPenilaianDocumentHtml,
-  downloadPenilaianPdf,
-  type StoredKpGradePayload,
-} from './penilaianKp';
 
 /* ───────────────────────── Gaya Konsisten KP Dosen ───────────────────────── */
 
@@ -283,88 +278,6 @@ export function DosenConfirmPopup({
           >
             {loading ? 'Memproses…' : confirmLabel}
           </button>
-        </div>
-      </div>
-    </div>
-  );
-}
-
-export function GradeDocumentPreviewModal({
-  detail,
-  onClose,
-}: {
-  detail: StoredKpGradePayload | null;
-  onClose: () => void;
-}) {
-  useEffect(() => {
-    if (!detail) return;
-    const onKeyDown = (e: KeyboardEvent) => {
-      if (e.key === 'Escape') onClose();
-    };
-    window.addEventListener('keydown', onKeyDown);
-    return () => window.removeEventListener('keydown', onKeyDown);
-  }, [detail, onClose]);
-
-  const srcDoc = useMemo(
-    () => (detail ? buildPenilaianDocumentHtml(detail, false) : ''),
-    [detail],
-  );
-
-  if (!detail) return null;
-
-  return (
-    <div
-      className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/55 p-3 sm:p-4"
-      role="dialog"
-      aria-modal="true"
-      aria-label="Pratinjau Formulir Penilaian KP"
-      onClick={onClose}
-    >
-      <div
-        className="w-full max-w-4xl rounded-2xl bg-white p-4 sm:p-5 shadow-2xl border border-slate-200 space-y-3"
-        onClick={(e) => e.stopPropagation()}
-      >
-        <div className="flex items-center justify-between gap-3 border-b border-slate-200 pb-3">
-          <div className="min-w-0">
-            <h3 className="text-base sm:text-lg font-bold text-[#1d399c] truncate">
-              Formulir Penilaian Kerja Praktek
-            </h3>
-            <p className="text-xs text-slate-500 truncate">
-              {detail.autoData.nama} ({detail.autoData.nim}) • {detail.jalurKp} • Kurikulum{' '}
-              {detail.curriculum}
-            </p>
-          </div>
-          <button
-            type="button"
-            onClick={onClose}
-            aria-label="Tutup"
-            className="rounded-lg p-1.5 text-slate-500 hover:bg-blue-50 hover:text-blue-700 active:bg-blue-100/70 transition cursor-pointer focus:outline-none focus-visible:ring-2 focus-visible:ring-blue-300"
-          >
-            <X className="w-4 h-4" />
-          </button>
-        </div>
-
-        <div className="rounded-xl border border-slate-200 bg-slate-100 overflow-hidden">
-          <iframe
-            title="Pratinjau Formulir Penilaian KP"
-            srcDoc={srcDoc}
-            className="h-[65vh] w-full bg-white"
-          />
-        </div>
-
-        <div className="flex justify-end gap-2.5 pt-1">
-          <button type="button" onClick={onClose} className={dosenBtnCls.outlineBlue}>
-            Tutup
-          </button>
-          <DsPrimaryButton
-            type="button"
-            onClick={() => {
-              downloadPenilaianPdf(detail);
-            }}
-          >
-            <Download className="w-4 h-4" />
-            Unduh / Cetak PDF
-          </DsPrimaryButton>
         </div>
       </div>
     </div>

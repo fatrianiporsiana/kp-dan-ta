@@ -7,11 +7,10 @@ use App\Models\DokumenKP;
 use App\Models\PendaftaranKP;
 use App\Models\PenilaianKP;
 use App\Models\User;
-use App\Support\KonversiNilai;
-use App\Support\PdfRenderer;
+use App\Support\FormNilaiKpPdf;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
-use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\DB;
 use Illuminate\Support\Facades\Storage;
 
 class KaprodiNilaiController extends Controller
@@ -19,10 +18,29 @@ class KaprodiNilaiController extends Controller
     public function index(Request $request): JsonResponse
     {
         $rows = PenilaianKP::query()
+            ->select([
+                'id',
+                'pendaftaran_kp_id',
+                'skema_penilaian_id',
+                'nilai_komponen',
+                'nilai_akhir',
+                'huruf',
+                'catatan',
+                'form_nilai_status',
+                'signed_by_kaprodi',
+                'kaprodi_signed_at',
+                'batas_waktu_bimbingan',
+                'finalized_at',
+                'updated_at',
+            ])
             ->with([
+                'pendaftaranKP:id,mahasiswa_id,jenis_kp,judul_kp,nama_perusahaan,alamat,nomor_telepon,email_widyatama,kartu_bimbingan_selesai',
+                'pendaftaranKP.mahasiswa:id,user_id',
                 'pendaftaranKP.mahasiswa.user:id,name,nomor_induk,email',
-                'pendaftaranKP.pembimbing.dosen.user:id,name,signature_path,use_signature_form_nilai',
-                'skema.komponen',
+                'pendaftaranKP.pembimbing:id,pendaftaran_kp_id,dosen_id',
+                'pendaftaranKP.pembimbing.dosen:id,user_id',
+                'pendaftaranKP.pembimbing.dosen.user:id,name',
+                'skema:id,kode',
             ])
             ->whereIn('form_nilai_status', ['MENUNGGU_TTD_KAPRODI', 'TERKIRIM_STAF'])
             ->orderByRaw("CASE WHEN form_nilai_status = 'MENUNGGU_TTD_KAPRODI' THEN 0 ELSE 1 END")
@@ -59,22 +77,6 @@ class KaprodiNilaiController extends Controller
 
     public function sahkan(Request $request, string $nim): JsonResponse
     {
-        $penilaian = $this->findByNim($nim);
-
-        if (!$penilaian) {
-            return response()->json([
-                'success' => false,
-                'message' => 'Data Form Nilai KP tidak ditemukan.',
-            ], 404);
-        }
-
-        if ($penilaian->form_nilai_status === 'TERKIRIM_STAF') {
-            return response()->json([
-                'success' => false,
-                'message' => 'Form Nilai KP ini sudah disahkan dan dikirim ke Staf.',
-            ], 409);
-        }
-
         $validated = $request->validate([
             'use_signature' => ['sometimes', 'boolean'],
         ]);
@@ -84,21 +86,56 @@ class KaprodiNilaiController extends Controller
             ? (bool) $validated['use_signature']
             : true;
 
-        $now = now();
-        $penilaian->update([
-            'status' => 'FINAL',
-            'form_nilai_status' => 'TERKIRIM_STAF',
-            'signed_by_kaprodi' => $kaprodiUser->name,
-            'kaprodi_signed_at' => $now,
-            'finalized_at' => $now,
-        ]);
+        $result = DB::transaction(function () use ($nim, $kaprodiUser, $useKaprodiSignature) {
+            $penilaian = PenilaianKP::query()
+                ->with([
+                    'pendaftaranKP.mahasiswa.user',
+                    'pendaftaranKP.pembimbing.dosen.user',
+                    'skema.komponen',
+                ])
+                ->whereHas('pendaftaranKP.mahasiswa.user', fn ($q) => $q->where('nomor_induk', $nim))
+                ->latest('id')
+                ->lockForUpdate()
+                ->first();
 
-        $penilaian->refresh();
-        $this->generateFinalFormNilaiPdf($penilaian, $kaprodiUser, $useKaprodiSignature);
+            if (!$penilaian) {
+                return ['status' => 404, 'penilaian' => null, 'already' => false];
+            }
+
+            if ($penilaian->form_nilai_status === 'TERKIRIM_STAF' && $penilaian->status === 'FINAL') {
+                return ['status' => 200, 'penilaian' => $penilaian, 'already' => true];
+            }
+
+            $now = now();
+            $penilaian->update([
+                'status' => 'FINAL',
+                'form_nilai_status' => 'TERKIRIM_STAF',
+                'signed_by_kaprodi' => $kaprodiUser->name,
+                'kaprodi_signed_at' => $now,
+                'finalized_at' => $now,
+            ]);
+
+            $penilaian->refresh();
+            $this->generateFinalFormNilaiPdf($penilaian, $kaprodiUser, $useKaprodiSignature);
+
+            return ['status' => 200, 'penilaian' => $penilaian, 'already' => false];
+        });
+
+        if ($result['status'] === 404 || !$result['penilaian']) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Data Form Nilai KP tidak ditemukan.',
+            ], 404);
+        }
+
+        /** @var PenilaianKP $penilaian */
+        $penilaian = $result['penilaian'];
 
         return response()->json([
             'success' => true,
-            'message' => 'Form Nilai KP berhasil disahkan dan dikirim ke Staf serta dipublikasikan ke Mahasiswa.',
+            'message' => $result['already']
+                ? 'Form Nilai KP sudah disahkan dan dikirim ke Staf.'
+                : 'Form Nilai KP berhasil disahkan dan dikirim ke Staf serta dipublikasikan ke Mahasiswa.',
             'data' => $this->formatItem($penilaian->fresh([
                 'pendaftaranKP.mahasiswa.user',
                 'pendaftaranKP.pembimbing.dosen.user',
@@ -111,9 +148,13 @@ class KaprodiNilaiController extends Controller
     {
         return PenilaianKP::query()
             ->with([
-                'pendaftaranKP.mahasiswa.user',
-                'pendaftaranKP.pembimbing.dosen.user',
-                'skema.komponen',
+                'pendaftaranKP:id,mahasiswa_id,jenis_kp,judul_kp,nama_perusahaan,alamat,nomor_telepon,email_widyatama,kartu_bimbingan_selesai',
+                'pendaftaranKP.mahasiswa:id,user_id',
+                'pendaftaranKP.mahasiswa.user:id,name,nomor_induk,email',
+                'pendaftaranKP.pembimbing:id,pendaftaran_kp_id,dosen_id',
+                'pendaftaranKP.pembimbing.dosen:id,user_id',
+                'pendaftaranKP.pembimbing.dosen.user:id,name',
+                'skema:id,kode',
             ])
             ->whereHas('pendaftaranKP.mahasiswa.user', fn ($q) => $q->where('nomor_induk', $nim))
             ->latest('id')
@@ -148,21 +189,13 @@ class KaprodiNilaiController extends Controller
             ];
         }
 
-        $dosenSig = null;
-        if ($dosenUser?->use_signature_form_nilai && $dosenUser->signature_path && Storage::disk('local')->exists($dosenUser->signature_path)) {
-            $dosenSig = 'data:image/png;base64,' . base64_encode(
-                (string) Storage::disk('local')->get($dosenUser->signature_path)
-            );
-        }
-
-        $kaprodiSig = null;
-        if ($kaprodiUser?->signature_path && Storage::disk('local')->exists($kaprodiUser->signature_path)) {
-            $kaprodiSig = 'data:image/png;base64,' . base64_encode(
-                (string) Storage::disk('local')->get($kaprodiUser->signature_path)
-            );
-        }
+        $hasKaprodiSignature = (bool) (
+            $kaprodiUser?->signature_path
+            && Storage::disk('local')->exists($kaprodiUser->signature_path)
+        );
 
         return [
+            'pendaftaranKpId' => $pendaftaran?->id,
             'nim' => $mhsUser?->nomor_induk ?? '',
             'nama' => $mhsUser?->name ?? '-',
             'curriculum' => $skema?->kode === 'kp-2019' ? '2019' : '2024',
@@ -179,8 +212,9 @@ class KaprodiNilaiController extends Controller
                 ?? $pendaftaran?->kartu_bimbingan_selesai?->format('Y-m-d'),
             'gradedBy' => $dosenUser?->name ?? '-',
             'gradedAt' => ($penilaian->finalized_at ?? $penilaian->updated_at)?->toIso8601String(),
-            'dosenSignatureDataUri' => $dosenSig,
-            'kaprodiSignatureDataUri' => $kaprodiSig,
+            'hasKaprodiSignature' => $hasKaprodiSignature,
+            'dosenSignatureDataUri' => null,
+            'kaprodiSignatureDataUri' => null,
             'autoData' => [
                 'nama' => $mhsUser?->name ?? '-',
                 'nim' => $mhsUser?->nomor_induk ?? '',
@@ -202,53 +236,14 @@ class KaprodiNilaiController extends Controller
     ): void {
         try {
             $pendaftaran = $penilaian->pendaftaranKP;
-            $skema = $penilaian->skema;
-            $nilaiPerKode = collect($penilaian->nilai_komponen ?? [])->pluck('nilai', 'kode');
-            $mahasiswa = $pendaftaran->mahasiswa?->user;
-            $dosenUser = $pendaftaran->pembimbing?->dosen?->user;
+            $pdfBytes = FormNilaiKpPdf::renderBytes(
+                $pendaftaran,
+                $kaprodiUser,
+                null,
+                $useKaprodiSignature,
+            );
 
-            $dosenSig = null;
-            if ($dosenUser?->use_signature_form_nilai && $dosenUser->signature_path && Storage::disk('local')->exists($dosenUser->signature_path)) {
-                $dosenSig = 'data:image/png;base64,' . base64_encode(
-                    (string) Storage::disk('local')->get($dosenUser->signature_path)
-                );
-            }
-
-            $kaprodiSig = null;
-            if ($useKaprodiSignature && $kaprodiUser->signature_path && Storage::disk('local')->exists($kaprodiUser->signature_path)) {
-                $kaprodiSig = 'data:image/png;base64,' . base64_encode(
-                    (string) Storage::disk('local')->get($kaprodiUser->signature_path)
-                );
-            }
-
-            $tanggalId = fn ($tanggal) => $tanggal
-                ? Carbon::parse($tanggal)->locale('id')->translatedFormat('j F Y')
-                : '';
-
-            $pdfBytes = PdfRenderer::render('pdf.formulir-nilai-kp', [
-                'prodi' => config('prodi.nama', 'Informatika'),
-                'kota' => config('prodi.kota', 'Bandung'),
-                'namaKaprodi' => $kaprodiUser->name,
-                'mahasiswa' => $mahasiswa,
-                'pendaftaran' => $pendaftaran,
-                'pembimbingKampus' => $dosenUser?->name,
-                'skema' => $skema,
-                'komponen' => $skema ? $skema->komponen->map(fn ($k) => [
-                    'nama' => $k->nama,
-                    'bobot' => $k->bobot,
-                    'nilai' => $nilaiPerKode[$k->kode] ?? null,
-                ])->all() : [],
-                'formatKurikulum2019' => $skema?->kode === 'kp-2019',
-                'penilaian' => $penilaian,
-                'skala' => KonversiNilai::SKALA,
-                'draft' => false,
-                'dosenSignatureDataUri' => $dosenSig,
-                'kaprodiSignatureDataUri' => $kaprodiSig,
-                'tanggalCetak' => $tanggalId($penilaian->finalized_at ?? now()),
-                'tanggal' => $tanggalId,
-            ]);
-
-            $nim = $mahasiswa?->nomor_induk ?? $pendaftaran->id;
+            $nim = $pendaftaran->mahasiswa?->user?->nomor_induk ?? $pendaftaran->id;
             $ts = now()->timestamp;
             $fileName = "Form_Nilai_KP_{$nim}_v{$ts}.pdf";
             $path = "kp/form-nilai/{$pendaftaran->id}_final_{$ts}.pdf";

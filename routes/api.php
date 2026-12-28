@@ -11,6 +11,7 @@ use App\Http\Controllers\Api\DosenKpController;
 use App\Http\Controllers\Api\DosenSettingsController;
 use App\Http\Controllers\Api\KaprodiNilaiController;
 use App\Http\Controllers\Api\KaprodiPlottingController;
+use App\Http\Controllers\Api\ProdiSettingsController;
 use App\Http\Controllers\Api\DokumenPdfKPController;
 use App\Http\Controllers\Api\FormulirPermohonanController;
 use App\Http\Controllers\Api\LogbookKPController;
@@ -21,6 +22,7 @@ use App\Http\Controllers\Api\DokumenKPDownloadController;
 use App\Http\Controllers\Api\PendaftaranTAController;
 use App\Http\Controllers\Api\PenilaianKPController;
 use App\Http\Controllers\Api\PenilaianSidangTAController;
+use App\Http\Controllers\Api\PenyelesaianTAController;
 use App\Http\Controllers\Api\PerpanjanganTAController;
 use App\Http\Controllers\Api\PengajuanSidangTAController;
 use App\Http\Controllers\Api\JadwalSidangTAController;
@@ -131,7 +133,17 @@ Route::prefix('kp/prodi')
         Route::get('/nilai', [KaprodiNilaiController::class, 'index']);
         Route::get('/nilai/{nim}', [KaprodiNilaiController::class, 'show']);
         Route::post('/nilai/{nim}/sahkan', [KaprodiNilaiController::class, 'sahkan']);
+
+        Route::get('/pengaturan', [ProdiSettingsController::class, 'show']);
+        Route::put('/pengaturan', [ProdiSettingsController::class, 'update']);
+        Route::get('/pengaturan/signature', [ProdiSettingsController::class, 'showSignature']);
+        Route::post('/pengaturan/signature', [ProdiSettingsController::class, 'uploadSignature']);
+        Route::delete('/pengaturan/signature', [ProdiSettingsController::class, 'deleteSignature']);
     });
+
+// Endpoint PDF Form Nilai KP kanonik (Prodi & Staff memakai satu sumber PDF resmi)
+Route::get('/kp/prodi/nilai/{pendaftaran}/pdf', [DokumenPdfKPController::class, 'formulirNilaiResmi'])
+    ->middleware(['auth:sanctum', 'role:staff,kaprodi,sekprodi']);
 
 
 Route::prefix('kp')
@@ -257,10 +269,13 @@ Route::prefix('kp')
         Route::get('/staff/penilaian/{pendaftaran}', [PenilaianKPController::class, 'showForStaff']);
 
         // Dokumen PDF
-        Route::get('/staff/penilaian/{pendaftaran}/pdf', [DokumenPdfKPController::class, 'formulirNilaiStaff']);
+        Route::get('/staff/penilaian/{pendaftaran}/pdf', [DokumenPdfKPController::class, 'formulirNilaiResmi']);
         Route::get('/staff/pendaftaran/{pendaftaran}/logbook/pdf', [DokumenPdfKPController::class, 'logbookStaff']);
         Route::get('/staff/pendaftaran/{pendaftaran}/kartu-bimbingan/pdf', [DokumenPdfKPController::class, 'kartuBimbingan']);
         Route::patch('/staff/pendaftaran/{pendaftaran}/kartu-bimbingan', [PendaftaranKPController::class, 'saveKartuBimbinganPeriod']);
+        Route::post('/staff/kartu-bimbingan/bulk-generate', [PendaftaranKPController::class, 'bulkGenerateKartuBimbingan']);
+        Route::get('/staff/pengaturan/periode-bimbingan', [PendaftaranKPController::class, 'getPeriodeBimbinganSettings']);
+        Route::put('/staff/pengaturan/periode-bimbingan', [PendaftaranKPController::class, 'savePeriodeBimbinganSettings']);
         Route::get('/staff/pendaftaran/{pendaftaran}/formulir/pdf', [FormulirPermohonanController::class, 'kpStaff']);
     });
 
@@ -341,6 +356,7 @@ Route::prefix('ta')
     ->middleware(['auth:sanctum', 'role:mahasiswa'])
     ->group(function () {
         Route::get('/lampiran', [PendaftaranTAController::class, 'lampiran']);
+        Route::get('/mahasiswa/snapshot', [PendaftaranTAController::class, 'snapshotForMahasiswa']);
         Route::get('/pendaftaran/isian-awal', [PendaftaranTAController::class, 'isianAwal']);
         Route::get('/pendaftaran/formulir/pdf', [FormulirPermohonanController::class, 'taMahasiswa']);
 
@@ -370,6 +386,10 @@ Route::prefix('ta')
 
         // Hasil sidang (setelah ditetapkan ketua sidang)
         Route::get('/sidang/hasil', [PenilaianSidangTAController::class, 'hasilMahasiswa']);
+
+        Route::get('/penyelesaian', [PenyelesaianTAController::class, 'index']);
+        Route::post('/penyelesaian/tahap-1', [PenyelesaianTAController::class, 'submitTahap1']);
+        Route::post('/penyelesaian/tahap-2', [PenyelesaianTAController::class, 'submitTahap2']);
     });
 
 Route::prefix('ta')

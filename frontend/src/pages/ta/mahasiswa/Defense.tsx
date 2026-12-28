@@ -8,6 +8,7 @@ import {
   DsSectionCard,
   DsStepIndicator,
 } from '../../../components/DesignSystem';
+import { AutoTextarea } from '../../../components/ui';
 import {
   Alert,
   Field,
@@ -21,8 +22,7 @@ import {
   UploadFileCard,
   createFilePreviewTarget,
   defenseAttachments,
-  inputCls,
-  missingAttachments,
+  filledInputCls,
   scrollToFirstError,
   taPath,
   useDraft,
@@ -31,8 +31,6 @@ import {
   type PreviewTarget,
 } from './shared';
 import {
-  PORTAL_AKADEMIK_URL,
-  getKpPrefillForTa,
   taApi,
   type DefenseData,
   type Regular,
@@ -82,6 +80,7 @@ function validateData(f: FormState): Record<string, string> {
 export default function Defense() {
   const { data, loading, error, reload } = useSnapshot();
   const [form, setForm, clearDraft] = useDraft<FormState>(DRAFT_KEY, EMPTY);
+  const [jurnalBerbayar, setJurnalBerbayar] = useState(false);
   const [files, setFiles] = useState<Record<string, File | null>>({});
   const [errors, setErrors] = useState<Record<string, string>>({});
   const [agreed, setAgreed] = useState(false);
@@ -94,12 +93,14 @@ export default function Defense() {
 
   const existing = data?.defense;
   const rejected = existing?.status === 'REJECTED';
+  const isDraft = existing?.rawStatus === 'DRAFT';
+  const canEditExisting = rejected || isDraft;
   const reg = data?.registration;
   const track = reg?.track ?? 'SKRIPSI';
   const regular: Regular = reg?.regular ?? 'A';
 
   useEffect(() => {
-    if (rejected && existing) {
+    if (canEditExisting && existing) {
       setForm({
         address: existing.data.address,
         birthPlace: existing.data.birthPlace,
@@ -110,28 +111,55 @@ export default function Defense() {
         gpa: existing.data.gpa,
         toefl: existing.data.toeflScore,
       });
+      setJurnalBerbayar(Boolean(existing.jurnalBerbayar));
       return;
     }
     if (!existing && data?.profile.npm) {
-      const kpPrefill = getKpPrefillForTa(data.profile.npm);
+      let active = true;
       setForm((prev) => ({
-        address: prev.address || reg?.address || kpPrefill.address,
-        birthPlace: prev.birthPlace || reg?.birthPlace || kpPrefill.birthPlace,
-        birthDate: prev.birthDate || reg?.birthDate || kpPrefill.birthDate,
-        phone: prev.phone || reg?.phone || kpPrefill.phone,
-        email: prev.email || reg?.email || kpPrefill.email,
+        address: prev.address || reg?.address || '',
+        birthPlace: prev.birthPlace || reg?.birthPlace || '',
+        birthDate: prev.birthDate || reg?.birthDate || '',
+        phone: prev.phone || reg?.phone || '',
+        email: prev.email || reg?.email || '',
         title: prev.title || reg?.title || '',
-        gpa: prev.gpa || reg?.gpa || kpPrefill.gpa,
+        gpa: prev.gpa || reg?.gpa || '',
         toefl: prev.toefl || reg?.toeflScore || '',
       }));
+      if (!reg) {
+        void taApi.getInitialPrefill().then((kpPrefill) => {
+          if (!active) return;
+          setForm((prev) => ({
+            ...prev,
+            address: prev.address || kpPrefill.address,
+            birthPlace: prev.birthPlace || kpPrefill.birthPlace,
+            birthDate: prev.birthDate || kpPrefill.birthDate,
+            phone: prev.phone || kpPrefill.phone,
+            email: prev.email || kpPrefill.email,
+            gpa: prev.gpa || kpPrefill.gpa,
+          }));
+        });
+      }
+      return () => {
+        active = false;
+      };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rejected, reg?.submittedAt, data?.profile.npm]);
+  }, [canEditExisting, reg?.submittedAt, data?.profile.npm]);
 
   const defs = useMemo(() => defenseAttachments(regular), [regular]);
   const isJurnal = track === 'JURNAL';
+  const journalDefs = useMemo(
+    () =>
+      isJurnal
+        ? JOURNAL_EXTRA_ATTACHMENTS.filter(
+            (d) => d.key !== 'buktiBayarJurnal' || jurnalBerbayar,
+          )
+        : [],
+    [isJurnal, jurnalBerbayar],
+  );
 
-  if (loading) return <LoadingCard text="Memuat pengajuan sidang…" />;
+  if (loading) return <LoadingCard text="Memuat data sidang…" />;
   if (error || !data)
     return (
       <Page>
@@ -144,17 +172,17 @@ export default function Defense() {
     setErrors((p) => ({ ...p, [k]: '' }));
   };
 
-  if (existing && !rejected) {
+  if (existing && !canEditExisting) {
     return (
       <Page>
-        <PageHeader title="Pengajuan Sidang" />
+        <PageHeader title="Sidang" />
         <Alert
           tone="info"
           title="Dokumen sidang sudah diajukan"
           action={
             <Link
               to={taPath('status-sidang')}
-              className="rounded-xl bg-[#1d399c] px-3.5 py-2 text-xs sm:text-sm font-bold text-white hover:bg-[#162c7a]"
+              className="rounded-xl bg-[#0038BC] px-3.5 py-2 text-xs sm:text-sm font-bold text-white hover:bg-[#002c96]"
             >
               Lihat Status
             </Link>
@@ -167,12 +195,24 @@ export default function Defense() {
     );
   }
 
+  const findMissingDefenseFiles = (list: AttachmentDef[]): Record<string, string> => {
+    const errs: Record<string, string> = {};
+    list.forEach((d) => {
+      const hasNew = Boolean(files[d.key]);
+      const hasExisting = Boolean(canEditExisting && existing?.files?.[d.key]?.name);
+      if (!hasNew && !hasExisting) {
+        errs[d.key] = 'Berkas wajib diunggah.';
+      }
+    });
+    return errs;
+  };
+
   const nextFromStep1 = () => {
     const e = validateData(form);
     setErrors(e);
     if (Object.values(e).some(Boolean)) {
       scrollToFirstError();
-      showError('Data Belum Lengkap', 'Periksa kembali data pengajuan sidang yang ditandai merah.');
+      showError('Data Belum Lengkap', 'Periksa kembali data sidang yang ditandai merah.');
       return;
     }
     setStep(1);
@@ -180,12 +220,12 @@ export default function Defense() {
 
   const nextFromStep2 = () => {
     const e: Record<string, string> = {};
-    Object.assign(e, missingAttachments(defs, files));
-    if (isJurnal) Object.assign(e, missingAttachments(JOURNAL_EXTRA_ATTACHMENTS, files));
+    Object.assign(e, findMissingDefenseFiles(defs));
+    if (isJurnal) Object.assign(e, findMissingDefenseFiles(journalDefs));
     setErrors(e);
     if (Object.values(e).some(Boolean)) {
       scrollToFirstError();
-      showError('Lampiran Belum Lengkap', 'Pastikan seluruh berkas wajib pengajuan sidang telah diunggah.');
+      showError('Lampiran Belum Lengkap', 'Pastikan seluruh berkas wajib sidang telah diunggah.');
       return;
     }
     setStep(2);
@@ -193,8 +233,8 @@ export default function Defense() {
 
   const submit = async () => {
     const e = validateData(form);
-    Object.assign(e, missingAttachments(defs, files));
-    if (isJurnal) Object.assign(e, missingAttachments(JOURNAL_EXTRA_ATTACHMENTS, files));
+    Object.assign(e, findMissingDefenseFiles(defs));
+    if (isJurnal) Object.assign(e, findMissingDefenseFiles(journalDefs));
     if (!aktaConfirmed) e.aktaConfirmed = 'Centang pernyataan keaslian Akta Kelahiran.';
     if (!agreed) e.agreed = 'Centang pernyataan sebelum mengirim.';
     setErrors(e);
@@ -210,7 +250,7 @@ export default function Defense() {
     setSubmitting(true);
     setSubmitError(undefined);
     try {
-      const defenseData: DefenseData = {
+      const defenseData: DefenseData & { jurnalBerbayar?: boolean } = {
         address: form.address.trim(),
         birthPlace: form.birthPlace.trim(),
         birthDate: form.birthDate,
@@ -219,18 +259,26 @@ export default function Defense() {
         title: form.title.trim(),
         gpa: form.gpa.replace(',', '.'),
         toeflScore: form.toefl,
+        jurnalBerbayar: isJurnal ? jurnalBerbayar : false,
       };
-      await taApi.submitDefense(defenseData, files as Record<string, File>);
+      await taApi.submitDefense(
+        defenseData,
+        files as Record<string, File>,
+        canEditExisting ? existing?.id : undefined,
+      );
       clearDraft();
       await reload();
       showSuccess(
-        'Pengajuan Sidang Terkirim',
-        'Dokumen pengajuan sidang Anda telah dikirim dan menunggu verifikasi Staff.',
+        'Pendaftaran Sidang Terkirim',
+        'Dokumen sidang Anda telah dikirim dan menunggu konfirmasi pembimbing serta verifikasi Staff.',
       );
-    } catch {
-      const msg = 'Pengajuan gagal dikirim. Coba lagi.';
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Pendaftaran sidang gagal dikirim. Coba lagi.';
       setSubmitError(msg);
-      showError('Gagal Mengirim Pengajuan', msg);
+      showError('Gagal Mengirim Sidang', msg);
     } finally {
       setSubmitting(false);
     }
@@ -240,12 +288,14 @@ export default function Defense() {
     <div className="grid gap-4 md:grid-cols-2">
       {list.map((d, i) => {
         const picked = files[d.key] || null;
+        const savedName = canEditExisting ? existing?.files?.[d.key]?.name || '' : '';
+        const shownName = picked?.name || savedName;
         return (
           <div key={d.key} data-error={errors[d.key] ? 'true' : undefined}>
             <UploadFileCard
               label={`${i + 1}. ${d.label}`}
               helperText={d.hint}
-              fileName={picked?.name || ''}
+              fileName={shownName}
               allowImage={d.accept !== 'pdf'}
               maxMb={d.maxMB}
               onSelectFile={(f, errMsg) => {
@@ -279,214 +329,205 @@ export default function Defense() {
   );
 
   return (
-    <div className="max-w-3xl mx-auto space-y-5">
-      <Alert
-        tone="info"
-        title="Reminder Portal Akademik"
-        action={
-          <a
-            href={PORTAL_AKADEMIK_URL}
-            target="_blank"
-            rel="noopener noreferrer"
-            className="rounded-xl bg-[#e07016] px-3 py-1.5 text-xs sm:text-sm font-bold text-white hover:bg-[#c66010]"
-          >
-            Buka Portal
-          </a>
-        }
-      >
-        Pastikan tidak ada tanggungan administrasi di Portal Akademik sebelum sidang.
-      </Alert>
-
-      {rejected && <RejectionNote note={existing?.staffNote} title="Dokumen sidang ditolak" />}
-
-      <DsSectionCard className="p-4 sm:p-5">
-        <DsStepIndicator steps={DEFENSE_STEPS} currentIndex={step} />
-      </DsSectionCard>
-
-      {step === 0 && (
-        <DsSectionCard className="space-y-5">
-          <div className="flex flex-wrap items-center justify-between gap-2 border-b border-slate-200 pb-3">
-            <div className="flex items-center gap-3">
-              <span className="rounded-xl bg-orange-50 text-[#e07016] p-2.5">
-                <CalendarClock className="w-5 h-5" />
-              </span>
-              <div>
-                <h2 className="font-bold text-base sm:text-lg text-[#1d399c]">
-                  Langkah 1 — Data Pengajuan Sidang
-                </h2>
-                <p className="text-xs text-slate-500">
-                  Data &amp; jalur TA ditarik otomatis dari pendaftaran awal dan tetap dapat disesuaikan.
-                </p>
-              </div>
-            </div>
-            <span className="rounded-full border border-blue-200 bg-blue-50 px-3 py-1 text-xs font-bold text-[#0038BC]">
-              Jalur: {isJurnal ? 'Jurnal Mandiri' : 'Skripsi'} · Reg. {regular}
-            </span>
-          </div>
-
-          <div className="grid gap-4 md:grid-cols-2">
-            <Field label="Alamat lengkap" required error={errors.address} className="md:col-span-2">
-              <textarea rows={2} className={inputCls} value={form.address} onChange={(e) => set('address', e.target.value)} />
-            </Field>
-            <Field label="Tempat lahir" required error={errors.birthPlace}>
-              <input className={inputCls} value={form.birthPlace} onChange={(e) => set('birthPlace', e.target.value)} />
-            </Field>
-            <Field label="Tanggal lahir" required error={errors.birthDate}>
-              <input
-                type="date"
-                className={inputCls}
-                value={form.birthDate}
-                max={new Date().toISOString().slice(0, 10)}
-                onChange={(e) => set('birthDate', e.target.value)}
-              />
-            </Field>
-            <Field label="No. telepon / HP" required error={errors.phone}>
-              <input
-                type="tel"
-                className={inputCls}
-                placeholder="+62812... / +65..."
-                value={form.phone}
-                onChange={(e) => set('phone', e.target.value)}
-              />
-            </Field>
-            <Field label="Email" required error={errors.email}>
-              <input type="email" className={inputCls} value={form.email} onChange={(e) => set('email', e.target.value)} />
-            </Field>
-            <Field label="Judul TA" required error={errors.title} className="md:col-span-2">
-              <textarea rows={2} className={inputCls} value={form.title} onChange={(e) => set('title', e.target.value)} />
-            </Field>
-            <Field label="IPK terakhir" required error={errors.gpa}>
-              <input inputMode="decimal" className={inputCls} value={form.gpa} onChange={(e) => set('gpa', e.target.value)} />
-            </Field>
-            <Field label="Skor TOEFL (min. 450)" required error={errors.toefl}>
-              <input
-                inputMode="numeric"
-                className={inputCls}
-                value={form.toefl}
-                onChange={(e) => set('toefl', e.target.value.replace(/\D/g, ''))}
-              />
-            </Field>
-          </div>
-
-          <div className="flex justify-end pt-2">
-            <DsPrimaryButton onClick={nextFromStep1}>
-              <span>Selanjutnya</span>
-              <ArrowRight className="h-4 w-4" />
-            </DsPrimaryButton>
-          </div>
-        </DsSectionCard>
-      )}
-
-      {step === 1 && (
-        <div className="space-y-5">
-          <DsSectionCard className="space-y-4">
-            <div className="flex items-center gap-3 border-b border-slate-200 pb-3">
-              <span className="rounded-xl bg-orange-50 text-[#e07016] p-2.5">
-                <CalendarClock className="w-5 h-5" />
-              </span>
-              <h2 className="font-bold text-base sm:text-lg text-[#1d399c]">
-                Langkah 2 — Lampiran Wajib
-              </h2>
-            </div>
-            {renderUploadGrid(defs)}
-          </DsSectionCard>
-
-          {isJurnal && (
-            <DsSectionCard className="space-y-4">
-              <h3 className="font-bold text-sm sm:text-base text-[#1d399c]">
-                Lampiran Tambahan (Jalur Jurnal)
-              </h3>
-              {renderUploadGrid(JOURNAL_EXTRA_ATTACHMENTS)}
-            </DsSectionCard>
-          )}
-
-          <div className="flex justify-between gap-3">
-            <DsOutlineButton onClick={() => setStep(0)}>
-              <ArrowLeft className="h-4 w-4" />
-              Sebelumnya
-            </DsOutlineButton>
-            <DsPrimaryButton onClick={nextFromStep2}>
-              <span>Selanjutnya</span>
-              <ArrowRight className="h-4 w-4" />
-            </DsPrimaryButton>
-          </div>
-        </div>
-      )}
-
-      {step === 2 && (
-        <DsSectionCard className="space-y-5">
-          <div className="flex items-center gap-3 border-b border-slate-200 pb-3">
-            <span className="rounded-xl bg-orange-50 text-[#e07016] p-2.5">
+    <div className="max-w-3xl mx-auto">
+      <DsSectionCard className="p-4 sm:p-6 border border-slate-200 bg-white shadow-lg rounded-3xl space-y-5">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
+          <div className="flex items-center gap-3">
+            <span className="rounded-xl bg-[#EF8F00]/10 text-[#EF8F00] p-2.5">
               <CalendarClock className="w-5 h-5" />
             </span>
-            <h2 className="font-bold text-base sm:text-lg text-[#1d399c]">
-              Langkah 3 — Konfirmasi &amp; Kirim
-            </h2>
+            <div>
+              <h2 className="font-bold text-base sm:text-lg text-[#0038BC]">
+                Sidang Tugas Akhir
+              </h2>
+            </div>
           </div>
+          <span className="rounded-full border border-[#0038BC]/25 bg-[#0038BC]/5 px-3 py-1 text-xs font-bold text-[#0038BC]">
+            Jalur: {isJurnal ? 'Jurnal Mandiri' : 'Skripsi'} · Reg. {regular}
+          </span>
+        </div>
 
-          <div className="rounded-xl border border-slate-200 bg-slate-50/70 p-4 text-xs sm:text-sm space-y-1.5">
-            <p><b>Judul TA:</b> {form.title}</p>
-            <p><b>IPK / TOEFL:</b> {form.gpa} / {form.toefl}</p>
-            <p><b>No. HP / Email:</b> {form.phone} • {form.email}</p>
+        <DsStepIndicator steps={DEFENSE_STEPS} currentIndex={step} />
+
+        {rejected && <RejectionNote note={existing?.staffNote} title="Dokumen sidang ditolak" />}
+
+        {step === 0 && (
+          <div className="border-t border-slate-200 pt-5 space-y-5">
+            <div className="grid gap-4 md:grid-cols-2">
+              <Field label="Alamat lengkap" required error={errors.address} className="md:col-span-2">
+                <AutoTextarea
+                  rows={2}
+                  className={filledInputCls(form.address)}
+                  value={form.address}
+                  onChange={(e) => set('address', e.target.value)}
+                />
+              </Field>
+              <Field label="Tempat lahir" required error={errors.birthPlace}>
+                <input className={filledInputCls(form.birthPlace)} value={form.birthPlace} onChange={(e) => set('birthPlace', e.target.value)} />
+              </Field>
+              <Field label="Tanggal lahir" required error={errors.birthDate}>
+                <input
+                  type="date"
+                  className={filledInputCls(form.birthDate)}
+                  value={form.birthDate}
+                  max={new Date().toISOString().slice(0, 10)}
+                  onChange={(e) => set('birthDate', e.target.value)}
+                />
+              </Field>
+              <Field label="No. telepon / HP" required error={errors.phone}>
+                <input
+                  type="tel"
+                  className={filledInputCls(form.phone)}
+                  placeholder="+62812... / +65..."
+                  value={form.phone}
+                  onChange={(e) => set('phone', e.target.value)}
+                />
+              </Field>
+              <Field label="Email" required error={errors.email}>
+                <input type="email" className={filledInputCls(form.email)} value={form.email} onChange={(e) => set('email', e.target.value)} />
+              </Field>
+              <Field label="Judul TA" required error={errors.title} className="md:col-span-2">
+                <AutoTextarea
+                  rows={2}
+                  className={filledInputCls(form.title)}
+                  value={form.title}
+                  onChange={(e) => set('title', e.target.value)}
+                />
+              </Field>
+              <Field label="IPK terakhir" required error={errors.gpa}>
+                <input inputMode="decimal" className={filledInputCls(form.gpa)} value={form.gpa} onChange={(e) => set('gpa', e.target.value)} />
+              </Field>
+              <Field label="Skor TOEFL (min. 450)" required error={errors.toefl}>
+                <input
+                  inputMode="numeric"
+                  className={filledInputCls(form.toefl)}
+                  value={form.toefl}
+                  onChange={(e) => set('toefl', e.target.value.replace(/\D/g, ''))}
+                />
+              </Field>
+            </div>
+
+            <div className="flex justify-end border-t border-slate-200 pt-4">
+              <DsPrimaryButton onClick={nextFromStep1}>
+                <span>Selanjutnya</span>
+                <ArrowRight className="h-4 w-4" />
+              </DsPrimaryButton>
+            </div>
           </div>
+        )}
 
-          <div data-error={errors.aktaConfirmed ? 'true' : undefined}>
-            <label className="flex items-start gap-3 text-sm text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={aktaConfirmed}
-                onChange={(e) => {
-                  setAktaConfirmed(e.target.checked);
-                  setErrors((p) => ({ ...p, aktaConfirmed: '' }));
-                }}
-                className="mt-0.5 h-4 w-4 accent-[#0038BC]"
-              />
-              <span>
-                <b>Konfirmasi Akta Kelahiran:</b> Saya menyatakan scan Akta Kelahiran yang diunggah
-                asli, terbaca jelas, dan sesuai dengan data resmi (KTP/Ijazah).
-              </span>
-            </label>
-            {errors.aktaConfirmed && (
-              <p role="alert" className="mt-1 text-xs text-red-600">
-                {errors.aktaConfirmed}
-              </p>
+        {step === 1 && (
+          <div className="border-t border-slate-200 pt-5 space-y-5">
+            <div className="space-y-4">
+              <h3 className="font-bold text-sm sm:text-base text-[#0038BC]">
+                Lampiran Wajib Sidang
+              </h3>
+              {renderUploadGrid(defs)}
+            </div>
+
+            {isJurnal && (
+              <div className="rounded-2xl border border-slate-200 bg-[#EEEEEE]/50 p-4 space-y-4">
+                <div className="flex flex-wrap items-center justify-between gap-2">
+                  <h3 className="font-bold text-sm sm:text-base text-[#0038BC]">
+                    Lampiran Tambahan (Jalur Jurnal)
+                  </h3>
+                  <label className="inline-flex items-center gap-2 text-xs sm:text-sm font-medium text-slate-700 cursor-pointer">
+                    <input
+                      type="checkbox"
+                      checked={jurnalBerbayar}
+                      onChange={(e) => setJurnalBerbayar(e.target.checked)}
+                      className="h-4 w-4 accent-[#EF8F00]"
+                    />
+                    Jurnal berbayar (lampirkan bukti bayar)
+                  </label>
+                </div>
+                {renderUploadGrid(journalDefs)}
+              </div>
             )}
-          </div>
 
-          <div data-error={errors.agreed ? 'true' : undefined}>
-            <label className="flex items-start gap-3 text-sm text-slate-700 cursor-pointer">
-              <input
-                type="checkbox"
-                checked={agreed}
-                onChange={(e) => {
-                  setAgreed(e.target.checked);
-                  setErrors((p) => ({ ...p, agreed: '' }));
-                }}
-                className="mt-0.5 h-4 w-4 accent-[#e07016]"
-              />
-              Saya menyatakan seluruh data dan berkas yang diunggah adalah benar.
-            </label>
-            {errors.agreed && (
-              <p role="alert" className="mt-1 text-xs text-red-600">
-                {errors.agreed}
-              </p>
-            )}
+            <div className="flex justify-between gap-3 border-t border-slate-200 pt-4">
+              <DsOutlineButton onClick={() => setStep(0)}>
+                <ArrowLeft className="h-4 w-4" />
+                Sebelumnya
+              </DsOutlineButton>
+              <DsPrimaryButton onClick={nextFromStep2}>
+                <span>Selanjutnya</span>
+                <ArrowRight className="h-4 w-4" />
+              </DsPrimaryButton>
+            </div>
           </div>
+        )}
 
-          {submitError && <Alert tone="danger">{submitError}</Alert>}
+        {step === 2 && (
+          <div className="border-t border-slate-200 pt-5 space-y-5">
+            <h3 className="font-bold text-sm sm:text-base text-[#0038BC]">
+              Konfirmasi &amp; Kirim Sidang
+            </h3>
 
-          <div className="flex flex-wrap justify-between gap-3 pt-1">
-            <DsOutlineButton onClick={() => setStep(1)}>
-              <ArrowLeft className="h-4 w-4" />
-              Sebelumnya
-            </DsOutlineButton>
-            <DsPrimaryButton loading={submitting} onClick={() => void submit()}>
-              <Send className="h-4 w-4" aria-hidden />
-              Kirim Pengajuan Sidang
-            </DsPrimaryButton>
+            <div className="rounded-2xl border border-slate-200 bg-[#EEEEEE]/50 p-4 text-xs sm:text-sm space-y-1.5">
+              <p><b>Judul TA:</b> {form.title}</p>
+              <p><b>IPK / TOEFL:</b> {form.gpa} / {form.toefl}</p>
+              <p><b>No. HP / Email:</b> {form.phone} • {form.email}</p>
+            </div>
+
+            <div data-error={errors.aktaConfirmed ? 'true' : undefined}>
+              <label className="flex items-start gap-3 text-sm text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={aktaConfirmed}
+                  onChange={(e) => {
+                    setAktaConfirmed(e.target.checked);
+                    setErrors((p) => ({ ...p, aktaConfirmed: '' }));
+                  }}
+                  className="mt-0.5 h-4 w-4 accent-[#0038BC]"
+                />
+                <span>
+                  <b>Konfirmasi Akta Kelahiran:</b> Saya menyatakan scan Akta Kelahiran yang diunggah
+                  asli, terbaca jelas, dan sesuai dengan data resmi (KTP/Ijazah).
+                </span>
+              </label>
+              {errors.aktaConfirmed && (
+                <p role="alert" className="mt-1 text-xs text-red-600">
+                  {errors.aktaConfirmed}
+                </p>
+              )}
+            </div>
+
+            <div data-error={errors.agreed ? 'true' : undefined}>
+              <label className="flex items-start gap-3 text-sm text-slate-700 cursor-pointer">
+                <input
+                  type="checkbox"
+                  checked={agreed}
+                  onChange={(e) => {
+                    setAgreed(e.target.checked);
+                    setErrors((p) => ({ ...p, agreed: '' }));
+                  }}
+                  className="mt-0.5 h-4 w-4 accent-[#EF8F00]"
+                />
+                Saya menyatakan seluruh data dan berkas yang diunggah adalah benar.
+              </label>
+              {errors.agreed && (
+                <p role="alert" className="mt-1 text-xs text-red-600">
+                  {errors.agreed}
+                </p>
+              )}
+            </div>
+
+            {submitError && <Alert tone="danger">{submitError}</Alert>}
+
+            <div className="flex flex-wrap justify-between gap-3 border-t border-slate-200 pt-4">
+              <DsOutlineButton onClick={() => setStep(1)}>
+                <ArrowLeft className="h-4 w-4" />
+                Sebelumnya
+              </DsOutlineButton>
+              <DsPrimaryButton loading={submitting} onClick={() => void submit()}>
+                <Send className="h-4 w-4" aria-hidden />
+                Kirim Sidang
+              </DsPrimaryButton>
+            </div>
           </div>
-        </DsSectionCard>
-      )}
+        )}
+      </DsSectionCard>
 
       <FileReaderModal preview={filePreview} onClose={() => setFilePreview(null)} />
       <ActionPopup popup={popup} onClose={closePopup} />

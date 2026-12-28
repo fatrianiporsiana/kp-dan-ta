@@ -89,6 +89,13 @@ export function useSnapshot() {
 
   useEffect(() => {
     void reload();
+    const onMutated = () => {
+      void reload();
+    };
+    window.addEventListener('ta:mutated', onMutated);
+    return () => {
+      window.removeEventListener('ta:mutated', onMutated);
+    };
   }, [reload]);
 
   return { data, loading, error, reload };
@@ -268,6 +275,11 @@ export function DownloadLink({ href, children }: { href: string; children: React
 
 export const inputCls =
   'block w-full rounded-md border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 placeholder:text-slate-400 focus:border-blue-700 focus:outline-none focus:ring-2 focus:ring-blue-200 disabled:bg-slate-100 disabled:text-slate-500 read-only:bg-slate-100 read-only:text-slate-600';
+
+export const filledInputCls = (val?: string | null) =>
+  val && val.trim()
+    ? `${inputCls} !border-[#0038BC]/50 !bg-[#0038BC]/[0.04]`
+    : inputCls;
 
 export function Field({
   label,

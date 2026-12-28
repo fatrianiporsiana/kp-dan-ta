@@ -341,11 +341,34 @@ export default function App() {
             <Route index element={<ProdiDashboard />} />
             <Route path="penetapan-dosen" element={<ProdiPenetapanDosen />} />
             <Route path="penetapan-dosen/:nim" element={<ProdiPlottingDetail />} />
-            <Route path="rekap-kp" element={<ProdiRekapKP />} />
-            <Route path="pengesahan-nilai-kp" element={<KaprodiPengesahanNilaiListPage />} />
+            <Route path="rekap-kp">
+              <Route index element={<ProdiRekapKP />} />
+              <Route
+                path=":nim/pendaftaran"
+                element={<KpStaffRekapPendaftaranDetail basePath="/app/prodi/rekap-kp" />}
+              />
+              <Route
+                path=":nim/perpanjangan"
+                element={<KpStaffRekapPerpanjanganDetail basePath="/app/prodi/rekap-kp" />}
+              />
+              <Route
+                path=":nim/penyelesaian"
+                element={<KpStaffRekapCompletionDetail basePath="/app/prodi/rekap-kp" />}
+              />
+              <Route
+                path=":nim/nilai"
+                element={<KpStaffRekapNilaiDetail basePath="/app/prodi/rekap-kp" />}
+              />
+            </Route>
+            <Route path="nilai" element={<KaprodiPengesahanNilaiListPage />} />
+            <Route path="nilai/:nim" element={<KaprodiPengesahanNilaiDetailPage />} />
+            <Route
+              path="pengesahan-nilai-kp"
+              element={<Navigate to="/app/prodi/nilai" replace />}
+            />
             <Route
               path="pengesahan-nilai-kp/:nim"
-              element={<KaprodiPengesahanNilaiDetailPage />}
+              element={<Navigate to="/app/prodi/nilai" replace />}
             />
             <Route path="pengaturan" element={<KaprodiPengaturanPage />} />
             <Route path="notifikasi" element={<Notifications />} />

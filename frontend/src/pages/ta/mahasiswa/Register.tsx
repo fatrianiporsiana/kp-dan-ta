@@ -9,6 +9,7 @@ import {
 } from 'lucide-react';
 import { Link } from 'react-router-dom';
 import { ActionPopup, useActionPopup } from '../../../components/ActionPopup';
+import { AutoTextarea } from '../../../components/ui';
 import {
   DsOutlineButton,
   DsPrimaryButton,
@@ -29,6 +30,7 @@ import {
   RejectionNote,
   UploadFileCard,
   createFilePreviewTarget,
+  filledInputCls,
   inputCls,
   missingAttachments,
   registrationAttachments,
@@ -41,13 +43,12 @@ import {
 } from './shared';
 import {
   buildTaFormDocFromRegistration,
-  getKpPrefillForTa,
   taApi,
   type Regular,
   type Registration,
   type Track,
 } from './api';
-import { isTaActivationAllowedForStudent } from '../staff/api';
+import { getTaDocumentSettings } from '../staff/api';
 
 interface FormState {
   track: Track | '';
@@ -116,9 +117,14 @@ function validateData(f: FormState): Record<string, string> {
   if (f.sup1 && f.sup2 && f.sup1 === f.sup2) {
     e.sup2 = 'Usulan kedua harus berbeda dari usulan pertama.';
   }
-  const gpa = Number(f.gpa.replace(',', '.'));
-  if (!f.gpa || Number.isNaN(gpa) || gpa < 0 || gpa > 4) e.gpa = 'IPK harus antara 0 dan 4.';
-  if (f.toefl && (Number(f.toefl) < 0 || Number(f.toefl) > 677)) e.toefl = 'Skor TOEFL ITP 0–677.';
+  const gpaStr = f.gpa.replace(',', '.').trim();
+  const gpa = Number(gpaStr);
+  if (!gpaStr || Number.isNaN(gpa) || gpa < 0 || gpa > 4) {
+    e.gpa = 'IPK harus antara 0.00 dan 4.00.';
+  }
+  if (!f.toefl || Number.isNaN(Number(f.toefl)) || Number(f.toefl) < 0 || Number(f.toefl) > 677) {
+    e.toefl = 'Skor TOEFL ITP 0–677.';
+  }
   return e;
 }
 
@@ -140,29 +146,36 @@ export default function Register() {
 
   const existing = data?.registration;
   const rejected = existing?.status === 'REJECTED';
-  const taActivation = data?.profile.npm
-    ? isTaActivationAllowedForStudent(data.profile.npm)
-    : { allowed: true, kpCompleted: true, allowOverride: false };
+  const isDraft = existing?.rawStatus === 'DRAFT';
+  const canEditExisting = rejected || isDraft;
+  const staffOverride = Boolean(getTaDocumentSettings().izinkanTaTanpaKpSelesai);
+  const canRegisterTa = Boolean(data?.canRegisterTa || data?.kpCompleted || staffOverride);
 
   useEffect(() => {
-    if (rejected && existing) {
+    if (canEditExisting && existing) {
       setForm(fromRegistration(existing));
       return;
     }
     if (!existing && data?.profile.npm) {
-      const kpPrefill = getKpPrefillForTa(data.profile.npm);
-      setForm((prev) => ({
-        ...prev,
-        address: prev.address || kpPrefill.address,
-        birthPlace: prev.birthPlace || kpPrefill.birthPlace,
-        birthDate: prev.birthDate || kpPrefill.birthDate,
-        phone: prev.phone || kpPrefill.phone,
-        email: prev.email || kpPrefill.email,
-        gpa: prev.gpa || kpPrefill.gpa,
-      }));
+      let active = true;
+      void taApi.getInitialPrefill().then((kpPrefill) => {
+        if (!active) return;
+        setForm((prev) => ({
+          ...prev,
+          address: prev.address || kpPrefill.address,
+          birthPlace: prev.birthPlace || kpPrefill.birthPlace,
+          birthDate: prev.birthDate || kpPrefill.birthDate,
+          phone: prev.phone || kpPrefill.phone,
+          email: prev.email || kpPrefill.email,
+          gpa: prev.gpa || kpPrefill.gpa,
+        }));
+      });
+      return () => {
+        active = false;
+      };
     }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-  }, [rejected, data?.profile.npm]);
+  }, [canEditExisting, data?.profile.npm]);
 
   const defs = useMemo(() => registrationAttachments(form.track, form.regular), [form.track, form.regular]);
 
@@ -180,7 +193,7 @@ export default function Register() {
     setErrors((p) => ({ ...p, [k]: '' }));
   };
 
-  if (!existing && !taActivation.allowed) {
+  if (!existing && !canRegisterTa) {
     return (
       <Page>
         <PageHeader title="Pendaftaran Tugas Akhir" />
@@ -191,7 +204,7 @@ export default function Register() {
     );
   }
 
-  if (existing && !rejected) {
+  if (existing && !canEditExisting) {
     return (
       <Page>
         <PageHeader title="Pendaftaran Tugas Akhir" />
@@ -201,7 +214,7 @@ export default function Register() {
           action={
             <Link
               to={taPath('status-pendaftaran')}
-              className="rounded-xl bg-[#1d399c] px-3.5 py-2 text-xs sm:text-sm font-bold text-white hover:bg-[#162c7a]"
+              className="rounded-xl bg-[#0038BC] px-3.5 py-2 text-xs sm:text-sm font-bold text-white hover:bg-[#002c96]"
             >
               Lihat Status
             </Link>
@@ -241,6 +254,10 @@ export default function Register() {
 
     setSubmitting(true);
     setSubmitError(undefined);
+    const normalizedGpa = Number(form.gpa.replace(',', '.')).toFixed(2);
+    if (normalizedGpa !== form.gpa) {
+      set('gpa', normalizedGpa);
+    }
     try {
       await taApi.submitRegistration(
         {
@@ -253,10 +270,11 @@ export default function Register() {
           email: form.email.trim(),
           title: form.title.trim(),
           proposedSupervisors: [form.sup1, form.sup2],
-          gpa: form.gpa.replace(',', '.'),
+          gpa: normalizedGpa,
           toeflScore: form.toefl,
         },
         files as Record<string, File>,
+        canEditExisting ? existing?.id : undefined,
       );
       clearDraft();
       await reload();
@@ -264,8 +282,11 @@ export default function Register() {
         'Pendaftaran TA Terkirim',
         'Pendaftaran dan form otomatis TA Anda berhasil dikirim ke Staff untuk diverifikasi.',
       );
-    } catch {
-      const msg = 'Pendaftaran gagal dikirim. Data Anda tidak hilang, silakan coba lagi.';
+    } catch (err) {
+      const msg =
+        err instanceof Error && err.message
+          ? err.message
+          : 'Pendaftaran gagal dikirim. Data Anda tidak hilang, silakan coba lagi.';
       setSubmitError(msg);
       showError('Gagal Mengirim Pendaftaran', msg);
     } finally {
@@ -296,18 +317,15 @@ export default function Register() {
 
   return (
     <div className="max-w-3xl mx-auto">
-      <DsSectionCard className="space-y-5">
+      <DsSectionCard className="p-4 sm:p-6 border border-slate-200 bg-white shadow-lg rounded-3xl space-y-5">
         <div className="flex items-center gap-3 border-b border-slate-200 pb-3">
-          <span className="rounded-xl bg-orange-50 text-[#EF8F00] p-2.5">
+          <span className="rounded-xl bg-[#EF8F00]/10 text-[#EF8F00] p-2.5">
             <FilePlus2 className="w-5 h-5" />
           </span>
           <div>
             <h2 className="font-bold text-base sm:text-lg text-[#0038BC]">
               Pendaftaran Tugas Akhir
             </h2>
-            <p className="text-xs text-slate-500">
-              Data pribadi dari KP terisi otomatis bila tersedia dan tetap dapat diedit.
-            </p>
           </div>
         </div>
 
@@ -319,7 +337,13 @@ export default function Register() {
         {step === 0 && (
           <div className="border-t border-slate-200 pt-5 space-y-5">
 
-          <div className="space-y-4 rounded-2xl border border-slate-200 bg-slate-50/50 p-4 divide-y divide-slate-200">
+          <div
+            className={`space-y-4 rounded-2xl border p-4 divide-y divide-slate-200 transition-colors ${
+              form.track && form.regular
+                ? 'border-[#0038BC]/50 bg-[#0038BC]/[0.04]'
+                : 'border-slate-200 bg-[#EEEEEE]/50'
+            }`}
+          >
             <div className="pb-2">
               <OptionGroup<Track>
                 legend="Jalur Tugas Akhir"
@@ -356,9 +380,9 @@ export default function Register() {
             </Field>
 
             <Field label="Alamat Tempat Tinggal Sekarang" required error={errors.address} className="sm:col-span-2">
-              <textarea
+              <AutoTextarea
                 rows={2}
-                className={inputCls}
+                className={filledInputCls(form.address)}
                 value={form.address}
                 onChange={(e) => set('address', e.target.value)}
               />
@@ -366,7 +390,7 @@ export default function Register() {
 
             <Field label="Tempat Lahir" required error={errors.birthPlace}>
               <input
-                className={inputCls}
+                className={filledInputCls(form.birthPlace)}
                 value={form.birthPlace}
                 onChange={(e) => set('birthPlace', e.target.value)}
               />
@@ -374,7 +398,7 @@ export default function Register() {
             <Field label="Tanggal Lahir" required error={errors.birthDate}>
               <input
                 type="date"
-                className={inputCls}
+                className={filledInputCls(form.birthDate)}
                 value={form.birthDate}
                 max={new Date().toISOString().slice(0, 10)}
                 onChange={(e) => set('birthDate', e.target.value)}
@@ -384,7 +408,7 @@ export default function Register() {
             <Field label="Email Widyatama (@widyatama.ac.id)" required error={errors.email}>
               <input
                 type="email"
-                className={inputCls}
+                className={filledInputCls(form.email)}
                 value={form.email}
                 onChange={(e) => set('email', e.target.value)}
               />
@@ -393,7 +417,7 @@ export default function Register() {
               <input
                 type="tel"
                 inputMode="tel"
-                className={inputCls}
+                className={filledInputCls(form.phone)}
                 placeholder="+62812... / +65..."
                 value={form.phone}
                 onChange={(e) => set('phone', e.target.value)}
@@ -403,10 +427,32 @@ export default function Register() {
             <Field label="IPK Terakhir" required error={errors.gpa}>
               <input
                 inputMode="decimal"
-                className={inputCls}
+                className={filledInputCls(form.gpa)}
                 placeholder="3.45"
                 value={form.gpa}
-                onChange={(e) => set('gpa', e.target.value)}
+                onChange={(e) => {
+                  const cleaned = e.target.value.replace(',', '.').replace(/[^0-9.]/g, '');
+                  const parts = cleaned.split('.');
+                  const next =
+                    parts.length > 1
+                      ? `${parts[0]}.${parts.slice(1).join('').slice(0, 2)}`
+                      : cleaned;
+                  set('gpa', next);
+                  const num = Number(next);
+                  if (next && !Number.isNaN(num) && (num < 0 || num > 4)) {
+                    setErrors((p) => ({ ...p, gpa: 'IPK harus antara 0.00 dan 4.00.' }));
+                  }
+                }}
+                onBlur={() => {
+                  const raw = form.gpa.replace(',', '.').trim();
+                  if (!raw) return;
+                  const num = Number(raw);
+                  if (Number.isNaN(num) || num < 0 || num > 4) {
+                    setErrors((p) => ({ ...p, gpa: 'IPK harus antara 0.00 dan 4.00.' }));
+                    return;
+                  }
+                  set('gpa', num.toFixed(2));
+                }}
               />
             </Field>
             <Field
@@ -416,16 +462,16 @@ export default function Register() {
             >
               <input
                 inputMode="numeric"
-                className={inputCls}
+                className={filledInputCls(form.toefl)}
                 value={form.toefl}
                 onChange={(e) => set('toefl', e.target.value.replace(/\D/g, ''))}
               />
             </Field>
 
             <Field label="Judul TA (Rencana Topik)" required error={errors.title} className="sm:col-span-2">
-              <textarea
+              <AutoTextarea
                 rows={2}
-                className={inputCls}
+                className={filledInputCls(form.title)}
                 value={form.title}
                 onChange={(e) => set('title', e.target.value)}
               />
@@ -433,7 +479,7 @@ export default function Register() {
 
             <Field label="Usulan Dosen Pembimbing 1" required error={errors.sup1}>
               <select
-                className={inputCls}
+                className={filledInputCls(form.sup1)}
                 value={form.sup1}
                 onChange={(e) => set('sup1', e.target.value)}
               >
@@ -443,7 +489,7 @@ export default function Register() {
             </Field>
             <Field label="Usulan Dosen Pembimbing 2 (Opsional)" error={errors.sup2}>
               <select
-                className={inputCls}
+                className={filledInputCls(form.sup2)}
                 value={form.sup2}
                 onChange={(e) => set('sup2', e.target.value)}
               >

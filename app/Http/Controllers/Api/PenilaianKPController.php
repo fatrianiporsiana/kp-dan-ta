@@ -25,10 +25,13 @@ use Illuminate\Validation\ValidationException;
 class PenilaianKPController extends Controller
 {
     private const RELASI = [
-        'mahasiswa.user',
-        'pembimbing.dosen.user',
+        'mahasiswa:id,user_id',
+        'mahasiswa.user:id,name,nomor_induk,email',
+        'pembimbing:id,pendaftaran_kp_id,dosen_id',
+        'pembimbing.dosen:id,user_id',
+        'pembimbing.dosen.user:id,name',
         'penilaian.skema.komponen',
-        'penyelesaian',
+        'penyelesaian:id,pendaftaran_kp_id,status,tahap',
     ];
 
     /* =========================================================

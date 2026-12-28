@@ -63,7 +63,7 @@ const MENU_TA_M: M = [
   ['/app/ta', 'Dashboard', LayoutDashboard],
   ['/app/ta/pendaftaran', 'Pendaftaran', FilePlus2],
   ['/app/ta/perpanjangan', 'Perpanjangan', CalendarPlus],
-  ['/app/ta/pengajuan-sidang', 'Pengajuan Sidang', CalendarClock],
+  ['/app/ta/pengajuan-sidang', 'Sidang', CalendarClock],
   ['/app/ta/penyelesaian', 'Penyelesaian', FileCheck2],
   ['/app/ta/nilai', 'Nilai', Award],
 ];
@@ -93,7 +93,7 @@ const MENU_PRODI: M = [
   ['/app/prodi', 'Dashboard', LayoutDashboard],
   ['/app/prodi/penetapan-dosen', 'Plotting', UserCheck],
   ['/app/prodi/rekap-kp', 'Rekap', BarChart3],
-  ['/app/prodi/pengesahan-nilai-kp', 'Pengesahan Nilai', FileCheck2],
+  ['/app/prodi/nilai', 'Nilai', Award],
   ['/app/prodi/pengaturan', 'Pengaturan', Settings],
 ];
 
@@ -239,7 +239,7 @@ export default function Layout() {
         ? MENU_PRODI
         : MENU_PRODI.filter(
             ([to]) =>
-              to !== '/app/prodi/pengesahan-nilai-kp' && to !== '/app/prodi/pengaturan',
+              to !== '/app/prodi/nilai' && to !== '/app/prodi/pengaturan',
           )
       : role === 'mahasiswa' && mod === 'kp'
       ? menuKpMahasiswa

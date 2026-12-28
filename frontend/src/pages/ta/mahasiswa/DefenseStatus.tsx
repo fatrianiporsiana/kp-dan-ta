@@ -24,7 +24,7 @@ export default function DefenseStatus() {
   const { data, loading, error, reload } = useSnapshot();
   const { popup, closePopup } = useActionPopup();
 
-  if (loading) return <LoadingCard text="Memuat status pengajuan sidang…" />;
+  if (loading) return <LoadingCard text="Memuat status sidang…" />;
   if (error || !data)
     return (
       <Page>
@@ -37,16 +37,16 @@ export default function DefenseStatus() {
   if (!defense) {
     return (
       <Page>
-        <PageHeader title="Status Pengajuan Sidang" />
+        <PageHeader title="Status Sidang" />
         <EmptyState
-          title="Belum ada pengajuan sidang"
+          title="Belum ada pendaftaran sidang"
           action={
             <Link to={taPath('pengajuan-sidang')} className={linkBtn}>
-              Ajukan Sidang
+              Daftar Sidang
             </Link>
           }
         >
-          Anda belum mengirim dokumen pengajuan sidang.
+          Anda belum mengirim dokumen sidang.
         </EmptyState>
       </Page>
     );
@@ -61,8 +61,8 @@ export default function DefenseStatus() {
               <CalendarClock className="w-5 h-5" />
             </span>
             <div>
-              <h2 className="font-bold text-base sm:text-lg text-[#1d399c]">
-                Status Pengajuan Sidang
+              <h2 className="font-bold text-base sm:text-lg text-[#0038BC]">
+                Status Sidang
               </h2>
               <p className="text-xs text-slate-500">Dikirim pada {fmtDate(defense.submittedAt)}</p>
             </div>

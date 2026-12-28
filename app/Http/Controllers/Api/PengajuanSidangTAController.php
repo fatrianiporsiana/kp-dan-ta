@@ -27,10 +27,17 @@ use Illuminate\Validation\Rule;
 class PengajuanSidangTAController extends Controller
 {
     private const RELASI = [
-        'pendaftaranTA.mahasiswa.user',
-        'pendaftaranTA.pembimbing.dosen.user',
-        'dokumen',
-        'jadwal.penguji.dosen.user',
+        'pendaftaranTA:id,mahasiswa_id,jalur,konsentrasi',
+        'pendaftaranTA.mahasiswa:id,user_id',
+        'pendaftaranTA.mahasiswa.user:id,name,nomor_induk,email',
+        'pendaftaranTA.pembimbing:id,pendaftaran_ta_id,dosen_id,peran',
+        'pendaftaranTA.pembimbing.dosen:id,user_id',
+        'pendaftaranTA.pembimbing.dosen.user:id,name,nomor_induk,email',
+        'dokumen:id,pengajuan_sidang_ta_id,jenis,nama_file,ukuran,mime_type,created_at',
+        'jadwal:id,pengajuan_sidang_ta_id,tanggal,waktu_mulai,waktu_selesai,ruang',
+        'jadwal.penguji:id,jadwal_sidang_ta_id,dosen_id,urutan',
+        'jadwal.penguji.dosen:id,user_id',
+        'jadwal.penguji.dosen.user:id,name,nomor_induk,email',
     ];
 
     /*

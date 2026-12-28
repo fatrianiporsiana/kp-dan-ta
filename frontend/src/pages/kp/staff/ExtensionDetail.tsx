@@ -50,9 +50,11 @@ function InfoRow({
 export default function ExtensionDetail({
   backTo = '/app/perpanjangan-kp',
   backLabel = 'Kembali ke Daftar Perpanjangan',
+  headerTabs,
 }: {
   backTo?: string;
   backLabel?: string;
+  headerTabs?: React.ReactNode;
 } = {}) {
   const { nim = '' } = useParams<{ nim: string }>();
   const nav = useNavigate();
@@ -169,16 +171,19 @@ export default function ExtensionDetail({
       {feedback && <Alert t={feedback.type}>{feedback.msg}</Alert>}
 
       <DsSectionCard className="p-5 sm:p-6 border border-slate-200 bg-white space-y-6">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4">
-          <div className="min-w-0">
-            <h2 className="text-lg sm:text-xl font-bold text-[#0038BC] leading-tight">
-              Detail Perpanjangan KP — {student.name}
-            </h2>
-            <p className="text-xs text-slate-500 font-mono tabular-nums mt-1">
-              NPM: {student.nim} • Jalur: {student.regData?.jalurKp || 'Magang'}
-            </p>
+        <div className="border-b border-slate-200">
+          <div className={`flex flex-wrap items-start justify-between gap-3 ${headerTabs ? 'pb-3' : 'pb-4'}`}>
+            <div className="min-w-0">
+              <h2 className="text-lg sm:text-xl font-bold text-[#0038BC] leading-tight">
+                Detail Perpanjangan KP — {student.name}
+              </h2>
+              <p className="text-xs text-slate-500 font-mono tabular-nums mt-1">
+                NPM: {student.nim} • Jalur: {student.regData?.jalurKp || 'Magang'}
+              </p>
+            </div>
+            {student.extStatus && <Badge s={student.extStatus} />}
           </div>
-          {student.extStatus && <Badge s={student.extStatus} />}
+          {headerTabs}
         </div>
 
         <section className="space-y-2">

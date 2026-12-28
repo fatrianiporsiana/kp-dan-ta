@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState } from 'react';
 import { BookOpen, Download, Send, CheckCircle2, Clock, Eye } from 'lucide-react';
-import { Badge, Alert } from '../../../components/ui';
+import { Badge, Alert, AutoTextarea } from '../../../components/ui';
 import { DsSectionCard, DsPrimaryButton } from '../../../components/DesignSystem';
 import { ActionPopup, useActionPopup } from '../../../components/ActionPopup';
 import { useAuth } from '../../../Auth';
@@ -223,7 +223,7 @@ export function Logbook() {
             <label className="block text-xs font-semibold text-slate-700 mb-1">
               Deskripsi Masalah / Kegiatan <span className="text-red-600">*</span>
             </label>
-            <textarea
+            <AutoTextarea
               rows={2}
               value={aktivitas}
               onChange={(e) => setAktivitas(e.target.value)}
@@ -236,7 +236,7 @@ export function Logbook() {
             <label className="block text-xs font-semibold text-slate-700 mb-1">
               Proses Penyelesaian <span className="text-red-600">*</span>
             </label>
-            <textarea
+            <AutoTextarea
               rows={2}
               value={prosesPenyelesaian}
               onChange={(e) => setProsesPenyelesaian(e.target.value)}

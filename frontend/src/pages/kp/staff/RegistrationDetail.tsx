@@ -5,9 +5,9 @@ import {
   FileText,
   FileCheck2,
   Download,
-  CalendarPlus,
 } from 'lucide-react';
-import { Badge, Alert } from '../../../components/ui';
+import { useAuth } from '../../../Auth';
+import { Badge, Alert, AutoTextarea } from '../../../components/ui';
 import {
   DsSectionCard,
   DsPrimaryButton,
@@ -18,10 +18,7 @@ import {
   countAssignedDosenStudents,
   formatRentangTanggalIndo,
   getKpDocumentSettings,
-  isValidDateRange,
   kpStaffApi,
-  resolveKpGradeDocument,
-  type StoredKpGradePayload,
   type StudentKP,
 } from './api';
 import {
@@ -31,11 +28,9 @@ import {
   generateKartuBimbinganPdf,
 } from './kpDocumentsPdf';
 import {
-  GradeDocumentPreviewModal,
   StaffFileReaderModal,
   resolveStaffFilePreview,
   staffBtnCls,
-  staffInputCls,
   type StaffPreviewTarget,
 } from './shared';
 
@@ -72,41 +67,28 @@ export function RegistrationDetail({
   allStudents,
   onReload,
   contextLabel = 'Detail Pendaftaran KP',
+  headerTabs,
 }: {
   student: StudentKP;
   allStudents: StudentKP[];
   onBack?: () => void;
   onReload: () => Promise<void>;
   contextLabel?: string;
+  headerTabs?: React.ReactNode;
 }) {
+  const { role } = useAuth();
+  const isStaff = role === 'staff';
   const [note, setNote] = useState(student.regNote || '');
   const [busy, setBusy] = useState(false);
-  const [savingPeriod, setSavingPeriod] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'error'; msg: string } | null>(null);
   const [preview, setPreview] = useState<StaffPreviewTarget | null>(null);
   const [docModal, setDocModal] = useState<DocPreviewModalState>(null);
-  const [gradePreview, setGradePreview] = useState<StoredKpGradePayload | null>(null);
-
-  const normalizeDateInput = (value?: string): string => {
-    const clean = (value || '').trim();
-    if (!clean) return '';
-    if (/^\d{4}-\d{2}-\d{2}/.test(clean)) return clean.slice(0, 10);
-    const slash = /^(\d{2})\/(\d{2})\/(\d{4})$/.exec(clean);
-    if (slash) return `${slash[3]}-${slash[1]}-${slash[2]}`;
-    return clean;
-  };
 
   const defaultSettings = getKpDocumentSettings();
-  const [kartuStart, setKartuStart] = useState<string>(() =>
-    normalizeDateInput(
-      student.kartuBimbinganPeriod?.tanggalMulai || defaultSettings.tanggalMulaiBimbingan,
-    ),
-  );
-  const [kartuEnd, setKartuEnd] = useState<string>(() =>
-    normalizeDateInput(
-      student.kartuBimbinganPeriod?.tanggalSelesai || defaultSettings.tanggalSelesaiBimbingan,
-    ),
-  );
+  const kartuStart =
+    student.kartuBimbinganPeriod?.tanggalMulai || defaultSettings.tanggalMulaiBimbingan;
+  const kartuEnd =
+    student.kartuBimbinganPeriod?.tanggalSelesai || defaultSettings.tanggalSelesaiBimbingan;
 
   const noteRef = useRef<HTMLTextAreaElement | null>(null);
 
@@ -118,25 +100,9 @@ export function RegistrationDetail({
   };
 
   useEffect(() => {
-    const settings = getKpDocumentSettings();
     setNote(student.regNote || '');
-    setKartuStart(
-      normalizeDateInput(
-        student.kartuBimbinganPeriod?.tanggalMulai || settings.tanggalMulaiBimbingan,
-      ),
-    );
-    setKartuEnd(
-      normalizeDateInput(
-        student.kartuBimbinganPeriod?.tanggalSelesai || settings.tanggalSelesaiBimbingan,
-      ),
-    );
     setDocModal(null);
-  }, [
-    student.nim,
-    student.regNote,
-    student.kartuBimbinganPeriod?.tanggalMulai,
-    student.kartuBimbinganPeriod?.tanggalSelesai,
-  ]);
+  }, [student.nim, student.regNote]);
 
   useEffect(() => {
     syncNoteHeight();
@@ -205,8 +171,6 @@ export function RegistrationDetail({
         student.kartuBimbinganPeriod.tanggalSelesai,
       )
     : null;
-  const gradeDoc =
-    isApprovedByStaff && isDosenAssignedByProdi ? resolveKpGradeDocument(student) : null;
 
   const handleOpenSourceDoc = async (
     sourceData: Record<string, string> | undefined,
@@ -283,88 +247,6 @@ export function RegistrationDetail({
     }
   };
 
-  const handleSaveKartuBimbingan = async () => {
-    setFeedback(null);
-    if (!kartuStart.trim() || !kartuEnd.trim()) {
-      setFeedback({
-        type: 'error',
-        msg: 'Silakan pilih Tanggal Mulai dan Tanggal Selesai bimbingan terlebih dahulu.',
-      });
-      return;
-    }
-    if (!isValidDateRange(kartuStart, kartuEnd)) {
-      setFeedback({
-        type: 'error',
-        msg: 'Tanggal Selesai bimbingan tidak boleh lebih awal dari Tanggal Mulai.',
-      });
-      return;
-    }
-
-    setSavingPeriod(true);
-    try {
-      const saved = await kpStaffApi.saveKartuBimbinganPeriod(
-        student.nim,
-        {
-          tanggalMulai: kartuStart,
-          tanggalSelesai: kartuEnd,
-        },
-        reg.pendaftaranId,
-      );
-      setKartuStart(normalizeDateInput(saved.tanggalMulai));
-      setKartuEnd(normalizeDateInput(saved.tanggalSelesai));
-      const displayRange = formatRentangTanggalIndo(saved.tanggalMulai, saved.tanggalSelesai);
-      setFeedback({
-        type: 'ok',
-        msg: `Kartu Bimbingan KP berhasil ${
-          student.kartuBimbinganPeriod ? 'diperbarui' : 'dibuat'
-        } dengan periode ${displayRange}.`,
-      });
-      await onReload();
-    } catch (err) {
-      setFeedback({
-        type: 'error',
-        msg: err instanceof Error ? err.message : 'Gagal menyimpan periode Kartu Bimbingan.',
-      });
-    } finally {
-      setSavingPeriod(false);
-    }
-  };
-
-  const docItems = [
-    ...DOC_FIELDS.map(([key, label]) => {
-      const fileName = reg[key] || student.regFiles?.[key]?.name || '';
-      return {
-        key,
-        label,
-        subtitle: fileName || 'Belum diunggah',
-        enabled: Boolean(fileName),
-        onClick: () => void handleOpenUploadedDoc(key, label),
-      };
-    }),
-    {
-      key: 'form_kp',
-      label: 'Form Kerja Praktek (Resmi)',
-      subtitle: 'Buka Pratinjau & Cetak PDF Form KP',
-      enabled: true,
-      onClick: () =>
-        setDocModal({
-          kind: 'form_kp' as const,
-          title: 'Form Kerja Praktek',
-        }),
-    },
-    ...(gradeDoc
-      ? [
-          {
-            key: 'grade_doc',
-            label: 'Formulir Penilaian KP (Dosen Pembimbing)',
-            subtitle: `Nilai: ${gradeDoc.score} (${gradeDoc.gradeLetter}) — Pratinjau & PDF`,
-            enabled: true,
-            onClick: () => setGradePreview(gradeDoc),
-          },
-        ]
-      : []),
-  ];
-
   const handleOpenKartuBimbinganPdf = () => {
     const fallbackPeriodDisplay =
       savedPeriodDisplay || formatRentangTanggalIndo(kartuStart, kartuEnd);
@@ -396,22 +278,62 @@ export function RegistrationDetail({
     });
   };
 
+  const docItems = [
+    ...DOC_FIELDS.map(([key, label]) => {
+      const fileName = reg[key] || student.regFiles?.[key]?.name || '';
+      return {
+        key,
+        label,
+        subtitle: fileName || 'Belum diunggah',
+        enabled: Boolean(fileName),
+        onClick: () => void handleOpenUploadedDoc(key, label),
+      };
+    }),
+    {
+      key: 'form_kp',
+      label: 'Form Kerja Praktek',
+      subtitle: `Form KP-${nim}`,
+      enabled: true,
+      onClick: () =>
+        setDocModal({
+          kind: 'form_kp' as const,
+          title: 'Form Kerja Praktek',
+        }),
+    },
+    ...(isStaff && isDosenAssignedByProdi && (savedPeriodDisplay || reg.pendaftaranId)
+      ? [
+          {
+            key: 'kartu_bimbingan',
+            label: savedPeriodDisplay
+              ? `Kartu Bimbingan KP (${savedPeriodDisplay})`
+              : `Kartu Bimbingan KP (${formatRentangTanggalIndo(kartuStart, kartuEnd)})`,
+            subtitle: `Kartu Bimbingan KP-${nim}`,
+            enabled: true,
+            onClick: handleOpenKartuBimbinganPdf,
+          },
+        ]
+      : []),
+  ];
+
   return (
     <div className="space-y-4">
       {feedback && <Alert t={feedback.type}>{feedback.msg}</Alert>}
 
       {/* 1 Card Besar: Header + Data Diri + Rencana Topik & Dosen + Data Instansi */}
       <DsSectionCard className="p-5 sm:p-6 border border-slate-200 bg-white space-y-6">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4">
-          <div className="min-w-0">
-            <h2 className="text-lg sm:text-xl font-bold text-[#0038BC] leading-tight">
-              {contextLabel} — {nama}
-            </h2>
-            <p className="text-xs text-slate-500 font-mono tabular-nums mt-1">
-              NPM: {nim} • Jalur: {jenisKp}
-            </p>
+        <div className="border-b border-slate-200">
+          <div className={`flex flex-wrap items-start justify-between gap-3 ${headerTabs ? 'pb-3' : 'pb-4'}`}>
+            <div className="min-w-0">
+              <h2 className="text-lg sm:text-xl font-bold text-[#0038BC] leading-tight">
+                {contextLabel} — {nama}
+              </h2>
+              <p className="text-xs text-slate-500 font-mono tabular-nums mt-1">
+                NPM: {nim} • Jalur: {jenisKp}
+              </p>
+            </div>
+            <Badge s={student.regStatus} />
           </div>
-          <Badge s={student.regStatus} />
+          {headerTabs}
         </div>
 
         <section className="space-y-2">
@@ -492,122 +414,53 @@ export function RegistrationDetail({
             <InfoRow label="Pembimbing Lapangan" value={fieldSupervisor} />
           </div>
         </section>
-      </DsSectionCard>
 
-      {/* Dokumen Persyaratan & Dokumen PDF Resmi */}
-      <DsSectionCard className="p-5 border border-slate-200 bg-white space-y-3">
-        <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-3">
-          <h3 className="text-xs font-bold uppercase tracking-wider text-[#0038BC] inline-flex items-center gap-2">
-            <FileText className="w-4 h-4 text-[#EF8F00]" />
-            Dokumen Persyaratan &amp; Dokumen PDF Resmi
-          </h3>
-          <span className="text-[11px] text-slate-400">Klik baris untuk pratinjau</span>
-        </div>
-
-        <div className="rounded-2xl border border-slate-200 bg-white divide-y divide-slate-100 overflow-hidden">
-          {docItems.map((item) => (
-            <button
-              key={item.key}
-              type="button"
-              disabled={!item.enabled}
-              onClick={item.onClick}
-              className={`w-full text-left px-4 py-3.5 flex items-start gap-3 transition ${
-                item.enabled
-                  ? 'hover:bg-[#eef2fa]/55 cursor-pointer'
-                  : 'opacity-65 cursor-not-allowed bg-slate-50/50'
-              }`}
-            >
-              <FileCheck2 className="w-4 h-4 text-[#EF8F00] shrink-0 mt-0.5" />
-              <div className="min-w-0 flex-1">
-                <p className="text-xs text-slate-500 font-medium">{item.label}</p>
-                <p
-                  className={`text-xs sm:text-sm font-bold truncate mt-0.5 ${
-                    item.enabled ? 'text-[#0038BC]' : 'text-slate-400'
-                  }`}
-                >
-                  {item.subtitle}
-                </p>
-              </div>
-            </button>
-          ))}
-        </div>
-      </DsSectionCard>
-
-      {/* Create Kartu Bimbingan: 1 card */}
-      {isDosenAssignedByProdi && (
-        <DsSectionCard className="p-5 border border-slate-200 bg-white space-y-4">
-          <div className="grid grid-cols-1 sm:grid-cols-2 gap-4">
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-[#0038BC] block">
-                Tanggal Mulai Bimbingan KP
-              </label>
-              <input
-                type="date"
-                value={kartuStart}
-                onChange={(e) => setKartuStart(e.target.value)}
-                className={staffInputCls}
-              />
-            </div>
-            <div className="space-y-1.5">
-              <label className="text-xs font-bold text-[#0038BC] block">
-                Tanggal Selesai Bimbingan KP
-              </label>
-              <input
-                type="date"
-                value={kartuEnd}
-                onChange={(e) => setKartuEnd(e.target.value)}
-                className={staffInputCls}
-              />
-            </div>
+        {/* Dokumen Persyaratan & Dokumen PDF Resmi (tergabung di card utama) */}
+        <section className="space-y-3">
+          <div className="flex items-center justify-between gap-2 border-b border-slate-200 pb-2">
+            <h3 className="text-xs font-bold uppercase tracking-wider text-[#0038BC] inline-flex items-center gap-2">
+              <FileText className="w-4 h-4 text-[#EF8F00]" />
+              Dokumen Persyaratan &amp; Dokumen PDF Resmi
+            </h3>
+            <span className="text-[11px] text-slate-400">Klik baris untuk pratinjau</span>
           </div>
 
-          <div className="flex flex-col sm:flex-row sm:items-center justify-between gap-3 pt-3 border-t border-slate-100">
-            <div className="space-y-0.5">
-              <p className="text-xs font-semibold text-slate-500">Periode Kartu Bimbingan</p>
-              <p className="text-sm font-bold text-[#0038BC]">
-                {formatRentangTanggalIndo(kartuStart, kartuEnd)}
-              </p>
-            </div>
-            <DsPrimaryButton
-              type="button"
-              loading={savingPeriod}
-              onClick={() => void handleSaveKartuBimbingan()}
-            >
-              <CalendarPlus className="w-4 h-4" />
-              {student.kartuBimbinganPeriod
-                ? 'Simpan Perubahan Kartu Bimbingan'
-                : 'Create Kartu Bimbingan'}
-            </DsPrimaryButton>
+          <div className="rounded-2xl border border-slate-200 bg-white divide-y divide-slate-100 overflow-hidden">
+            {docItems.map((item) => (
+              <button
+                key={item.key}
+                type="button"
+                disabled={!item.enabled}
+                onClick={item.onClick}
+                className={`w-full text-left px-4 py-3.5 flex items-start gap-3 transition ${
+                  item.enabled
+                    ? 'hover:bg-[#eef2fa]/55 active:bg-[#eef2fa] cursor-pointer'
+                    : 'opacity-65 cursor-not-allowed bg-slate-50/50'
+                }`}
+              >
+                <FileCheck2 className="w-4 h-4 text-[#EF8F00] shrink-0 mt-0.5" />
+                <div className="min-w-0 flex-1">
+                  <p className="text-xs text-slate-500 font-medium">{item.label}</p>
+                  <p
+                    className={`text-xs sm:text-sm font-bold truncate mt-0.5 ${
+                      item.enabled ? 'text-[#0038BC]' : 'text-slate-400'
+                    }`}
+                  >
+                    {item.subtitle}
+                  </p>
+                </div>
+              </button>
+            ))}
           </div>
-
-          {(savedPeriodDisplay || reg.pendaftaranId) && (
-            <button
-              type="button"
-              onClick={handleOpenKartuBimbinganPdf}
-              className="w-full text-left rounded-xl border border-slate-200 bg-white px-4 py-3.5 flex items-start gap-3 hover:bg-[#eef2fa]/55 transition cursor-pointer"
-            >
-              <FileCheck2 className="w-4 h-4 text-[#EF8F00] shrink-0 mt-0.5" />
-              <div className="min-w-0">
-                <p className="text-xs text-slate-500 font-medium">
-                  {savedPeriodDisplay
-                    ? `Kartu Bimbingan KP (${savedPeriodDisplay})`
-                    : 'Kartu Bimbingan KP (PDF Server)'}
-                </p>
-                <p className="text-xs sm:text-sm font-bold text-[#0038BC] mt-0.5">
-                  Buka Pratinjau Resmi / Unduh PDF Kartu Bimbingan
-                </p>
-              </div>
-            </button>
-          )}
-        </DsSectionCard>
-      )}
+        </section>
+      </DsSectionCard>
 
       {!isApprovedByStaff && (
         <DsSectionCard className="p-5 border border-slate-200 bg-white space-y-3">
           <label className="text-xs font-bold text-[#0038BC] block">
             Catatan Verifikasi Pendaftaran
           </label>
-          <textarea
+          <AutoTextarea
             ref={noteRef}
             rows={2}
             placeholder="Catatan revisi atau alasan penolakan"
@@ -717,8 +570,10 @@ export function RegistrationDetail({
         </div>
       )}
 
-      <StaffFileReaderModal preview={preview} onClose={() => setPreview(null)} />
-      <GradeDocumentPreviewModal detail={gradePreview} onClose={() => setGradePreview(null)} />
+      <StaffFileReaderModal
+        preview={preview}
+        onClose={() => setPreview(null)}
+      />
     </div>
   );
 }

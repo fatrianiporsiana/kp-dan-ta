@@ -23,8 +23,6 @@ export type {
 };
 export { DOSEN_QUOTAS, countAssignedDosenStudents };
 export {
-  buildPenilaianDocumentHtml,
-  downloadPenilaianPdf,
   resolveKpGradeDocument,
   type StoredKpGradePayload,
 } from '../dosen/penilaianKp';
@@ -704,21 +702,56 @@ export const kpStaffApi = {
   async fetchFormNilaiPdfUrl(
     pendaftaranId: string | number,
     cacheBust?: string | number,
+    options?: { preview?: boolean; useSignature?: boolean },
   ): Promise<string> {
     const token = getAuthToken();
-    const v = encodeURIComponent(String(cacheBust ?? Date.now()));
-    const res = await fetch(`${API}/kp/staff/penilaian/${pendaftaranId}/pdf?v=${v}`, {
-      cache: 'no-store',
-      headers: {
-        Accept: 'application/pdf,*/*',
-        ...(token ? { Authorization: `Bearer ${token}` } : {}),
-      },
+    const params = new URLSearchParams({
+      v: String(cacheBust ?? Date.now()),
     });
-    if (!res.ok) {
-      await throwBlobResponseError(res, 'Gagal mengunduh Form Nilai KP PDF');
+    if (options?.preview) {
+      params.set('preview', '1');
+      if (options.useSignature !== undefined) {
+        params.set('use_signature', options.useSignature ? '1' : '0');
+      }
     }
-    const blob = await res.blob();
-    return URL.createObjectURL(blob);
+    const controller = new AbortController();
+    const timer = setTimeout(() => controller.abort(), 20000);
+    try {
+      const res = await fetch(
+        `${API}/kp/prodi/nilai/${pendaftaranId}/pdf?${params.toString()}`,
+        {
+          cache: 'no-store',
+          signal: controller.signal,
+          headers: {
+            Accept: 'application/pdf,*/*',
+            ...(token ? { Authorization: `Bearer ${token}` } : {}),
+          },
+        },
+      );
+      if (!res.ok) {
+        await throwBlobResponseError(res, 'Gagal mengunduh Form Nilai KP PDF');
+      }
+      const contentType = (res.headers.get('Content-Type') || '').toLowerCase();
+      if (contentType.includes('application/json') || contentType.includes('text/html')) {
+        await throwBlobResponseError(res, 'Respon Form Nilai KP bukan dokumen PDF.');
+      }
+      const blob = await res.blob();
+      if (blob.size === 0) {
+        throw new Error('File PDF Form Nilai KP kosong.');
+      }
+      const pdfBlob =
+        blob.type === 'application/pdf'
+          ? blob
+          : new Blob([blob], { type: 'application/pdf' });
+      return URL.createObjectURL(pdfBlob);
+    } catch (err) {
+      if (err instanceof DOMException && err.name === 'AbortError') {
+        throw new Error('Waktu muat Form Nilai KP PDF habis. Silakan coba lagi.');
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+    }
   },
 
   async fetchKartuBimbinganPdfUrl(
@@ -950,7 +983,7 @@ export const kpStaffApi = {
               kaprodi_signed_at?: string | null;
             } | null;
           }>;
-        }>(`/kp/staff/penilaian?status=FINAL&_=${Date.now()}`).catch(() => ({
+        }>('/kp/staff/penilaian?status=FINAL').catch(() => ({
           success: false,
           data: [],
         })),
@@ -1217,23 +1250,73 @@ export const kpStaffApi = {
   },
 
   async getDocumentSettings(): Promise<KpDocumentSettings> {
-    const templates = await kpStaffApi.getKpTemplates().catch(() => ({}));
+    const [templates, periodeRes] = await Promise.all([
+      kpStaffApi.getKpTemplates().catch(() => ({})),
+      http<{
+        success: boolean;
+        data?: { tanggalMulai?: string; tanggalSelesai?: string };
+      }>('/kp/staff/pengaturan/periode-bimbingan').catch(() => ({
+        success: false,
+        data: undefined,
+      })),
+    ]);
+    const mulai = periodeRes.data?.tanggalMulai || DEFAULT_KP_DOC_SETTINGS.tanggalMulaiBimbingan;
+    const selesai =
+      periodeRes.data?.tanggalSelesai || DEFAULT_KP_DOC_SETTINGS.tanggalSelesaiBimbingan;
     return {
       ...DEFAULT_KP_DOC_SETTINGS,
       ...templates,
+      tanggalMulaiBimbingan: mulai,
+      tanggalSelesaiBimbingan: selesai,
+      batasWaktuBimbingan: selesai,
     };
   },
 
-  async saveDocumentSettings(_next: KpDocumentSettings): Promise<KpDocumentSettings> {
-    throw new Error(
-      'Penyimpanan pengaturan periode di server belum tersedia.',
-    );
+  async saveDocumentSettings(next: KpDocumentSettings): Promise<KpDocumentSettings> {
+    const res = await http<{
+      success: boolean;
+      data?: { tanggalMulai: string; tanggalSelesai: string };
+    }>('/kp/staff/pengaturan/periode-bimbingan', {
+      method: 'PUT',
+      body: JSON.stringify({
+        tanggal_mulai: next.tanggalMulaiBimbingan,
+        tanggal_selesai: next.tanggalSelesaiBimbingan,
+      }),
+    });
+    const mulai = res.data?.tanggalMulai || next.tanggalMulaiBimbingan;
+    const selesai = res.data?.tanggalSelesai || next.tanggalSelesaiBimbingan;
+    return normalizeKpDocumentSettings({
+      ...next,
+      tanggalMulaiBimbingan: mulai,
+      tanggalSelesaiBimbingan: selesai,
+      batasWaktuBimbingan: selesai,
+    });
   },
 
   async resetDocumentSettings(): Promise<KpDocumentSettings> {
-    throw new Error(
-      'Reset pengaturan periode di server belum tersedia.',
-    );
+    return kpStaffApi.saveDocumentSettings(DEFAULT_KP_DOC_SETTINGS);
+  },
+
+  async bulkGenerateKartuBimbingan(period?: {
+    tanggalMulai?: string;
+    tanggalSelesai?: string;
+  }): Promise<{ updatedCount: number; tanggalMulai: string; tanggalSelesai: string }> {
+    const res = await http<{
+      success: boolean;
+      data: { updatedCount: number; tanggalMulai: string; tanggalSelesai: string };
+    }>('/kp/staff/kartu-bimbingan/bulk-generate', {
+      method: 'POST',
+      body: JSON.stringify(
+        period?.tanggalMulai && period?.tanggalSelesai
+          ? {
+              tanggal_mulai: period.tanggalMulai,
+              tanggal_selesai: period.tanggalSelesai,
+            }
+          : {},
+      ),
+    });
+    invalidateStaffSnapshotCache();
+    return res.data;
   },
 
   async getAnnouncements(): Promise<KpAnnouncement[]> {

@@ -541,5 +541,5 @@ export function StaffFileReaderModal({
   );
 }
 
-export { GradeDocumentPreviewModal } from '../dosen/shared';
+
 export type { StudentKP, StaffSnapshot, CompletionStage };

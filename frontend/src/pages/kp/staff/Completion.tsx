@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useRef, useState } from 'react';
 import { useNavigate, useParams, useSearchParams } from 'react-router-dom';
 import {
   Award,
@@ -7,27 +7,24 @@ import {
   Download,
   Eye,
   FileCheck2,
-  Printer,
   RotateCcw,
   Search,
   XCircle,
 } from 'lucide-react';
+import { useAuth } from '../../../Auth';
 import { ActionPopup, useActionPopup } from '../../../components/ActionPopup';
 import { Alert, Badge } from '../../../components/ui';
 import { DsSectionCard } from '../../../components/DesignSystem';
 import {
-  downloadPenilaianPdf,
   getCompletionStage,
   isRekognisiKpStudent,
   kpStaffApi,
   resolveKpGradeDocument,
   type CompletionStage,
-  type StoredKpGradePayload,
   type StudentKP,
 } from './api';
 import {
   COMPLETION_STAGE_LABELS,
-  GradeDocumentPreviewModal,
   LoadError,
   StaffFileReaderModal,
   StaffLoadingCard,
@@ -81,7 +78,53 @@ export default function Completion() {
 
   const [statusFilter, setStatusFilter] = useState<StageFilter>('ALL');
   const [query, setQuery] = useState('');
-  const [gradePreview, setGradePreview] = useState<StoredKpGradePayload | null>(null);
+  const [preview, setPreview] = useState<StaffPreviewTarget | null>(null);
+  const { popup, showError, closePopup } = useActionPopup();
+  const blobUrlRef = useRef<string | null>(null);
+
+  const revokeBlobUrl = () => {
+    if (blobUrlRef.current) {
+      URL.revokeObjectURL(blobUrlRef.current);
+      blobUrlRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => revokeBlobUrl();
+  }, []);
+
+  const openCanonicalGradePdf = async (s: StudentKP, downloadOnly = false) => {
+    const pendaftaranId = s.grade?.pendaftaranKpId;
+    if (!pendaftaranId) {
+      showError('Form Nilai Belum Tersedia', 'Form Nilai KP belum tersedia untuk mahasiswa ini.');
+      return;
+    }
+    try {
+      const cacheBust = s.grade?.kaprodiSignedAt || s.grade?.formNilaiStatus || Date.now();
+      const url = await kpStaffApi.fetchFormNilaiPdfUrl(pendaftaranId, cacheBust);
+      if (downloadOnly) {
+        const a = document.createElement('a');
+        a.href = url;
+        a.download = `Form_Nilai_KP_${s.nim}.pdf`;
+        a.click();
+        setTimeout(() => URL.revokeObjectURL(url), 5000);
+        return;
+      }
+      revokeBlobUrl();
+      blobUrlRef.current = url;
+      setPreview({
+        label: `Form Nilai KP — ${s.name}`,
+        fileName: `Form_Nilai_KP_${s.nim}.pdf`,
+        url,
+        kind: 'pdf',
+      });
+    } catch (err) {
+      showError(
+        'Form Nilai Belum Tersedia',
+        err instanceof Error ? err.message : 'Gagal memuat Form Nilai KP PDF.',
+      );
+    }
+  };
 
   const allWithStage = useMemo(() => {
     const order: Record<CompletionStage, number> = {
@@ -330,11 +373,11 @@ export default function Completion() {
 
                       <td className="py-3.5 px-3 text-right whitespace-nowrap">
                         <div className="inline-flex items-center justify-end gap-1.5">
-                          {gradeDoc && (
+                          {gradeDoc && s.grade?.pendaftaranKpId && (
                             <>
                               <button
                                 type="button"
-                                onClick={() => setGradePreview(gradeDoc)}
+                                onClick={() => void openCanonicalGradePdf(s, false)}
                                 className={staffBtnCls.outlineBlueSm}
                                 title="Pratinjau Formulir Penilaian KP"
                               >
@@ -342,7 +385,7 @@ export default function Completion() {
                               </button>
                               <button
                                 type="button"
-                                onClick={() => downloadPenilaianPdf(gradeDoc)}
+                                onClick={() => void openCanonicalGradePdf(s, true)}
                                 className={staffBtnCls.iconBlue}
                                 title="Unduh Formulir Nilai PDF"
                                 aria-label={`Unduh Formulir Nilai ${s.name}`}
@@ -371,13 +414,24 @@ export default function Completion() {
           </div>
         )}
 
-        <GradeDocumentPreviewModal detail={gradePreview} onClose={() => setGradePreview(null)} />
+        <StaffFileReaderModal
+          preview={preview}
+          onClose={() => {
+            revokeBlobUrl();
+            setPreview(null);
+          }}
+        />
+        <ActionPopup popup={popup} onClose={closePopup} />
       </DsSectionCard>
     </div>
   );
 }
 
-export function CompletionDetailPage() {
+export function CompletionDetailPage({
+  headerTabs,
+}: {
+  headerTabs?: React.ReactNode;
+} = {}) {
   const { nim } = useParams();
   const decodedNim = nim ? decodeURIComponent(nim) : '';
 
@@ -388,7 +442,18 @@ export function CompletionDetailPage() {
   const [busy, setBusy] = useState(false);
   const [feedback, setFeedback] = useState<{ type: 'ok' | 'error'; msg: string } | null>(null);
   const [preview, setPreview] = useState<StaffPreviewTarget | null>(null);
-  const [gradePreview, setGradePreview] = useState<StoredKpGradePayload | null>(null);
+  const blobUrlRef = useRef<string | null>(null);
+
+  const revokeBlobUrl = () => {
+    if (blobUrlRef.current) {
+      URL.revokeObjectURL(blobUrlRef.current);
+      blobUrlRef.current = null;
+    }
+  };
+
+  useEffect(() => {
+    return () => revokeBlobUrl();
+  }, []);
 
   if (loading) {
     return <StaffLoadingCard text="Memuat detail penyelesaian mahasiswa…" />;
@@ -414,18 +479,6 @@ export function CompletionDetailPage() {
       : student.c2Status || student.c1Status || 'PENDING';
   const isRekognisi = isRekognisiKpStudent(student);
   const dosen = student.assignedDosen || student.regData?.dosen || '-';
-  const isCompletionFullyApproved =
-    student.c1Status === 'APPROVED' &&
-    (student.c2Status === 'APPROVED' ||
-      student.c2Status === 'COMPLETED' ||
-      student.regStatus === 'COMPLETED');
-  const hasFinalGrade =
-    Boolean(student.grade) &&
-    (!student.grade?.status || student.grade.status === 'FINAL');
-  const gradeDoc =
-    isCompletionFullyApproved && hasFinalGrade
-      ? resolveKpGradeDocument(student)
-      : null;
 
   const handlePreviewDoc = async (
     targetStudent: StudentKP,
@@ -592,27 +645,30 @@ export function CompletionDetailPage() {
       {feedback && <Alert t={feedback.type}>{feedback.msg}</Alert>}
 
       <DsSectionCard className="p-5 sm:p-6 border border-slate-200 bg-white shadow-[0_12px_28px_-10px_rgba(15,23,42,0.12)] space-y-6">
-        <div className="flex flex-wrap items-start justify-between gap-3 border-b border-slate-200 pb-4">
-          <div className="min-w-0">
-            <div className="flex flex-wrap items-center gap-2">
-              <h2 className="text-lg sm:text-xl font-bold text-[#0038BC] leading-tight">
-                Detail Penyelesaian KP — {student.name}
-              </h2>
-              <span
-                className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
-                  isRekognisi
-                    ? 'bg-[#FDF5EC] text-[#EF8F00] border border-[#EF8F00]/30'
-                    : 'bg-[#eef2fa] text-[#0038BC] border border-[#0038BC]/20'
-                }`}
-              >
-                {isRekognisi ? 'Magang Rekognisi' : 'Magang (Non-Rekognisi)'}
-              </span>
+        <div className="border-b border-slate-200">
+          <div className={`flex flex-wrap items-start justify-between gap-3 ${headerTabs ? 'pb-3' : 'pb-4'}`}>
+            <div className="min-w-0">
+              <div className="flex flex-wrap items-center gap-2">
+                <h2 className="text-lg sm:text-xl font-bold text-[#0038BC] leading-tight">
+                  Detail Penyelesaian KP — {student.name}
+                </h2>
+                <span
+                  className={`rounded-full px-2.5 py-0.5 text-[11px] font-semibold ${
+                    isRekognisi
+                      ? 'bg-[#FDF5EC] text-[#EF8F00] border border-[#EF8F00]/30'
+                      : 'bg-[#eef2fa] text-[#0038BC] border border-[#0038BC]/20'
+                  }`}
+                >
+                  {isRekognisi ? 'Magang Rekognisi' : 'Magang (Non-Rekognisi)'}
+                </span>
+              </div>
+              <p className="text-xs text-slate-500 font-mono tabular-nums mt-1">
+                NPM: {student.nim} • {COMPLETION_STAGE_LABELS[stage]}
+              </p>
             </div>
-            <p className="text-xs text-slate-500 font-mono tabular-nums mt-1">
-              NPM: {student.nim} • {COMPLETION_STAGE_LABELS[stage]}
-            </p>
+            <Badge s={badgeStatus} />
           </div>
-          <Badge s={badgeStatus} />
+          {headerTabs}
         </div>
 
         <section className="space-y-2">
@@ -722,62 +778,13 @@ export function CompletionDetailPage() {
         )}
       </DsSectionCard>
 
-      {/* Formulir & Nilai KP dari Dosen Pembimbing */}
-      {gradeDoc && (
-        <DsSectionCard className="p-5 sm:p-6 border border-slate-200 bg-white shadow-[0_12px_28px_-10px_rgba(15,23,42,0.12)] space-y-4">
-          <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-3">
-            <div>
-              <h3 className="font-bold text-sm text-[#0038BC] inline-flex items-center gap-1.5">
-                <Award className="w-4 h-4 text-[#EF8F00]" />
-                Formulir &amp; Nilai KP dari Dosen Pembimbing
-              </h3>
-              <p className="text-xs text-slate-500 mt-0.5">
-                {gradeDoc.jalurKp} • Kurikulum {gradeDoc.curriculum} • Penilai:{' '}
-                {gradeDoc.gradedBy || dosen}
-              </p>
-            </div>
-
-            <div className="flex flex-wrap items-center gap-2">
-              <button
-                type="button"
-                onClick={() => setGradePreview(gradeDoc)}
-                className={staffBtnCls.outlineBlueSm}
-              >
-                <Eye className="w-3.5 h-3.5" />
-                Pratinjau Form Nilai
-              </button>
-              <button
-                type="button"
-                onClick={() => downloadPenilaianPdf(gradeDoc)}
-                className={staffBtnCls.primary}
-              >
-                <Printer className="w-3.5 h-3.5" />
-                Unduh / Cetak PDF
-              </button>
-            </div>
-          </div>
-
-          <div className="rounded-xl border border-[#0038BC]/20 bg-[#eef2fa]/60 p-4 flex flex-wrap items-center justify-between gap-3">
-            <div>
-              <p className="text-xs font-semibold text-slate-600">Nilai Akhir Kerja Praktek</p>
-              {gradeDoc.gradedAt && (
-                <p className="text-[11px] text-slate-500 mt-0.5">
-                  Diinput: {new Date(gradeDoc.gradedAt).toLocaleString('id-ID')}
-                </p>
-              )}
-            </div>
-            <div>
-              <span className="text-2xl font-extrabold text-[#0038BC]">{gradeDoc.score}</span>
-              <span className="ml-2 rounded-lg bg-[#0038BC] px-2.5 py-1 text-xs font-bold text-white">
-                {gradeDoc.gradeLetter}
-              </span>
-            </div>
-          </div>
-        </DsSectionCard>
-      )}
-
-      <StaffFileReaderModal preview={preview} onClose={() => setPreview(null)} />
-      <GradeDocumentPreviewModal detail={gradePreview} onClose={() => setGradePreview(null)} />
+      <StaffFileReaderModal
+        preview={preview}
+        onClose={() => {
+          revokeBlobUrl();
+          setPreview(null);
+        }}
+      />
       <ActionPopup popup={popup} onClose={closePopup} />
     </div>
   );

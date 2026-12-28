@@ -15,7 +15,7 @@ import {
   Settings,
   Trash2,
 } from 'lucide-react';
-import { Alert } from '../../../components/ui';
+import { Alert, AutoTextarea } from '../../../components/ui';
 import { DsSectionCard } from '../../../components/DesignSystem';
 import { ActionPopup, useActionPopup } from '../../../components/ActionPopup';
 import {
@@ -829,7 +829,7 @@ function AnnouncementFormView({
             <label className="text-xs font-bold text-slate-700 block">
               Isi Pengumuman <span className="text-red-600">*</span>
             </label>
-            <textarea
+            <AutoTextarea
               rows={5}
               value={body}
               onChange={(e) => setBody(e.target.value)}

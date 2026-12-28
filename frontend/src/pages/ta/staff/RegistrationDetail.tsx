@@ -14,7 +14,7 @@ import {
   X,
 } from 'lucide-react';
 import { ActionPopup, useActionPopup } from '../../../components/ActionPopup';
-import { Alert, Badge } from '../../../components/ui';
+import { Alert, AutoTextarea, Badge } from '../../../components/ui';
 import { DsPrimaryButton, DsSectionCard } from '../../../components/DesignSystem';
 import {
   TaFormPreviewModal,
@@ -543,7 +543,7 @@ export function RegistrationDetail({
                 <label className="block text-xs font-semibold text-slate-600 mb-1">
                   Catatan Staff (wajib diisi jika menolak/revisi)
                 </label>
-                <textarea
+                <AutoTextarea
                   ref={noteRef}
                   rows={2}
                   value={note}

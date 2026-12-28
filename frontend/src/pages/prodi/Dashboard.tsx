@@ -141,8 +141,8 @@ export default function Dashboard() {
       Icon: UserCheck,
     },
     {
-      to: prodiPath('pengesahan-nilai-kp'),
-      label: 'Legalisasi',
+      to: prodiPath('nilai'),
+      label: 'Nilai',
       pending: stats.menungguPengesahanNilai,
       Icon: Award,
     },

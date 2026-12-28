@@ -5,13 +5,11 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\PembimbingKP;
 use App\Models\PendaftaranKP;
-use App\Models\User;
-use App\Support\KonversiNilai;
+use App\Support\FormNilaiKpPdf;
 use App\Support\PdfRenderer;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
-use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -35,39 +33,42 @@ class DokumenPdfKPController extends Controller
      * FORMULIR NILAI KP
      * ========================================================= */
 
-    /** Mahasiswa: hanya setelah nilai final. */
-    public function formulirNilaiMahasiswa(Request $request): Response|JsonResponse
+    /** Mahasiswa: hanya melihat nilai angka & huruf, tanpa unduh Form Nilai PDF. */
+    public function formulirNilaiMahasiswa(): JsonResponse
     {
-        $pendaftaran = $this->kpMahasiswa($request);
-
-        if ($pendaftaran instanceof JsonResponse) {
-            return $pendaftaran;
-        }
-
-        if ($pendaftaran->penilaian?->status !== 'FINAL') {
-            return $this->gagal('Nilai KP belum final.', 409);
-        }
-
-        return $this->formulirNilai($pendaftaran);
+        return $this->gagal(
+            'Form Nilai KP hanya tersedia untuk Dosen Pembimbing, Prodi, dan Staf.',
+            403
+        );
     }
 
-    /** Dosen pembimbing: draft maupun final. */
+    /** Dosen pembimbing: pratinjau/unduh Form Nilai KP bimbingan. */
     public function formulirNilaiDosen(Request $request, PendaftaranKP $pendaftaran): Response|JsonResponse
     {
         if ($gagal = $this->bukanPembimbing($request, $pendaftaran)) {
             return $gagal;
         }
 
-        return $this->formulirNilai($pendaftaran->load(self::RELASI));
+        $pendaftaran->loadMissing('penilaian');
+        if (!$pendaftaran->penilaian) {
+            return $this->gagal('Nilai KP belum diisi.', 404);
+        }
+
+        return FormNilaiKpPdf::downloadResponse($pendaftaran);
     }
 
-    /** Staff, sekprodi, kaprodi. */
-    public function formulirNilaiStaff(PendaftaranKP $pendaftaran): Response|JsonResponse
+    /**
+     * Endpoint kanonik Form Nilai KP untuk Prodi & Staf.
+     * - Default: hanya mengembalikan PDF yang sudah disahkan Kaprodi (TERKIRIM_STAF & FINAL).
+     * - Kaprodi/Sekprodi dapat mengirim ?preview=1 untuk meninjau draf sebelum pengesahan.
+     */
+    public function formulirNilaiResmi(Request $request, PendaftaranKP $pendaftaran): Response|JsonResponse
     {
-        $pendaftaran->loadMissing('penyelesaian');
+        $pendaftaran->loadMissing(['penyelesaian', 'penilaian']);
         $rows = $pendaftaran->penyelesaian->keyBy('tahap');
-        $tahap1Ok = $rows->get(1)?->status === 'APPROVED';
-        $tahap2Ok = in_array($rows->get(2)?->status, ['APPROVED', 'COMPLETED'], true);
+        $tahap1Ok = $rows->get(1)?->status === 'APPROVED' || $pendaftaran->status === 'COMPLETED';
+        $tahap2Ok = in_array($rows->get(2)?->status, ['APPROVED', 'COMPLETED'], true)
+            || $pendaftaran->status === 'COMPLETED';
 
         if (!$tahap1Ok || !$tahap2Ok) {
             return $this->gagal(
@@ -76,69 +77,33 @@ class DokumenPdfKPController extends Controller
             );
         }
 
-        if ($pendaftaran->penilaian?->status !== 'FINAL') {
-            return $this->gagal('Nilai KP belum difinalkan oleh dosen pembimbing.', 409);
-        }
-
-        return $this->formulirNilai($pendaftaran->load(self::RELASI));
-    }
-
-    private function formulirNilai(PendaftaranKP $pendaftaran): Response|JsonResponse
-    {
         $penilaian = $pendaftaran->penilaian;
-
         if (!$penilaian) {
-            return $this->gagal('Nilai KP belum diisi.', 409);
+            return $this->gagal('Nilai KP belum diisi oleh dosen pembimbing.', 404);
         }
 
-        $skema = $penilaian->skema;
-        $nilaiPerKode = collect($penilaian->nilai_komponen ?? [])->pluck('nilai', 'kode');
-        $mahasiswa = $pendaftaran->mahasiswa?->user;
-        $dosenUser = $pendaftaran->pembimbing?->dosen?->user;
+        $isProdi = $request->user()?->hasAnyRole(['kaprodi', 'sekprodi']) ?? false;
+        $isPreview = $isProdi && $request->boolean('preview');
+        $isSigned = $penilaian->form_nilai_status === 'TERKIRIM_STAF' && $penilaian->status === 'FINAL';
 
-        $dosenSignatureDataUri = ($dosenUser && $dosenUser->use_signature_form_nilai)
-            ? $this->signatureDataUri($dosenUser->signature_path)
-            : null;
-
-        $kaprodiSignatureDataUri = null;
-        if ($penilaian->kaprodi_signed_at) {
-            $kaprodiUser = User::query()
-                ->where('is_active', true)
-                ->whereHas('roles', fn ($q) => $q->where('name', 'kaprodi'))
-                ->when($penilaian->signed_by_kaprodi, fn ($q) => $q->where('name', $penilaian->signed_by_kaprodi))
-                ->orderBy('id')
-                ->first();
-            $kaprodiSignatureDataUri = $this->signatureDataUri($kaprodiUser?->signature_path);
+        if (!$isSigned && !$isPreview) {
+            return $this->gagal('Form Nilai KP belum disahkan oleh Kaprodi.', 409);
         }
 
-        $data = [
-            'prodi' => config('prodi.nama'),
-            'kota' => config('prodi.kota'),
-            'namaKaprodi' => $penilaian->signed_by_kaprodi ?: $this->namaKaprodi(),
-            'mahasiswa' => $mahasiswa,
-            'pendaftaran' => $pendaftaran,
-            'pembimbingKampus' => $dosenUser?->name,
-            'dosenSignatureDataUri' => $dosenSignatureDataUri,
-            'kaprodiSignatureDataUri' => $kaprodiSignatureDataUri,
-            'skema' => $skema,
-            'komponen' => $skema ? $skema->komponen->map(fn ($k) => [
-                'nama' => $k->nama,
-                'bobot' => $k->bobot,
-                'nilai' => $nilaiPerKode[$k->kode] ?? null,
-            ])->all() : [],
-            'formatKurikulum2019' => $skema?->kode === 'kp-2019',
-            'penilaian' => $penilaian,
-            'skala' => KonversiNilai::SKALA,
-            'draft' => $penilaian->status !== 'FINAL',
-            'tanggalCetak' => $this->tanggalIndonesia($penilaian->finalized_at ?? now()),
-            'tanggal' => fn ($tanggal) => $tanggal ? $this->tanggalIndonesia($tanggal) : '',
-        ];
+        if ($isPreview && !$isSigned) {
+            $useKaprodiSig = $request->has('use_signature')
+                ? $request->boolean('use_signature')
+                : true;
 
-        return PdfRenderer::unduh(
-            'pdf.formulir-nilai-kp',
-            $data,
-            'Formulir_Nilai_KP_' . ($mahasiswa?->nomor_induk ?? $pendaftaran->id) . '.pdf'
-        );
+            return FormNilaiKpPdf::downloadResponse(
+                $pendaftaran,
+                $request->user(),
+                null,
+                $useKaprodiSig,
+            );
+        }
+
+        return FormNilaiKpPdf::downloadResponse($pendaftaran);
     }
 
     /* =========================================================
