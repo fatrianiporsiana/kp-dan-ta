@@ -35,14 +35,19 @@ return [
         ],
     ],
 
-    // Login dengan Google (gratis). Lihat docs/GOOGLE_LOGIN.md.
+    // Login dengan Google (OAuth2 Socialite & Google Identity Services). Lihat docs/GOOGLE_LOGIN.md.
     'google' => [
         'client_id' => env('GOOGLE_CLIENT_ID'),
+        'client_secret' => env('GOOGLE_CLIENT_SECRET'),
+        'redirect' => env('GOOGLE_REDIRECT_URI'),
 
-        // Daftar domain email yang boleh login, dipisah koma. Kosong = semua domain.
+        // Domain tunggal khusus kampus (mis. widyatama.ac.id atau @widyatama.ac.id).
+        'allowed_domain' => ltrim(strtolower(trim((string) env('GOOGLE_ALLOWED_DOMAIN', ''))), '@'),
+
+        // Daftar domain email yang boleh login, dipisah koma. Kosong = pakai allowed_domain (jika ada) atau semua domain.
         'allowed_domains' => array_values(array_filter(array_map(
-            fn ($domain) => strtolower(trim($domain)),
-            explode(',', (string) env('GOOGLE_ALLOWED_DOMAINS', ''))
+            fn ($domain) => ltrim(strtolower(trim($domain)), '@'),
+            explode(',', (string) env('GOOGLE_ALLOWED_DOMAINS', env('GOOGLE_ALLOWED_DOMAIN', '')))
         ))),
     ],
 

@@ -41,8 +41,10 @@ Route::prefix('auth')->group(function () {
     Route::post('/register', [AuthController::class, 'register']);
     Route::post('/login', [AuthController::class, 'login'])->middleware('throttle:10,1');
 
-    // Login dengan Google (ID token dari Google Identity Services).
+    // Login dengan Google (ID token GIS & OAuth2 Socialite).
     Route::post('/google', [GoogleAuthController::class, 'login'])->middleware('throttle:10,1');
+    Route::get('/google/redirect', [GoogleAuthController::class, 'redirect'])->middleware('throttle:10,1');
+    Route::get('/google/callback', [GoogleAuthController::class, 'callback'])->middleware('throttle:10,1');
 
     // Lupa password lewat email.
     Route::post('/forgot-password', [PasswordResetController::class, 'forgot'])->middleware('throttle:5,1');

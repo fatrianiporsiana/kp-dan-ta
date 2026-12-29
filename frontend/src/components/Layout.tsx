@@ -20,21 +20,18 @@ import {
   Settings,
 } from 'lucide-react';
 import { useAuth, ROLE_LABEL } from '../Auth';
-import { useDb } from '../store';
 import { Footer } from './Footer';
-import {
-  isKpRekognisi,
-  kpApi,
-  loadKpNotifications,
-  markKpNotificationReadById,
-  type KpNotification,
-} from '../pages/kp/mahasiswa/api';
-import {
-  loadTaNotifications,
-  markTaNotificationReadById,
-  type TaNotification,
-} from '../pages/ta/staff/api';
+import { isKpRekognisi, kpApi } from '../pages/kp/mahasiswa/api';
 import { kpPath } from '../pages/kp/mahasiswa/shared';
+import {
+  NOTIFICATIONS_UPDATED_EVENT,
+  fetchNotifications,
+  getCachedNotifications,
+  markNotificationRead,
+  resolveNotificationRoute,
+  sortNotifications,
+  type AppNotification,
+} from '../lib/notifications';
 
 type M = [string, string, React.ElementType][];
 
@@ -162,7 +159,6 @@ export default function Layout() {
   const { user, mod, role, signOut } = useAuth();
   const nav = useNavigate();
   const location = useLocation();
-  const [db, upd] = useDb();
 
   const [open, setOpen] = useState<boolean>(() =>
     typeof window !== 'undefined' ? window.innerWidth >= 768 : true,
@@ -182,7 +178,13 @@ export default function Layout() {
         window.location.pathname.startsWith('/app/ta/revisi-sidang')
       : true,
   );
-  const [kpNotifs, setKpNotifs] = useState<Array<KpNotification | TaNotification>>([]);
+  const userKey = user?.email || user?.nim || user?.name || '';
+  const [notifs, setNotifs] = useState<AppNotification[]>(
+    () => getCachedNotifications(userKey)?.items ?? [],
+  );
+  const [unreadCount, setUnreadCount] = useState<number>(
+    () => getCachedNotifications(userKey)?.unreadCount ?? 0,
+  );
   const [kpLogbookAllowed, setKpLogbookAllowed] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -194,26 +196,49 @@ export default function Layout() {
     ? '/app/prodi/notifikasi'
     : '/app/notifikasi';
 
-  const syncNotifs = useCallback(() => {
-    if (!user || !role) {
-      setKpNotifs([]);
-      return;
-    }
-    const all = isTaActive ? loadTaNotifications() : loadKpNotifications();
-    if (role === 'mahasiswa') {
-      setKpNotifs(all.filter((n) => n.target === 'mahasiswa' && (!n.nim || n.nim === user.nim)));
-    } else if (role === 'kaprodi' || role === 'sekprodi') {
-      setKpNotifs(all.filter((n) => n.target === 'prodi'));
-    } else if (role.startsWith('dosen')) {
-      setKpNotifs(all.filter((n) => n.target === 'dosen'));
-    } else {
-      setKpNotifs(all.filter((n) => n.target === 'staff'));
-    }
-  }, [user, role, isTaActive]);
+  const syncNotifs = useCallback(
+    async (force = false) => {
+      if (!user || !role) {
+        setNotifs([]);
+        setUnreadCount(0);
+        return;
+      }
+      try {
+        const res = await fetchNotifications(userKey, { force, perPage: 20 });
+        setNotifs(res.items);
+        setUnreadCount(res.unreadCount);
+      } catch {
+        // Pertahankan cache terakhir jika request gagal sementara
+      }
+    },
+    [user, role, userKey],
+  );
 
   useEffect(() => {
-    syncNotifs();
-  }, [syncNotifs, location.pathname, dd]);
+    void syncNotifs(false);
+  }, [syncNotifs, location.pathname]);
+
+  useEffect(() => {
+    if (dd === 'n') {
+      void syncNotifs(false);
+    }
+  }, [dd, syncNotifs]);
+
+  useEffect(() => {
+    const onUpdated = () => {
+      const cached = getCachedNotifications(userKey);
+      if (cached) {
+        setNotifs(cached.items);
+        setUnreadCount(cached.unreadCount);
+        return;
+      }
+      void syncNotifs(false);
+    };
+    window.addEventListener(NOTIFICATIONS_UPDATED_EVENT, onUpdated);
+    return () => {
+      window.removeEventListener(NOTIFICATIONS_UPDATED_EVENT, onUpdated);
+    };
+  }, [syncNotifs, userKey]);
 
   useEffect(() => {
     if (!dd) return;
@@ -323,144 +348,37 @@ export default function Layout() {
       ? 'Kerja Praktek'
       : 'Tugas Akhir';
 
-  const dbNotifs = !isTaActive && Array.isArray(db?.notifs) ? db.notifs : [];
-  const mergedNotifs = [
-    ...kpNotifs.map((n) => ({
-      id: n.id,
-      source: 'module' as const,
-      title: n.title,
-      text: n.body,
-      to: n.to,
-      nim: n.nim,
-      read: n.read,
-    })),
-    ...dbNotifs.map((n) => ({
-      id: String(n.id),
-      source: 'db' as const,
-      title: 'Notifikasi',
-      text: n.text,
-      to: undefined as string | undefined,
-      nim: undefined as string | undefined,
-      read: n.read,
-    })),
-  ];
-
-  const unread = mergedNotifs.filter((n) => !n.read).length;
+  const sortedNotifs = sortNotifications(notifs);
+  const topNotifs = sortedNotifs.slice(0, 5);
+  const unread = unreadCount;
 
   const bell = () => {
     setDd(dd === 'n' ? '' : 'n');
   };
 
-  const handleClickNotif = (n: (typeof mergedNotifs)[number]) => {
+  const handleClickNotif = (n: AppNotification) => {
     if (!n.read) {
-      if (n.source === 'module') {
-        if (isTaActive) markTaNotificationReadById(n.id);
-        else markKpNotificationReadById(n.id);
-      } else {
-        upd((prev) => ({
-          ...prev,
-          notifs: (prev.notifs || []).map((item) =>
-            String(item.id) === n.id ? { ...item, read: true } : item,
-          ),
-        }));
-      }
-      syncNotifs();
+      setNotifs((prev) =>
+        sortNotifications(
+          prev.map((item) => (item.id === n.id ? { ...item, read: true } : item)),
+        ),
+      );
+      setUnreadCount((prev) => Math.max(0, prev - 1));
+      void markNotificationRead(n.id, userKey).catch(() => {
+        void syncNotifs(true);
+      });
     }
-    go(resolveNotifTarget(`${n.title} ${n.text}`, n.to, n.nim));
+    const fallback = isTaActive
+      ? '/app/ta/notifikasi'
+      : isProdiRoute
+      ? '/app/prodi/notifikasi'
+      : '/app/notifikasi';
+    go(resolveNotificationRoute(n, role, fallback));
   };
 
   const go = (p: string) => {
     setDd('');
     nav(p);
-  };
-
-  const resolveNotifTarget = (combinedText: string, explicitTo?: string, nim?: string) => {
-    if (isTaActive) {
-      if (role === 'kaprodi' || role === 'sekprodi') {
-        const lowerTa = combinedText.toLowerCase();
-        if (lowerTa.includes('penguji') || lowerTa.includes('sidang')) {
-          return '/app/ta/prodi/plotting-penguji';
-        }
-        if (lowerTa.includes('pembimbing') || lowerTa.includes('pendaftaran')) {
-          return '/app/ta/prodi/plotting-pembimbing';
-        }
-      }
-      return notifPagePath;
-    }
-
-    const extractedNim = nim || combinedText.match(/\((\d{5,})\)/)?.[1];
-    const lower = combinedText.toLowerCase();
-    const isProdi = role === 'kaprodi' || role === 'sekprodi';
-    const isDosen = role.startsWith('dosen');
-
-    if (explicitTo) {
-      if (isProdi) {
-        if (explicitTo.startsWith('/app/prodi')) return explicitTo;
-        if (lower.includes('pembimbing') || lower.includes('daftar')) {
-          return '/app/prodi/penetapan-dosen';
-        }
-        return '/app/prodi/rekap-kp';
-      }
-      if (isDosen) {
-        if (explicitTo === '/app/logbook') return '/app/bimbingan';
-        if (explicitTo === '/app/nilai') return '/app/nilai-kp';
-        return explicitTo;
-      }
-      if (role !== 'mahasiswa') {
-        if (explicitTo === '/app/logbook' || explicitTo === '/app/nilai') {
-          return '/app/rekap-kp';
-        }
-        if (
-          (explicitTo.startsWith('/app/verifikasi') ||
-            explicitTo.startsWith('/app/perpanjangan-kp') ||
-            explicitTo.startsWith('/app/penyelesaian-kp')) &&
-          extractedNim &&
-          !explicitTo.includes('nim=')
-        ) {
-          const sep = explicitTo.includes('?') ? '&' : '?';
-          return `${explicitTo}${sep}nim=${encodeURIComponent(extractedNim)}`;
-        }
-      }
-      return explicitTo;
-    }
-
-    if (lower.includes('perpanjangan')) {
-      if (role === 'mahasiswa') return kpPath('perpanjangan');
-      if (isProdi) return '/app/prodi/rekap-kp';
-      if (isDosen) return '/app/bimbingan';
-      return extractedNim
-        ? `/app/perpanjangan-kp?nim=${encodeURIComponent(extractedNim)}`
-        : '/app/perpanjangan-kp';
-    }
-    if (lower.includes('penyelesaian') || lower.includes('selesai')) {
-      if (role === 'mahasiswa') return kpPath('penyelesaian');
-      if (isProdi) return '/app/prodi/rekap-kp';
-      if (isDosen) return '/app/bimbingan';
-      return extractedNim
-        ? `/app/penyelesaian-kp?nim=${encodeURIComponent(extractedNim)}`
-        : '/app/penyelesaian-kp';
-    }
-    if (lower.includes('pendaftaran') || lower.includes('daftar')) {
-      if (role === 'mahasiswa') return kpPath('pendaftaran');
-      if (isProdi) return '/app/prodi/penetapan-dosen';
-      if (isDosen) return '/app/bimbingan';
-      return extractedNim
-        ? `/app/verifikasi?nim=${encodeURIComponent(extractedNim)}`
-        : '/app/verifikasi';
-    }
-    if (lower.includes('logbook')) {
-      if (role === 'mahasiswa') return showLogbook ? kpPath('logbook') : '/app';
-      if (isDosen) return '/app/bimbingan';
-      if (isProdi) return '/app/prodi/rekap-kp';
-      return '/app/rekap-kp';
-    }
-    if (lower.includes('nilai')) {
-      if (role === 'mahasiswa') return kpPath('nilai');
-      if (isDosen) return '/app/nilai-kp';
-      if (isProdi) return '/app/prodi/rekap-kp';
-      return '/app/rekap-kp';
-    }
-    return notifPagePath;
   };
 
   return (
@@ -655,57 +573,57 @@ export default function Layout() {
 
               {dd === 'n' && (
                 <div className="relative z-30">
-                  <div className="absolute right-0 mt-3 w-80 max-w-[85vw] bg-white text-slate-800 rounded-xl shadow-xl border border-slate-200 ring-4 ring-slate-900/5 overflow-hidden">
-                    <div className="flex items-center justify-between px-3 py-2 border-b border-slate-100 bg-slate-50/80 text-xs">
-                      <span className="font-bold text-[#1d399c]">Notifikasi</span>
-                      <span className="font-semibold text-[#e07016]">
+                  <div className="absolute right-0 mt-3 w-80 max-w-[85vw] bg-white/85 backdrop-blur-md text-slate-800 rounded-xl border border-white/60 shadow-lg overflow-hidden">
+                    <div className="flex items-center justify-between px-3.5 py-2.5 border-b border-slate-200/60 text-xs">
+                      <span className="font-bold text-[#0038BC]">Notifikasi</span>
+                      <span className="font-semibold text-[#EF8F00]">
                         {unread} belum dibaca
                       </span>
                     </div>
-                    <div className="max-h-80 overflow-y-auto p-2.5 space-y-2">
-                      {mergedNotifs.length ? (
-                        mergedNotifs.slice(0, 5).map((n) => (
+                    {topNotifs.length ? (
+                      <div className="divide-y divide-slate-200/60">
+                        {topNotifs.map((n) => (
                           <button
                             key={n.id}
                             type="button"
                             onClick={() => handleClickNotif(n)}
-                            className={`w-full text-left rounded-lg border p-2.5 transition cursor-pointer ${
+                            className={`w-full text-left px-3.5 py-2.5 transition cursor-pointer ${
                               n.read
-                                ? 'border-slate-200 bg-slate-50/50 text-slate-500 hover:bg-slate-100'
-                                : 'border-orange-300 bg-orange-50/70 hover:bg-blue-50 hover:border-blue-400 shadow-2xs'
+                                ? 'text-slate-500 hover:bg-slate-900/5'
+                                : 'hover:bg-[#0038BC]/5'
                             }`}
                           >
                             <div className="flex items-center justify-between gap-2">
                               <p
-                                className={`text-xs font-bold ${
-                                  n.read ? 'text-slate-600' : 'text-[#1d399c]'
+                                className={`text-xs font-bold truncate ${
+                                  n.read ? 'text-slate-600' : 'text-[#0038BC]'
                                 }`}
                               >
                                 {n.title}
                               </p>
                               {!n.read && (
-                                <span className="rounded-full bg-[#e07016] px-1.5 py-0.5 text-[10px] font-bold text-white shrink-0">
+                                <span className="rounded-full bg-[#EF8F00] px-1.5 py-0.5 text-[10px] font-bold text-white shrink-0">
                                   Baru
                                 </span>
                               )}
                             </div>
                             <p
-                              className={`text-xs mt-0.5 leading-relaxed ${
+                              className={`text-xs mt-0.5 leading-relaxed line-clamp-2 ${
                                 n.read ? 'text-slate-500' : 'text-slate-800 font-medium'
                               }`}
                             >
                               {n.text}
                             </p>
                           </button>
-                        ))
-                      ) : (
-                        <p className="text-sm p-3 text-slate-500">Belum ada notifikasi.</p>
-                      )}
-                    </div>
+                        ))}
+                      </div>
+                    ) : (
+                      <p className="text-sm px-3.5 py-4 text-slate-500">Belum ada notifikasi.</p>
+                    )}
                     <button
                       type="button"
                       onClick={() => go(notifPagePath)}
-                      className="w-full border-t border-slate-200 bg-slate-50 py-2.5 text-center text-sm font-semibold text-[#25489e] hover:bg-blue-50 transition cursor-pointer"
+                      className="w-full border-t border-slate-200/60 py-2.5 text-center text-xs font-semibold text-[#0038BC] hover:bg-[#0038BC]/5 transition cursor-pointer"
                     >
                       Lihat semua notifikasi
                     </button>

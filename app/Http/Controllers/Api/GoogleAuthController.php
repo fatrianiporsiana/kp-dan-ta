@@ -7,8 +7,11 @@ use App\Models\User;
 use App\Support\UserPayload;
 use Illuminate\Http\Client\ConnectionException;
 use Illuminate\Http\JsonResponse;
+use Illuminate\Http\RedirectResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Facades\Http;
+use Laravel\Socialite\Facades\Socialite;
+use Laravel\Socialite\Two\GoogleProvider;
 
 /**
  * Login dengan Google (Google Identity Services, gratis tanpa billing).
@@ -110,6 +113,139 @@ class GoogleAuthController extends Controller
                 'token_type' => 'Bearer',
             ],
         ]);
+    }
+
+    /**
+     * Redirect stateless ke halaman login Google OAuth2 dengan parameter hd (hosted domain).
+     */
+    public function redirect(): RedirectResponse
+    {
+        if (!$this->oauthTersedia()) {
+            return $this->redirectFrontendError('Login dengan Google belum dikonfigurasi pada server.');
+        }
+
+        /** @var GoogleProvider $driver */
+        $driver = Socialite::driver('google')->stateless();
+
+        $allowedDomain = $this->allowedDomainUtama();
+        if ($allowedDomain !== '') {
+            $driver = $driver->with(['hd' => $allowedDomain]);
+        }
+
+        return $driver->redirect();
+    }
+
+    /**
+     * Callback OAuth2 dari Google: validasi email_verified, domain kampus, cari user by email,
+     * terbitkan token Sanctum, lalu redirect kembali ke FRONTEND_URL.
+     */
+    public function callback(Request $request): RedirectResponse
+    {
+        if ($request->filled('error')) {
+            return $this->redirectFrontendError('Login dengan Google dibatalkan atau ditolak.');
+        }
+
+        if (!$this->oauthTersedia()) {
+            return $this->redirectFrontendError('Login dengan Google belum dikonfigurasi pada server.');
+        }
+
+        try {
+            /** @var GoogleProvider $driver */
+            $driver = Socialite::driver('google')->stateless();
+            $googleUser = $driver->user();
+        } catch (\Throwable) {
+            return $this->redirectFrontendError('Gagal memverifikasi akun Google. Silakan coba lagi.');
+        }
+
+        $rawUser = (array) ($googleUser->user ?? []);
+        $emailVerified = $rawUser['email_verified'] ?? $rawUser['verified_email'] ?? false;
+        if (!in_array($emailVerified, [true, 'true', 1, '1'], true)) {
+            return $this->redirectFrontendError('Email Google belum terverifikasi.');
+        }
+
+        $email = strtolower(trim((string) $googleUser->getEmail()));
+        $sub = trim((string) $googleUser->getId());
+
+        if ($email === '') {
+            return $this->redirectFrontendError('Akun Google tidak memiliki alamat email yang valid.');
+        }
+
+        $allowedDomain = $this->allowedDomainUtama();
+        $allowedDomains = (array) config('services.google.allowed_domains', []);
+
+        if ($allowedDomain !== '' && !str_ends_with($email, '@' . $allowedDomain)) {
+            return $this->redirectFrontendError(
+                "Login hanya diizinkan menggunakan email kampus (@{$allowedDomain})."
+            );
+        }
+
+        if ($allowedDomains !== []) {
+            $domain = substr((string) strrchr($email, '@'), 1);
+            if (!in_array($domain, $allowedDomains, true)) {
+                return $this->redirectFrontendError('Email dengan domain ini tidak diizinkan untuk login.');
+            }
+        }
+
+        $user = User::whereRaw('LOWER(email) = ?', [$email])->first();
+        if (!$user && $sub !== '') {
+            $user = User::where('google_id', $sub)->first();
+        }
+
+        if (!$user) {
+            return $this->redirectFrontendError(
+                'Akun dengan email ini belum terdaftar. Daftar terlebih dahulu atau hubungi staff.'
+            );
+        }
+
+        if ($sub !== '' && $user->google_id && $user->google_id !== $sub) {
+            return $this->redirectFrontendError('Akun ini sudah terhubung dengan akun Google lain.');
+        }
+
+        if ($sub !== '' && !$user->google_id) {
+            $user->forceFill(['google_id' => $sub])->save();
+        }
+
+        if (!$user->is_active) {
+            return $this->redirectFrontendError('Akun kamu sedang tidak aktif.');
+        }
+
+        $user->tokens()->delete();
+        $token = $user->createToken('auth_token')->plainTextToken;
+
+        return redirect()->away(
+            $this->frontendCallbackUrl() . '?' . http_build_query(['token' => $token])
+        );
+    }
+
+    private function oauthTersedia(): bool
+    {
+        return filled(config('services.google.client_id'))
+            && filled(config('services.google.client_secret'))
+            && filled(config('services.google.redirect'));
+    }
+
+    private function allowedDomainUtama(): string
+    {
+        $single = ltrim(strtolower(trim((string) config('services.google.allowed_domain', ''))), '@');
+        if ($single !== '') {
+            return $single;
+        }
+
+        $list = (array) config('services.google.allowed_domains', []);
+        return isset($list[0]) ? ltrim(strtolower(trim((string) $list[0])), '@') : '';
+    }
+
+    private function frontendCallbackUrl(): string
+    {
+        $frontendUrl = rtrim((string) config('app.frontend_url', 'http://localhost:3000'), '/');
+        return $frontendUrl . '/auth/callback';
+    }
+
+    private function redirectFrontendError(string $pesan): RedirectResponse
+    {
+        return redirect()->away(
+            $this->frontendCallbackUrl() . '?' . http_build_query(['error' => $pesan])
+        );
     }
 
     private function gagal(string $pesan, int $status): JsonResponse

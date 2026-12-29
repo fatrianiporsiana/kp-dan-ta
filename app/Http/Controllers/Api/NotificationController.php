@@ -6,6 +6,7 @@ use App\Http\Controllers\Controller;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Notifications\DatabaseNotification;
+use Illuminate\Support\Facades\Schema;
 
 /**
  * Notifikasi dalam aplikasi milik pengguna yang sedang login.
@@ -13,7 +14,8 @@ use Illuminate\Notifications\DatabaseNotification;
 class NotificationController extends Controller
 {
     /**
-     * Daftar notifikasi, terbaru lebih dulu.
+     * Daftar notifikasi milik user login:
+     * belum dibaca di atas, lalu created_at DESC, id DESC.
      * Query opsional: ?status=unread|read, ?per_page= (1-100, default 20)
      */
     public function index(Request $request): JsonResponse
@@ -23,8 +25,27 @@ class NotificationController extends Controller
             'per_page' => ['nullable', 'integer', 'min:1', 'max:100'],
         ]);
 
+        $perPage = (int) ($validated['per_page'] ?? 20);
+
+        if (!$this->tabelTersedia()) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Data notifikasi berhasil diambil.',
+                'data' => [],
+                'meta' => [
+                    'current_page' => 1,
+                    'per_page' => $perPage,
+                    'total' => 0,
+                    'last_page' => 1,
+                    'unread_count' => 0,
+                ],
+            ]);
+        }
+
         $user = $request->user();
-        $query = $user->notifications();
+        $query = DatabaseNotification::query()
+            ->where('notifiable_type', $user->getMorphClass())
+            ->where('notifiable_id', $user->getKey());
 
         if (($validated['status'] ?? null) === 'unread') {
             $query->whereNull('read_at');
@@ -32,7 +53,17 @@ class NotificationController extends Controller
             $query->whereNotNull('read_at');
         }
 
-        $halaman = $query->paginate($validated['per_page'] ?? 20);
+        $query->orderByRaw('CASE WHEN read_at IS NULL THEN 0 ELSE 1 END')
+            ->orderByDesc('created_at')
+            ->orderByDesc('id');
+
+        $halaman = $query->paginate($perPage);
+
+        $unreadCount = DatabaseNotification::query()
+            ->where('notifiable_type', $user->getMorphClass())
+            ->where('notifiable_id', $user->getKey())
+            ->whereNull('read_at')
+            ->count();
 
         return response()->json([
             'success' => true,
@@ -46,7 +77,7 @@ class NotificationController extends Controller
                 'per_page' => $halaman->perPage(),
                 'total' => $halaman->total(),
                 'last_page' => $halaman->lastPage(),
-                'unread_count' => $user->unreadNotifications()->count(),
+                'unread_count' => $unreadCount,
             ],
         ]);
     }
@@ -56,17 +87,36 @@ class NotificationController extends Controller
      */
     public function unreadCount(Request $request): JsonResponse
     {
+        if (!$this->tabelTersedia()) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Jumlah notifikasi belum dibaca berhasil diambil.',
+                'data' => ['unread_count' => 0],
+            ]);
+        }
+
+        $user = $request->user();
+        $unreadCount = DatabaseNotification::query()
+            ->where('notifiable_type', $user->getMorphClass())
+            ->where('notifiable_id', $user->getKey())
+            ->whereNull('read_at')
+            ->count();
+
         return response()->json([
             'success' => true,
             'message' => 'Jumlah notifikasi belum dibaca berhasil diambil.',
             'data' => [
-                'unread_count' => $request->user()->unreadNotifications()->count(),
+                'unread_count' => $unreadCount,
             ],
         ]);
     }
 
     public function markRead(Request $request, string $id): JsonResponse
     {
+        if (!$this->tabelTersedia()) {
+            return $this->tidakDitemukan();
+        }
+
         $notifikasi = $this->milikSendiri($request, $id);
 
         if (!$notifikasi) {
@@ -78,12 +128,20 @@ class NotificationController extends Controller
         return response()->json([
             'success' => true,
             'message' => 'Notifikasi ditandai sudah dibaca.',
-            'data' => $this->bentuk($notifikasi->fresh()),
+            'data' => $this->bentuk($notifikasi->fresh() ?? $notifikasi),
         ]);
     }
 
     public function markAllRead(Request $request): JsonResponse
     {
+        if (!$this->tabelTersedia()) {
+            return response()->json([
+                'success' => true,
+                'message' => 'Semua notifikasi ditandai sudah dibaca.',
+                'data' => ['diperbarui' => 0],
+            ]);
+        }
+
         $user = $request->user();
 
         $jumlah = DatabaseNotification::query()
@@ -101,6 +159,10 @@ class NotificationController extends Controller
 
     public function destroy(Request $request, string $id): JsonResponse
     {
+        if (!$this->tabelTersedia()) {
+            return $this->tidakDitemukan();
+        }
+
         $notifikasi = $this->milikSendiri($request, $id);
 
         if (!$notifikasi) {
@@ -115,9 +177,24 @@ class NotificationController extends Controller
         ]);
     }
 
+    private function tabelTersedia(): bool
+    {
+        try {
+            return Schema::hasTable('notifications');
+        } catch (\Throwable) {
+            return false;
+        }
+    }
+
     private function milikSendiri(Request $request, string $id): ?DatabaseNotification
     {
-        return $request->user()->notifications()->where('id', $id)->first();
+        $user = $request->user();
+
+        return DatabaseNotification::query()
+            ->where('notifiable_type', $user->getMorphClass())
+            ->where('notifiable_id', $user->getKey())
+            ->where('id', $id)
+            ->first();
     }
 
     private function tidakDitemukan(): JsonResponse

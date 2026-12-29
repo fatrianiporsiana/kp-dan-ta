@@ -1,9 +1,9 @@
 import React, { useState, FormEvent } from 'react';
-import { Navigate, Link } from 'react-router-dom';
+import { Navigate, Link, useLocation } from 'react-router-dom';
 import { FiUser, FiLock, FiEye, FiEyeOff, FiAlertCircle } from 'react-icons/fi';
 import { FcGoogle } from 'react-icons/fc';
 import { useAuth } from '../Auth';
-import { login, loginGoogle } from '../store';
+import { API, login } from '../store';
 import { User } from '../types';
 import { Btn } from '../components/ui';
 import { Footer } from '../components/ui';
@@ -62,13 +62,26 @@ function InputField({
 
 export default function Login() {
   const { user, signIn } = useAuth();
+  const location = useLocation();
+  const initialError = (() => {
+    const stateErr = (location.state as { error?: string } | null)?.error;
+    if (stateErr) return stateErr;
+    const params = new URLSearchParams(location.search);
+    return params.get('error') || params.get('google_error') || '';
+  })();
   const [email, setE] = useState('');
   const [pw, setP] = useState('');
   const [show, setS] = useState(false);
-  const [err, setErr] = useState('');
+  const [err, setErr] = useState(initialError);
   const [busy, setB] = useState(false);
 
   if (user) return <Navigate to="/modules" replace />;
+
+  const handleGoogleLogin = () => {
+    setErr('');
+    setB(true);
+    window.location.href = `${API}/auth/google/redirect`;
+  };
 
   const run = async (fn: () => Promise<User>) => {
     setB(true);
@@ -134,13 +147,11 @@ export default function Login() {
             v="soft"
             type="button"
             disabled={busy}
-            onClick={() =>
-              run(() => loginGoogle(window.prompt('Masukkan email akun Google Anda:') || ''))
-            }
+            onClick={handleGoogleLogin}
             className="mt-5 w-full flex items-center justify-center gap-2 rounded-full border border-slate-300 bg-white py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
           >
             <FcGoogle className="w-5 h-5" />
-            Login dengan Google
+            Masuk dengan Google
           </Btn>
 
           <div className="my-4 flex items-center gap-3 text-xs text-slate-400">
