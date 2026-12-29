@@ -95,6 +95,10 @@ const MENU_PRODI: M = [
   ['/app/prodi/pengaturan', 'Pengaturan', Settings],
 ];
 
+const MENU_SUPER_ADMIN: M = [
+  ['/app/admin', 'Kelola Akun', Users],
+];
+
 type GroupedNavEntry =
   | { kind: 'link'; to: string; label: string; Icon: React.ElementType }
   | {
@@ -308,7 +312,9 @@ export default function Layout() {
   ];
 
   const baseMenu: M =
-    role === 'kaprodi' || role === 'sekprodi'
+    role === 'super_admin'
+      ? MENU_SUPER_ADMIN
+      : role === 'kaprodi' || role === 'sekprodi'
       ? role === 'sekprodi'
         ? MENU_PRODI.filter(([to]) => to !== '/app/prodi/pengaturan')
         : MENU_PRODI
@@ -335,7 +341,9 @@ export default function Layout() {
     : null;
 
   const title =
-    role === 'kaprodi' || role === 'sekprodi'
+    role === 'super_admin'
+      ? 'Super Admin'
+      : role === 'kaprodi' || role === 'sekprodi'
       ? isTaActive
         ? 'Tugas Akhir'
         : 'Kerja Praktek'

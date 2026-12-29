@@ -336,6 +336,7 @@ Route::prefix('admin')
     ->group(function () {
         Route::get('/users', [UserAdminController::class, 'index']);
         Route::put('/users/{user}/roles', [UserAdminController::class, 'updateRoles']);
+        Route::patch('/users/{user}/status', [UserAdminController::class, 'updateStatus']);
     });
 
 /*

@@ -166,6 +166,37 @@ class UserAdminController extends Controller
     }
 
     /**
+     * Mengaktifkan atau menonaktifkan akun (khusus super admin).
+     * Body: { "is_active": true|false }
+     */
+    public function updateStatus(Request $request, User $user): JsonResponse
+    {
+        $validated = $request->validate([
+            'is_active' => ['required', 'boolean'],
+        ]);
+
+        if ($user->hasRole('super_admin')) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Status akun super admin tidak dapat diubah lewat API.',
+            ], 403);
+        }
+
+        $aktif = (bool) $validated['is_active'];
+        $user->forceFill(['is_active' => $aktif])->save();
+
+        if (!$aktif) {
+            $user->tokens()->delete();
+        }
+
+        return response()->json([
+            'success' => true,
+            'message' => $aktif ? 'Akun berhasil diaktifkan.' : 'Akun berhasil dinonaktifkan.',
+            'data' => $this->bentuk($user->fresh('roles')),
+        ]);
+    }
+
+    /**
      * @return array<string, mixed>
      */
     private function bentuk(User $user): array

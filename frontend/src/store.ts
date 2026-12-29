@@ -57,7 +57,8 @@ function normalizeRoles(rawRoles: Array<string | { name?: string }> = []): Role[
       r === 'dosen_penguji' ||
       r === 'kaprodi' ||
       r === 'sekprodi' ||
-      r === 'staff'
+      r === 'staff' ||
+      r === 'super_admin'
     ) {
       out.add(r);
     }

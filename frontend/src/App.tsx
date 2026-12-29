@@ -98,6 +98,7 @@ import {
   GantiPassword,
   ResetPassword,
 } from './pages/ForgotPassword';
+import AdminUsersPage from './pages/admin/UsersPage';
 
 function Guard({ need, children }: { need: 'user' | 'mod' | 'role'; children: ReactElement }) {
   const a = useAuth();
@@ -132,9 +133,15 @@ function ProdiOnly({ children }: { children: ReactElement }) {
   return role === 'kaprodi' || role === 'sekprodi' ? children : <Navigate to="/app" replace />;
 }
 
+function AdminOnly({ children }: { children: ReactElement }) {
+  const { role } = useAuth();
+  return role === 'super_admin' ? children : <Navigate to="/app" replace />;
+}
+
 /** Index /app — KP */
 function Index() {
   const { mod, role } = useAuth();
+  if (role === 'super_admin') return <Navigate to="/app/admin" replace />;
   if (mod === 'ta') return <Navigate to="/app/ta" replace />;
 
   if (role === 'kaprodi' || role === 'sekprodi') {
@@ -247,6 +254,7 @@ export default function App() {
             </Route>
             <Route path="pengaturan-dosen" element={<Only r="d"><DosenSettingsPage /></Only>} />
 
+            <Route path="admin" element={<AdminOnly><AdminUsersPage /></AdminOnly>} />
             <Route path="notifikasi" element={<Notifications />} />
             <Route path="profil" element={<Profile />} />
           </Route>

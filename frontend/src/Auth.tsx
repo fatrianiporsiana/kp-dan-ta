@@ -25,6 +25,7 @@ export const ROLE_LABEL: Record<Role, string> = {
   kaprodi: 'Ketua Program Studi',
   sekprodi: 'Sekretaris Program Studi',
   staff: 'Staff',
+  super_admin: 'Super Admin',
 };
 
 const empty: S = { user: null, mod: null, role: null };

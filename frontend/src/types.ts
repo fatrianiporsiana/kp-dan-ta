@@ -1,4 +1,4 @@
-export type Role='mahasiswa'|'dosen_pembimbing'|'dosen_penguji'|'kaprodi'|'sekprodi'|'staff';
+export type Role='mahasiswa'|'dosen_pembimbing'|'dosen_penguji'|'kaprodi'|'sekprodi'|'staff'|'super_admin';
 export type Mod='kp'|'ta';
 export type Status='NONE'|'PENDING'|'IN_REVIEW'|'REJECTED'|'APPROVED'|'COMPLETED';
 export interface User{id:number;name:string;email:string;nim?:string;roles:Role[]}

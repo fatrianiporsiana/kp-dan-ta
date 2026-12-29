@@ -31,8 +31,9 @@ export function Modules() {
   const nav = useNavigate();
   const cur = MODS.find((m) => m[0] === mod);
 
+  const isSuperAdmin = Boolean(user?.roles?.includes('super_admin'));
   const roles = (user?.roles ?? []).filter(
-    (r) => !(mod === 'kp' && r === 'dosen_penguji')
+    (r) => r !== 'super_admin' && !(mod === 'kp' && r === 'dosen_penguji')
   );
 
   return (
@@ -156,6 +157,31 @@ export function Modules() {
                   </button>
                 );
               })}
+
+              {isSuperAdmin && (
+                <button
+                  type="button"
+                  onClick={() => {
+                    setMod('kp');
+                    setRole('super_admin');
+                    nav('/app/admin');
+                  }}
+                  className="group sm:col-span-2 rounded-2xl border-2 border-[#0038BC]/35 bg-[#0038BC]/5 hover:border-[#0038BC] hover:bg-[#0038BC]/10 p-5 flex items-center justify-between gap-3 transition-all duration-200 cursor-pointer hover:-translate-y-0.5 hover:shadow-md"
+                >
+                  <div className="flex items-center gap-3.5 text-left">
+                    <div className="rounded-2xl p-3 bg-[#0038BC] text-white shrink-0">
+                      <HiUserCircle className="w-7 h-7" />
+                    </div>
+                    <div>
+                      <p className="text-sm font-bold text-[#0038BC]">Super Admin</p>
+                      <p className="text-xs text-slate-500 mt-0.5">
+                        Kelola akun pengguna, role, dan status aktif
+                      </p>
+                    </div>
+                  </div>
+                  <HiChevronRight className="w-5 h-5 text-[#EF8F00] group-hover:text-[#0038BC] group-hover:translate-x-1 transition-all shrink-0" />
+                </button>
+              )}
             </div>
           </section>
         </div>
