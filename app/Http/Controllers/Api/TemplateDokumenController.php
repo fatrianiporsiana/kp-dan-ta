@@ -3,8 +3,12 @@
 namespace App\Http\Controllers\Api;
 
 use App\Support\AturanBerkas;
+use App\Support\DataTemplate;
+use App\Support\TemplateSlot;
 use App\Http\Controllers\Controller;
 use App\Http\Resources\TemplateDokumenResource;
+use App\Models\PendaftaranKP;
+use App\Models\PendaftaranTA;
 use App\Models\TemplateDokumen;
 use App\Models\User;
 use Illuminate\Http\JsonResponse;
@@ -96,6 +100,32 @@ class TemplateDokumenController extends Controller
         );
     }
 
+    /**
+     * Template sebagai PDF siap cetak. Untuk mahasiswa, penanda ${nama}, ${nim}, dan
+     * lainnya di berkas .docx diisi dari pendaftaran KP/TA terakhir miliknya.
+     */
+    public function pdf(Request $request, TemplateDokumen $template): Response
+    {
+        if (!$template->terlihat_mahasiswa && !$this->canViewInternal($request->user())) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Kamu tidak memiliki akses ke template ini.',
+            ], 403);
+        }
+
+        if (!Storage::disk('local')->exists($template->path)) {
+            return response()->json([
+                'success' => false,
+                'message' => 'File template tidak ditemukan.',
+            ], 404);
+        }
+
+        return TemplateSlot::respons(
+            TemplateSlot::pdf($template, $this->dataMahasiswa($request->user(), $template->modul)),
+            pathinfo($template->nama_file, PATHINFO_FILENAME) . '.pdf'
+        );
+    }
+
     /*
      * =========================================================
      * STAFF / SEKPRODI / KAPRODI (kelola template)
@@ -111,6 +141,7 @@ class TemplateDokumenController extends Controller
                 'max:100',
                 'regex:/^[a-z0-9]+(?:-[a-z0-9]+)*$/',
                 'unique:template_dokumens,kode',
+                $this->bukanOtomatis(),
             ],
             'nama' => ['required', 'string', 'max:255'],
             'deskripsi' => ['nullable', 'string', 'max:1000'],
@@ -166,7 +197,8 @@ class TemplateDokumenController extends Controller
      */
     public function replaceFile(Request $request, TemplateDokumen $template): JsonResponse
     {
-        $request->validate([
+        $request->merge(['kode' => $template->kode])->validate([
+            'kode' => [$this->bukanOtomatis()],
             'file' => $this->aturanFile(),
         ]);
 
@@ -213,6 +245,38 @@ class TemplateDokumenController extends Controller
     {
         return $user->hasFullAccess()
             || in_array('dosen', $user->roleNames(), true);
+    }
+
+    /** Template dokumen otomatis harus lewat menu Pengaturan karena penandanya perlu diperiksa. */
+    private function bukanOtomatis(): \Closure
+    {
+        return function (string $atribut, mixed $kode, \Closure $gagal) {
+            if (is_string($kode) && TemplateSlot::otomatis($kode)) {
+                $gagal('Template ini hanya bisa diunggah lewat menu Pengaturan KP/TA.');
+            }
+        };
+    }
+
+    /** @return array<string, mixed> kosong jika bukan mahasiswa atau template umum */
+    private function dataMahasiswa(User $user, string $modul): array
+    {
+        $mahasiswa = $user->mahasiswa;
+
+        if (!$mahasiswa || $modul === 'umum') {
+            return [];
+        }
+
+        $pendaftaran = ($modul === 'kp' ? PendaftaranKP::query() : PendaftaranTA::query())
+            ->where('mahasiswa_id', $mahasiswa->id)
+            ->where('status', '!=', 'DRAFT')
+            ->latest('id')
+            ->first();
+
+        return match (true) {
+            $pendaftaran instanceof PendaftaranKP => DataTemplate::kp($pendaftaran),
+            $pendaftaran instanceof PendaftaranTA => DataTemplate::ta($pendaftaran),
+            default => ['nama' => $user->name, 'nim' => $user->nomor_induk] + DataTemplate::kosong($modul),
+        };
     }
 
     private function aturanFile(): array

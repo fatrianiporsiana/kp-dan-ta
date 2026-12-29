@@ -29,7 +29,7 @@ final class FormulirPermohonan
     ];
 
     /**
-     * @return array{view: string, data: array<string, mixed>, nama_file: string}
+     * @return array{view: string, data: array<string, mixed>, kode: string, nama_file: string}
      */
     public static function kp(PendaftaranKP $kp): array
     {
@@ -81,6 +81,7 @@ final class FormulirPermohonan
         return [
             'view' => self::VIEW,
             'data' => $data,
+            'kode' => 'form-kp',
             'nama_file' => 'Form_KP_' . ($user?->nomor_induk ?? $kp->id) . '.pdf',
         ];
     }
@@ -88,7 +89,7 @@ final class FormulirPermohonan
     /**
      * Jalur skripsi memakai Form TA Skripsi, jalur jurnal memakai Form Jurnal Mandiri.
      *
-     * @return array{view: string, data: array<string, mixed>, nama_file: string}
+     * @return array{view: string, data: array<string, mixed>, kode: string, nama_file: string}
      */
     public static function ta(PendaftaranTA $ta): array
     {
@@ -101,11 +102,7 @@ final class FormulirPermohonan
         $disetujui = $ta->status === 'APPROVED' && $utama;
 
         // Semester dihitung dari angkatan pada pendaftaran KP terbaru mahasiswa (jika ada).
-        $angkatan = PendaftaranKP::where('mahasiswa_id', $ta->mahasiswa_id)
-            ->whereNotNull('angkatan')
-            ->latest('id')
-            ->value('angkatan');
-        $semester = self::semester($angkatan, $ta->submitted_at ?? $ta->created_at);
+        $semester = self::semester(self::angkatan($ta->mahasiswa_id), $ta->submitted_at ?? $ta->created_at);
         $tanggalLahir = $ta->tanggal_lahir ? self::tanggal($ta->tanggal_lahir) : null;
 
         $identitas = $jurnal
@@ -157,6 +154,7 @@ final class FormulirPermohonan
         return [
             'view' => self::VIEW,
             'data' => $data,
+            'kode' => $jurnal ? 'form-jurnal-mandiri' : 'form-ta-skripsi',
             'nama_file' => ($jurnal ? 'Form_Jurnal_Mandiri_' : 'Form_TA_Skripsi_') . ($user?->nomor_induk ?? $ta->id) . '.pdf',
         ];
     }
@@ -178,6 +176,15 @@ final class FormulirPermohonan
         return $semester >= 1 ? $semester : null;
     }
 
+    /** Angkatan pada pendaftaran KP terbaru mahasiswa (pendaftaran TA tidak menyimpannya). */
+    public static function angkatan(int $mahasiswaId): ?int
+    {
+        return PendaftaranKP::where('mahasiswa_id', $mahasiswaId)
+            ->whereNotNull('angkatan')
+            ->latest('id')
+            ->value('angkatan');
+    }
+
     /** @return array<string, mixed> */
     private static function dasar(): array
     {
@@ -197,12 +204,12 @@ final class FormulirPermohonan
         return $bagian ? implode($pemisah, $bagian) : null;
     }
 
-    private static function tanggal(mixed $tanggal): ?string
+    public static function tanggal(mixed $tanggal): ?string
     {
         return $tanggal ? Carbon::parse($tanggal)->locale('id')->translatedFormat('j F Y') : null;
     }
 
-    private static function namaKaprodi(): string
+    public static function namaKaprodi(): string
     {
         return (string) (config('prodi.nama_kaprodi') ?: User::query()
             ->where('is_active', true)

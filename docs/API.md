@@ -177,3 +177,28 @@ Jumlah endpoint: **146**.
 | POST | `/api/staff/templates/{template}/file` | Staff, Sekprodi, Kaprodi | Ganti file template. Form-data: file. |
 | GET | `/api/templates` | Semua pengguna login | Daftar template (?modul=kp|ta|umum). Mahasiswa tidak melihat template internal. |
 | GET | `/api/templates/{template}/download` | Semua pengguna login | Unduh template (template internal: mahasiswa 403). |
+| GET | `/api/templates/{template}/pdf` | Semua pengguna login | Template sebagai PDF. Untuk mahasiswa, penanda di file .docx diisi dari pendaftaran terakhirnya. |
+
+Template dokumen otomatis (`kartu-bimbingan-kp`, `kartu-bimbingan-ta`, `form-kp`, `form-ta-skripsi`, `form-jurnal-mandiri`) hanya bisa diunggah lewat bagian 7.
+
+## 7. Pengaturan KP dan TA
+
+`{modul}` = `kp` atau `ta`.
+
+| Method | Path | Akses | Keterangan |
+|---|---|---|---|
+| GET | `/api/staff/pengaturan/{modul}` | Staff, Sekprodi, Kaprodi | Ringkasan halaman pengaturan: templates, periode, jumlah pengumuman aktif. |
+| GET | `/api/staff/pengaturan/{modul}/templates` | Staff, Sekprodi, Kaprodi | Daftar template (`status`: default/kustom) dan daftar penanda. |
+| POST | `/api/staff/pengaturan/{modul}/templates/{kode}` | Staff, Sekprodi, Kaprodi | Unggah template baru, langsung dipakai. Form-data: file. |
+| DELETE | `/api/staff/pengaturan/{modul}/templates/{kode}` | Staff, Sekprodi, Kaprodi | Hapus unggahan, kembali ke bawaan. |
+| GET | `/api/staff/pengaturan/{modul}/templates/{kode}/pratinjau` | Staff, Sekprodi, Kaprodi | PDF template unggahan berisi data contoh. |
+| GET | `/api/staff/pengaturan/{modul}/templates/{kode}/contoh` | Staff, Sekprodi, Kaprodi | Contoh template Word berisi penanda (hanya dokumen otomatis). |
+| GET | `/api/staff/pengaturan/{modul}/periode` | Staff, Sekprodi, Kaprodi | Periode kartu bimbingan (null jika belum diatur). |
+| PUT | `/api/staff/pengaturan/{modul}/periode` | Staff, Sekprodi, Kaprodi | Simpan periode: `tanggal_mulai`, `tanggal_selesai` (Y-m-d). |
+| GET | `/api/ta/staff/pendaftaran/{pendaftaran}/kartu-bimbingan/pdf` | Staff, Sekprodi, Kaprodi | Kartu bimbingan TA (?batas_waktu=Y-m-d). |
+| GET | `/api/pengumuman` | Semua pengguna login | Daftar pengumuman (?modul=). Selain staff hanya melihat yang aktif; staff bisa ?is_active=1\|0. |
+| GET | `/api/pengumuman/{pengumuman}` | Semua pengguna login | Detail pengumuman. |
+| POST | `/api/staff/pengumuman` | Staff, Sekprodi, Kaprodi | Buat: `modul`, `judul`, `isi`, `is_active` (default true). |
+| PATCH | `/api/staff/pengumuman/{pengumuman}` | Staff, Sekprodi, Kaprodi | Ubah `judul`, `isi`, `is_active`. |
+| DELETE | `/api/staff/pengumuman/{pengumuman}` | Staff, Sekprodi, Kaprodi | Hapus pengumuman. |
+

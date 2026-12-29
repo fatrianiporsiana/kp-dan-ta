@@ -22,6 +22,9 @@ use App\Http\Controllers\Api\PengajuanSidangTAController;
 use App\Http\Controllers\Api\JadwalSidangTAController;
 use App\Http\Controllers\Api\RevisiSidangTAController;
 use App\Http\Controllers\Api\TemplateDokumenController;
+use App\Http\Controllers\Api\PengaturanController;
+use App\Http\Controllers\Api\PengumumanController;
+use App\Http\Controllers\Api\KartuBimbinganTAController;
 use App\Http\Controllers\Api\Admin\UserAdminController;
 use App\Http\Controllers\Api\KotaController;
 use Illuminate\Support\Facades\Route;
@@ -409,6 +412,7 @@ Route::middleware('auth:sanctum')
 Route::middleware('auth:sanctum')->group(function () {
     Route::get('/templates', [TemplateDokumenController::class, 'index']);
     Route::get('/templates/{template}/download', [TemplateDokumenController::class, 'download']);
+    Route::get('/templates/{template}/pdf', [TemplateDokumenController::class, 'pdf']);
 });
 
 Route::prefix('staff')
@@ -419,3 +423,35 @@ Route::prefix('staff')
         Route::post('/templates/{template}/file', [TemplateDokumenController::class, 'replaceFile']);
         Route::delete('/templates/{template}', [TemplateDokumenController::class, 'destroy']);
     });
+
+/*
+|--------------------------------------------------------------------------
+| PENGATURAN KP DAN TA (template, periode kartu bimbingan, pengumuman)
+|--------------------------------------------------------------------------
+*/
+
+Route::middleware('auth:sanctum')->group(function () {
+    Route::get('/pengumuman', [PengumumanController::class, 'index']);
+    Route::get('/pengumuman/{pengumuman}', [PengumumanController::class, 'show']);
+});
+
+Route::middleware(['auth:sanctum', 'full-access'])->group(function () {
+    Route::prefix('staff/pengaturan/{modul}')
+        ->whereIn('modul', ['kp', 'ta'])
+        ->group(function () {
+            Route::get('/', [PengaturanController::class, 'index']);
+            Route::get('/periode', [PengaturanController::class, 'periode']);
+            Route::put('/periode', [PengaturanController::class, 'simpanPeriode']);
+            Route::get('/templates', [PengaturanController::class, 'templates']);
+            Route::post('/templates/{kode}', [PengaturanController::class, 'unggahTemplate']);
+            Route::delete('/templates/{kode}', [PengaturanController::class, 'hapusTemplate']);
+            Route::get('/templates/{kode}/pratinjau', [PengaturanController::class, 'pratinjauTemplate']);
+            Route::get('/templates/{kode}/contoh', [PengaturanController::class, 'contohTemplate']);
+        });
+
+    Route::post('/staff/pengumuman', [PengumumanController::class, 'store']);
+    Route::patch('/staff/pengumuman/{pengumuman}', [PengumumanController::class, 'update']);
+    Route::delete('/staff/pengumuman/{pengumuman}', [PengumumanController::class, 'destroy']);
+
+    Route::get('/ta/staff/pendaftaran/{pendaftaran}/kartu-bimbingan/pdf', KartuBimbinganTAController::class);
+});
