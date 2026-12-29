@@ -65,6 +65,22 @@ final class AturanBerkas
     }
 
     /**
+     * Word .docx saja, untuk template yang diisi otomatis oleh sistem. Isi file
+     * diperiksa DocxTemplate (sebagian aplikasi membuat .docx yang terdeteksi sebagai zip).
+     *
+     * @return list<string>
+     */
+    public static function word(int $maksKb = 10240): array
+    {
+        return [
+            'required',
+            'file',
+            'extensions:docx',
+            'max:' . $maksKb,
+        ];
+    }
+
+    /**
      * Template dokumen: PDF, Word, atau Excel.
      *
      * @return list<string>

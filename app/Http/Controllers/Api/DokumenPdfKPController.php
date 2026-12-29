@@ -5,11 +5,15 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\PembimbingKP;
 use App\Models\PendaftaranKP;
+use App\Models\User;
+use App\Support\DataTemplate;
 use App\Support\FormNilaiKpPdf;
 use App\Support\PdfRenderer;
+use App\Support\TemplateSlot;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Illuminate\Support\Carbon;
+use Illuminate\Support\Facades\Storage;
 use Symfony\Component\HttpFoundation\Response;
 
 /**
@@ -179,7 +183,8 @@ class DokumenPdfKPController extends Controller
 
     /**
      * Staff, sekprodi, kaprodi. Hanya untuk pendaftaran yang sudah disetujui.
-     * Query opsional: ?batas_waktu=Y-m-d (batas waktu bimbingan yang dicetak).
+     * Batas waktu diambil dari ?batas_waktu=Y-m-d, lalu batas khusus pada penilaian,
+     * lalu periode kartu bimbingan yang diatur staff.
      */
     public function kartuBimbingan(Request $request, PendaftaranKP $pendaftaran): Response|JsonResponse
     {
@@ -198,10 +203,19 @@ class DokumenPdfKPController extends Controller
         $batas = $validated['batas_waktu']
             ?? $pendaftaran->kartu_bimbingan_selesai?->format('Y-m-d')
             ?? $pendaftaran->penilaian?->batas_waktu_bimbingan;
+        $namaFile = 'Kartu_Bimbingan_KP_' . ($mahasiswa?->nomor_induk ?? $pendaftaran->id) . '.pdf';
 
-        return PdfRenderer::unduh(
+        return TemplateSlot::cetakKustom(
+            'kartu-bimbingan-kp',
+            fn () => DataTemplate::kp($pendaftaran, $validated['batas_waktu'] ?? null),
+            $namaFile
+        ) ?? PdfRenderer::unduh(
             'pdf.kartu-bimbingan-kp',
             [
+                'singkatan' => 'KP',
+                'kegiatan' => 'KERJA PRAKTEK',
+                'judul' => $pendaftaran->judul_kp,
+                'coPembimbing' => null,
                 'universitas' => config('prodi.universitas'),
                 'logo' => $this->logoDataUri(),
                 'prodiLengkap' => trim(config('prodi.nama_lengkap') . ' ' . config('prodi.jenjang')),
@@ -210,10 +224,10 @@ class DokumenPdfKPController extends Controller
                 'mahasiswa' => $mahasiswa,
                 'pendaftaran' => $pendaftaran,
                 'pembimbing' => $pembimbing,
-                'batasWaktu' => $batas ? $this->tanggalIndonesia($batas) : '',
+                'batasWaktu' => DataTemplate::batasWaktu('kp', $batas),
                 'jumlahBaris' => 15,
             ],
-            'Kartu_Bimbingan_KP_' . ($mahasiswa?->nomor_induk ?? $pendaftaran->id) . '.pdf'
+            $namaFile
         );
     }
 

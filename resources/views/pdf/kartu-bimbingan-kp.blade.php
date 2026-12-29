@@ -2,7 +2,7 @@
 <html lang="id">
 <head>
     <meta charset="UTF-8">
-    <title>Kartu Bimbingan KP</title>
+    <title>Kartu Bimbingan {{ $singkatan }}</title>
     <style>
         @page { margin: 16mm 18mm; }
         body { font-family: "DejaVu Sans", sans-serif; font-size: 10pt; color: #111; }
@@ -45,7 +45,7 @@
         <div class="prodi">Program Studi {{ $prodiLengkap }}</div>
     </div>
 
-    <h1>KARTU BIMBINGAN KERJA PRAKTEK</h1>
+    <h1>KARTU BIMBINGAN {{ $kegiatan }}</h1>
 
     <table class="data">
         <tr><td class="label">Nama Mahasiswa</td><td>{{ $mahasiswa?->name }}</td></tr>
@@ -57,11 +57,14 @@
                 <span class="kecil">Telp. {{ $pendaftaran->nomor_telepon }}<br>e-mail {{ $pendaftaran->email_widyatama }}</span>
             </td>
         </tr>
-        <tr><td class="label" style="height: 48px;">Topik / Judul KP</td><td>{{ $pendaftaran->judul_kp }}</td></tr>
+        <tr><td class="label" style="height: 48px;">Topik / Judul {{ $singkatan }}</td><td>{{ $judul }}</td></tr>
         <tr>
             <td class="label">Pembimbing Kampus / NID</td>
             <td>@if ($pembimbing){{ $pembimbing->name }} / {{ $pembimbing->nomor_induk }}@endif</td>
         </tr>
+        @if ($coPembimbing)
+            <tr><td class="label">Co. Pembimbing / NID</td><td>{{ $coPembimbing->name }} / {{ $coPembimbing->nomor_induk }}</td></tr>
+        @endif
     </table>
 
     <table class="kotak">
@@ -96,11 +99,13 @@
         </tr>
     </table>
 
-    <div class="versi">Versi/Revisi : 1/3<br>Tanggal : 7/9/26</div>
+    @if ($singkatan === 'KP')
+        <div class="versi">Versi/Revisi : 1/3<br>Tanggal : 7/9/26</div>
+    @endif
 
     {{-- ================= HALAMAN 2: CATATAN BIMBINGAN ================= --}}
     <div class="halaman-baru">
-        <h1>CATATAN BIMBINGAN KERJA PRAKTEK</h1>
+        <h1>CATATAN BIMBINGAN {{ $kegiatan }}</h1>
 
         <table class="catatan">
             <tr>
@@ -119,7 +124,7 @@
             @endfor
         </table>
 
-        <div class="persetujuan">PERSETUJUAN PENYELESAIAN BIMBINGAN KP</div>
+        <div class="persetujuan">PERSETUJUAN PENYELESAIAN BIMBINGAN {{ $singkatan }}</div>
 
         <table class="ttd">
             <tr>
@@ -134,9 +139,9 @@
 
         <p class="kecil" style="margin-top: 26px;">
             <u>Catatan :</u><br>
-            Kartu Bimbingan ini diserahkan kembali ke jurusan setelah pelaksanaan KP <b>dinyatakan selesai</b> oleh
-            pembimbing dan laporan sudah dijilid, disertai dengan <b>CD berisi program dan laporan KP</b> dgn label yang
-            berisi: nim, nama, judul KP, dan nama pembimbing kampus (ditandatangan)
+            Kartu Bimbingan ini diserahkan kembali ke jurusan setelah pelaksanaan {{ $singkatan }} <b>dinyatakan selesai</b> oleh
+            pembimbing dan laporan sudah dijilid, disertai dengan <b>CD berisi program dan laporan {{ $singkatan }}</b> dgn label yang
+            berisi: nim, nama, judul {{ $singkatan }}, dan nama pembimbing kampus (ditandatangan)
         </p>
     </div>
 </body>

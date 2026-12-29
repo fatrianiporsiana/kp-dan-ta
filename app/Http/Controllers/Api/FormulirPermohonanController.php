@@ -5,8 +5,10 @@ namespace App\Http\Controllers\Api;
 use App\Http\Controllers\Controller;
 use App\Models\PendaftaranKP;
 use App\Models\PendaftaranTA;
+use App\Support\DataTemplate;
 use App\Support\FormulirPermohonan;
 use App\Support\PdfRenderer;
+use App\Support\TemplateSlot;
 use Illuminate\Http\JsonResponse;
 use Illuminate\Http\Request;
 use Symfony\Component\HttpFoundation\Response;
@@ -31,7 +33,7 @@ class FormulirPermohonanController extends Controller
             ->latest('id')
             ->first();
 
-        return $kp ? $this->unduh(FormulirPermohonan::kp($kp)) : $this->gagal('Belum ada pendaftaran KP yang dikirim.', 409);
+        return $kp ? $this->unduh(FormulirPermohonan::kp($kp), fn () => DataTemplate::kp($kp)) : $this->gagal('Belum ada pendaftaran KP yang dikirim.', 409);
     }
 
     /** Staff, sekprodi, kaprodi. */
@@ -41,7 +43,7 @@ class FormulirPermohonanController extends Controller
             return $this->gagal('Pendaftaran KP ini belum dikirim oleh mahasiswa.', 404);
         }
 
-        return $this->unduh(FormulirPermohonan::kp($pendaftaran));
+        return $this->unduh(FormulirPermohonan::kp($pendaftaran), fn () => DataTemplate::kp($pendaftaran));
     }
 
     /** Mahasiswa: Form TA Skripsi atau Form Jurnal Mandiri (sesuai jalur) dari pendaftaran TA terbaru. */
@@ -58,7 +60,7 @@ class FormulirPermohonanController extends Controller
             ->latest('id')
             ->first();
 
-        return $ta ? $this->unduh(FormulirPermohonan::ta($ta)) : $this->gagal('Belum ada pendaftaran TA yang dikirim.', 409);
+        return $ta ? $this->unduh(FormulirPermohonan::ta($ta), fn () => DataTemplate::ta($ta)) : $this->gagal('Belum ada pendaftaran TA yang dikirim.', 409);
     }
 
     /** Staff, sekprodi, kaprodi. */
@@ -68,15 +70,17 @@ class FormulirPermohonanController extends Controller
             return $this->gagal('Pendaftaran TA ini belum dikirim oleh mahasiswa.', 404);
         }
 
-        return $this->unduh(FormulirPermohonan::ta($pendaftaran));
+        return $this->unduh(FormulirPermohonan::ta($pendaftaran), fn () => DataTemplate::ta($pendaftaran));
     }
 
     /**
-     * @param  array{view: string, data: array<string, mixed>, nama_file: string}  $formulir
+     * @param  array{view: string, data: array<string, mixed>, kode: string, nama_file: string}  $formulir
+     * @param  callable(): array<string, mixed>  $dataTemplate  dipakai jika staff mengunggah template sendiri
      */
-    private function unduh(array $formulir): Response
+    private function unduh(array $formulir, callable $dataTemplate): Response
     {
-        return PdfRenderer::unduh($formulir['view'], $formulir['data'], $formulir['nama_file']);
+        return TemplateSlot::cetakKustom($formulir['kode'], $dataTemplate, $formulir['nama_file'])
+            ?? PdfRenderer::unduh($formulir['view'], $formulir['data'], $formulir['nama_file']);
     }
 
     private function gagal(string $pesan, int $status): JsonResponse

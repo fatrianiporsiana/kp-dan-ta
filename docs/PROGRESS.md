@@ -2,7 +2,7 @@
 
 Dokumen ini merangkum posisi project, cara menjalankannya, keputusan desain yang sudah disepakati, dan pekerjaan yang tersisa. Referensi endpoint ada di [`API.md`](API.md). Panduan terkait: [`GOOGLE_LOGIN.md`](GOOGLE_LOGIN.md), [`EMAIL_DEV.md`](EMAIL_DEV.md), dan [`NOTIFIKASI.md`](NOTIFIKASI.md).
 
-Terakhir diperbarui setelah step **4k** (status aktif dosen).
+Terakhir diperbarui setelah step **4l** (menu pengaturan KP dan TA).
 
 ## 1. Ringkasan
 
@@ -157,6 +157,17 @@ docker compose exec app php artisan test
 - Dosen dianggap aktif jika status dosen dan akunnya sama-sama aktif. `akun_aktif` pada response menunjukkan status akunnya.
 - `GET /api/dosen` default hanya dosen aktif; `?status=nonaktif|semua` untuk staff/sekprodi/kaprodi. Status diubah lewat `PATCH /api/dosen/{id}/status` oleh peran yang sama.
 - Dosen nonaktif ditolak (422) sebagai usulan, pembimbing, dan penguji baru. Bimbingan dan penilaian yang sudah berjalan tidak terpengaruh, dan penguji yang sudah ditetapkan tetap boleh dipakai saat jadwalnya diubah.
+
+## 4l. Pengaturan KP dan TA
+
+- Menu staff/sekprodi/kaprodi untuk template dokumen, periode kartu bimbingan, dan pengumuman, masing-masing terpisah untuk KP dan TA.
+- **Template diunduh mahasiswa:** `laporan-kp`, `kuesioner-kp`, `laporan-ta`, `kuesioner-ta`, `logbook-ta`. Tersedia sebagai file asli (`/download`) dan PDF (`/pdf`).
+- **Template dokumen otomatis:** kartu bimbingan KP/TA, Form KP, Form TA Skripsi, Form Jurnal Mandiri. Tanpa unggahan dipakai tampilan bawaan (Blade). Setelah staff mengunggah .docx, endpoint cetak yang sama langsung memakainya.
+- Data diisi lewat penanda seperti `${nama}`. Penanda `${nama}`, `${nim}`, `${judul}` wajib ada dan penanda yang tidak dikenal ditolak saat unggah. Contoh template ada di `resources/templates`.
+- Konversi ke PDF memakai LibreOffice di container app (lihat `Dockerfile`), jadi container perlu di-build ulang. Tanpa itu, unggah Word mendapat 503; dokumen bawaan tetap jalan.
+- Formulir nilai KP, logbook KP, dan BAP sidang tetap memakai tampilan bawaan karena berisi tabel dan perhitungan nilai.
+- Batas waktu di kartu: `?batas_waktu`, lalu batas khusus di penilaian KP, lalu periode. Periode berlaku saat kartu dicetak, jadi cetak ulang kartu lama memakai periode terbaru kecuali `?batas_waktu` diisi.
+- Kartu bimbingan TA mengikuti format kartu KP karena belum ada format resmi dari prodi.
 
 ## 5. Konvensi API
 
