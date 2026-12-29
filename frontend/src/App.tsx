@@ -3,7 +3,6 @@ import { BrowserRouter, Routes, Route, Navigate } from 'react-router-dom';
 import { AuthProvider, useAuth } from './Auth';
 import Layout from './components/Layout';
 import Login from './pages/Login';
-import AuthCallback from './pages/AuthCallback';
 import Profile from './pages/Profile';
 import { Modules } from './pages/Select';
 import {
@@ -97,6 +96,7 @@ import {
   LupaPassword,
   VerifikasiEmail,
   GantiPassword,
+  ResetPassword,
 } from './pages/ForgotPassword';
 
 function Guard({ need, children }: { need: 'user' | 'mod' | 'role'; children: ReactElement }) {
@@ -164,8 +164,8 @@ export default function App() {
         <Routes>
           {/* ═══ Auth ═══ */}
           <Route path="/login" element={<Login />} />
-          <Route path="/auth/callback" element={<AuthCallback />} />
           <Route path="/lupa-password" element={<LupaPassword />} />
+          <Route path="/reset-password" element={<ResetPassword />} />
           <Route path="/verifikasi-email" element={<VerifikasiEmail />} />
           <Route path="/ganti-password" element={<GantiPassword />} />
 

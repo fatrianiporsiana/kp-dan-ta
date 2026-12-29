@@ -26,6 +26,7 @@ import { kpPath } from '../pages/kp/mahasiswa/shared';
 import {
   NOTIFICATIONS_UPDATED_EVENT,
   fetchNotifications,
+  filterNotificationsByRole,
   getCachedNotifications,
   markNotificationRead,
   resolveNotificationRoute,
@@ -182,9 +183,6 @@ export default function Layout() {
   const [notifs, setNotifs] = useState<AppNotification[]>(
     () => getCachedNotifications(userKey)?.items ?? [],
   );
-  const [unreadCount, setUnreadCount] = useState<number>(
-    () => getCachedNotifications(userKey)?.unreadCount ?? 0,
-  );
   const [kpLogbookAllowed, setKpLogbookAllowed] = useState(false);
   const menuRef = useRef<HTMLDivElement>(null);
 
@@ -200,13 +198,11 @@ export default function Layout() {
     async (force = false) => {
       if (!user || !role) {
         setNotifs([]);
-        setUnreadCount(0);
         return;
       }
       try {
         const res = await fetchNotifications(userKey, { force, perPage: 20 });
         setNotifs(res.items);
-        setUnreadCount(res.unreadCount);
       } catch {
         // Pertahankan cache terakhir jika request gagal sementara
       }
@@ -229,7 +225,6 @@ export default function Layout() {
       const cached = getCachedNotifications(userKey);
       if (cached) {
         setNotifs(cached.items);
-        setUnreadCount(cached.unreadCount);
         return;
       }
       void syncNotifs(false);
@@ -348,9 +343,10 @@ export default function Layout() {
       ? 'Kerja Praktek'
       : 'Tugas Akhir';
 
-  const sortedNotifs = sortNotifications(notifs);
+  const roleNotifs = filterNotificationsByRole(notifs, role);
+  const sortedNotifs = sortNotifications(roleNotifs);
   const topNotifs = sortedNotifs.slice(0, 5);
-  const unread = unreadCount;
+  const unread = sortedNotifs.filter((n) => !n.read).length;
 
   const bell = () => {
     setDd(dd === 'n' ? '' : 'n');
@@ -363,7 +359,6 @@ export default function Layout() {
           prev.map((item) => (item.id === n.id ? { ...item, read: true } : item)),
         ),
       );
-      setUnreadCount((prev) => Math.max(0, prev - 1));
       void markNotificationRead(n.id, userKey).catch(() => {
         void syncNotifs(true);
       });
@@ -561,7 +556,7 @@ export default function Layout() {
                 type="button"
                 onClick={bell}
                 aria-label={`Notifikasi${unread > 0 ? ` (${unread} belum dibaca)` : ''}`}
-                className="relative z-30 h-9 w-9 rounded-full bg-orange-50 text-[#e07016] hover:bg-orange-100 grid place-items-center transition cursor-pointer"
+                className="relative z-30 h-9 w-9 text-[#EF8F00] hover:text-[#c66010] grid place-items-center transition cursor-pointer"
               >
                 <Bell className="w-4 h-4" />
                 {unread > 0 && (

@@ -8,6 +8,7 @@ import { useAuth } from '../Auth';
 import {
   NOTIFICATIONS_UPDATED_EVENT,
   fetchNotifications,
+  filterNotificationsByRole,
   getCachedNotifications,
   markAllNotificationsRead,
   markNotificationRead,
@@ -72,7 +73,7 @@ export default function Notifications() {
     };
   }, [loadList, userKey]);
 
-  const sortedItems = sortNotifications(items);
+  const sortedItems = sortNotifications(filterNotificationsByRole(items, role));
   const unreadCount = sortedItems.filter((item) => !item.read).length;
 
   const handleClickNotification = (item: AppNotification) => {

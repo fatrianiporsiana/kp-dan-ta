@@ -6,6 +6,7 @@ export interface AppNotification {
   title: string;
   text: string;
   modul?: string | null;
+  targetRole?: string | null;
   actionUrl?: string | null;
   entityType?: string | null;
   entityId?: string | number | null;
@@ -21,9 +22,19 @@ interface BackendNotificationItem {
   judul?: string | null;
   pesan?: string | null;
   modul?: string | null;
+  target?: string | null;
+  target_role?: string | null;
+  role?: string | null;
   action_url?: string | null;
+  url?: string | null;
+  route?: string | null;
+  redirect_url?: string | null;
   type?: string | null;
+  entity_type?: string | null;
   entity_id?: string | number | null;
+  nim?: string | null;
+  data?: Record<string, unknown> | null;
+  meta?: Record<string, unknown> | null;
   rujukan?: Record<string, unknown> | null;
   dibaca?: boolean;
   read_at?: string | null;
@@ -69,32 +80,96 @@ export function sortNotifications(items: AppNotification[]): AppNotification[] {
   });
 }
 
+function pickNonEmptyString(...values: Array<unknown>): string | null {
+  for (const val of values) {
+    if (typeof val === 'string' && val.trim()) {
+      return val.trim();
+    }
+  }
+  return null;
+}
+
+function pickEntityId(...values: Array<unknown>): string | number | null {
+  for (const val of values) {
+    if (typeof val === 'number' && Number.isFinite(val)) return val;
+    if (typeof val === 'string' && val.trim()) return val.trim();
+  }
+  return null;
+}
+
 function mapItem(raw: BackendNotificationItem): AppNotification {
-  const rujukan = raw.rujukan && typeof raw.rujukan === 'object' ? raw.rujukan : null;
-  const actionUrl =
-    (typeof raw.action_url === 'string' && raw.action_url.trim()) ||
-    (rujukan && typeof rujukan.action_url === 'string' && rujukan.action_url.trim()) ||
-    null;
-  const entityType =
-    (typeof raw.type === 'string' && raw.type.trim()) ||
-    (rujukan && typeof rujukan.tipe === 'string' && rujukan.tipe.trim()) ||
-    null;
-  const entityId =
-    raw.entity_id ??
-    (rujukan && (typeof rujukan.id === 'string' || typeof rujukan.id === 'number')
-      ? rujukan.id
+  const data = raw.data && typeof raw.data === 'object' ? raw.data : null;
+  const meta = raw.meta && typeof raw.meta === 'object' ? raw.meta : null;
+  const rujukan =
+    (raw.rujukan && typeof raw.rujukan === 'object' ? raw.rujukan : null) ??
+    (data?.rujukan && typeof data.rujukan === 'object'
+      ? (data.rujukan as Record<string, unknown>)
       : null);
+
+  const actionUrl = pickNonEmptyString(
+    raw.action_url,
+    raw.url,
+    raw.route,
+    raw.redirect_url,
+    data?.action_url,
+    data?.url,
+    data?.route,
+    data?.redirect_url,
+    meta?.action_url,
+    meta?.url,
+    meta?.route,
+    meta?.redirect_url,
+    rujukan?.action_url,
+    rujukan?.url,
+    rujukan?.route,
+    rujukan?.redirect_url,
+  );
+  const entityType = pickNonEmptyString(
+    raw.entity_type,
+    raw.type,
+    data?.entity_type,
+    data?.type,
+    rujukan?.entity_type,
+    rujukan?.tipe,
+    rujukan?.type,
+  );
+  const entityId = pickEntityId(
+    raw.entity_id,
+    data?.entity_id,
+    meta?.entity_id,
+    rujukan?.entity_id,
+    rujukan?.id,
+  );
+  const nim = pickNonEmptyString(raw.nim, data?.nim, meta?.nim, rujukan?.nim);
+  const targetRole = pickNonEmptyString(
+    raw.target_role,
+    raw.target,
+    raw.role,
+    data?.target_role,
+    data?.target,
+    data?.role,
+    meta?.target_role,
+    meta?.target,
+    meta?.role,
+    rujukan?.target_role,
+    rujukan?.target,
+  );
+  const mergedRujukan =
+    rujukan || nim
+      ? { ...(rujukan ?? {}), ...(nim ? { nim } : {}) }
+      : null;
 
   return {
     id: String(raw.id),
-    aksi: raw.aksi ?? null,
-    title: raw.judul?.trim() || 'Notifikasi',
-    text: raw.pesan?.trim() || '',
-    modul: raw.modul ?? null,
+    aksi: pickNonEmptyString(raw.aksi, data?.aksi),
+    title: pickNonEmptyString(raw.judul, data?.judul, data?.title) || 'Notifikasi',
+    text: pickNonEmptyString(raw.pesan, data?.pesan, data?.message) || '',
+    modul: pickNonEmptyString(raw.modul, data?.modul),
+    targetRole,
     actionUrl,
     entityType,
     entityId,
-    rujukan,
+    rujukan: mergedRujukan,
     read: Boolean(raw.dibaca || raw.read_at),
     readAt: raw.read_at ?? null,
     createdAt: raw.created_at ?? '',
@@ -344,6 +419,71 @@ function withSafeFallback(
   return '/app';
 }
 
+function normalizeRoleBucket(role?: string | null): 'mahasiswa' | 'dosen' | 'staff' | 'prodi' | null {
+  const r = (role || '').trim().toLowerCase();
+  if (!r) return null;
+  if (r === 'mahasiswa' || r === 'mhs') return 'mahasiswa';
+  if (r.startsWith('dosen')) return 'dosen';
+  if (r === 'staff') return 'staff';
+  if (r === 'kaprodi' || r === 'sekprodi' || r === 'prodi') return 'prodi';
+  return null;
+}
+
+export function isNotificationAllowedForRole(
+  item: Pick<AppNotification, 'targetRole' | 'actionUrl' | 'aksi'>,
+  role?: string | null,
+): boolean {
+  const userBucket = normalizeRoleBucket(role);
+  if (!userBucket) return false;
+
+  if (item.targetRole) {
+    const targetBucket = normalizeRoleBucket(item.targetRole);
+    if (targetBucket && targetBucket !== userBucket) {
+      return false;
+    }
+  }
+
+  if (item.actionUrl && item.actionUrl.startsWith('/app')) {
+    if (!isNotificationRouteAllowed(item.actionUrl, role)) {
+      return false;
+    }
+  }
+
+  const aksi = (item.aksi || '').toLowerCase();
+  if (aksi) {
+    if (userBucket === 'mahasiswa' && aksi.endsWith('.dikirim')) {
+      return false;
+    }
+    if (aksi.endsWith('.ditugaskan') && userBucket !== 'dosen') {
+      return false;
+    }
+  }
+
+  return true;
+}
+
+export function filterNotificationsByRole(
+  items: AppNotification[],
+  role?: string | null,
+): AppNotification[] {
+  if (!role) return [];
+  return items.filter((item) => isNotificationAllowedForRole(item, role));
+}
+
+function extractNimFromNotification(
+  item: Pick<AppNotification, 'title' | 'text' | 'rujukan'>,
+): string | undefined {
+  const rujukan = item.rujukan ?? {};
+  if (typeof rujukan.nim === 'string' && rujukan.nim.trim()) {
+    return rujukan.nim.trim();
+  }
+  const combined = `${item.title} ${item.text}`;
+  return (
+    combined.match(/\((\d{5,})\)/)?.[1] ||
+    combined.match(/\b(\d{8,14})\b/)?.[1]
+  );
+}
+
 export function resolveNotificationRoute(
   item: Pick<
     AppNotification,
@@ -356,15 +496,13 @@ export function resolveNotificationRoute(
     return item.actionUrl;
   }
 
-  const rujukan = item.rujukan ?? {};
-  const nim =
-    typeof rujukan.nim === 'string' && rujukan.nim.trim()
-      ? rujukan.nim.trim()
-      : `${item.title} ${item.text}`.match(/\((\d{5,})\)/)?.[1];
+  const nim = extractNimFromNotification(item);
   const modul = (item.modul || '').toLowerCase();
   const entityType = (item.entityType || '').toLowerCase();
   const entityId = item.entityId != null ? String(item.entityId) : '';
   const text = `${item.aksi || ''} ${entityType} ${item.title} ${item.text}`.toLowerCase();
+  const withNimQuery = (base: string) =>
+    nim ? `${base}?nim=${encodeURIComponent(nim)}` : base;
 
   if (modul === 'ta' || entityType.includes('_ta')) {
     if (role === 'mahasiswa') {
@@ -384,22 +522,30 @@ export function resolveNotificationRoute(
     }
     if (role === 'kaprodi' || role === 'sekprodi') {
       if (text.includes('penguji') || text.includes('jadwal') || text.includes('sidang')) {
-        return withSafeFallback('/app/ta/prodi/plotting-penguji', role, fallbackPath);
+        return withSafeFallback(
+          withNimQuery('/app/ta/prodi/plotting-penguji'),
+          role,
+          fallbackPath,
+        );
       }
       if (text.includes('pembimbing') || text.includes('plotting') || text.includes('pendaftaran')) {
-        return withSafeFallback('/app/ta/prodi/plotting-pembimbing', role, fallbackPath);
+        return withSafeFallback(
+          withNimQuery('/app/ta/prodi/plotting-pembimbing'),
+          role,
+          fallbackPath,
+        );
       }
       if (text.includes('rekap')) {
-        return withSafeFallback('/app/ta/prodi/rekap', role, fallbackPath);
+        return withSafeFallback(withNimQuery('/app/ta/prodi/rekap'), role, fallbackPath);
       }
       return withSafeFallback('/app/ta', role, fallbackPath);
     }
     if (role?.startsWith('dosen')) {
       if (text.includes('revisi')) {
-        return withSafeFallback('/app/ta/revisi-sidang', role, fallbackPath);
+        return withSafeFallback(withNimQuery('/app/ta/revisi-sidang'), role, fallbackPath);
       }
       if (text.includes('bap') || text.includes('nilai')) {
-        return withSafeFallback('/app/ta/bap-sidang', role, fallbackPath);
+        return withSafeFallback(withNimQuery('/app/ta/bap-sidang'), role, fallbackPath);
       }
       if (text.includes('jadwal') || text.includes('sidang') || text.includes('penguji')) {
         return withSafeFallback(
@@ -408,13 +554,13 @@ export function resolveNotificationRoute(
           fallbackPath,
         );
       }
-      return withSafeFallback('/app/ta/bimbingan', role, fallbackPath);
+      return withSafeFallback(withNimQuery('/app/ta/bimbingan'), role, fallbackPath);
     }
     if (text.includes('sidang') || text.includes('jadwal')) {
-      return withSafeFallback('/app/ta/verifikasi-sidang', role, fallbackPath);
+      return withSafeFallback(withNimQuery('/app/ta/verifikasi-sidang'), role, fallbackPath);
     }
     if (text.includes('perpanjangan')) {
-      return withSafeFallback('/app/ta/perpanjangan-ta', role, fallbackPath);
+      return withSafeFallback(withNimQuery('/app/ta/perpanjangan-ta'), role, fallbackPath);
     }
     if (text.includes('penyelesaian')) {
       return withSafeFallback(
@@ -424,9 +570,9 @@ export function resolveNotificationRoute(
       );
     }
     if (text.includes('nilai')) {
-      return withSafeFallback('/app/ta/nilai-ta', role, fallbackPath);
+      return withSafeFallback(withNimQuery('/app/ta/nilai-ta'), role, fallbackPath);
     }
-    return withSafeFallback('/app/ta/verifikasi', role, fallbackPath);
+    return withSafeFallback(withNimQuery('/app/ta/verifikasi'), role, fallbackPath);
   }
 
   if (role === 'mahasiswa') {
@@ -503,14 +649,22 @@ export function resolveNotificationRoute(
 
   if (text.includes('perpanjangan')) {
     return withSafeFallback(
-      nim ? `/app/perpanjangan-kp/${encodeURIComponent(nim)}` : '/app/perpanjangan-kp',
+      nim
+        ? `/app/perpanjangan-kp/${encodeURIComponent(nim)}`
+        : entityId
+        ? `/app/perpanjangan-kp?id=${encodeURIComponent(entityId)}`
+        : '/app/perpanjangan-kp',
       role,
       fallbackPath,
     );
   }
   if (text.includes('penyelesaian') || text.includes('selesai')) {
     return withSafeFallback(
-      nim ? `/app/penyelesaian-kp/${encodeURIComponent(nim)}` : '/app/penyelesaian-kp',
+      nim
+        ? `/app/penyelesaian-kp/${encodeURIComponent(nim)}`
+        : entityId
+        ? `/app/penyelesaian-kp?id=${encodeURIComponent(entityId)}`
+        : '/app/penyelesaian-kp',
       role,
       fallbackPath,
     );
@@ -524,7 +678,11 @@ export function resolveNotificationRoute(
   }
   if (text.includes('pendaftaran') || text.includes('daftar')) {
     return withSafeFallback(
-      nim ? `/app/verifikasi?nim=${encodeURIComponent(nim)}` : '/app/verifikasi',
+      nim
+        ? `/app/verifikasi?nim=${encodeURIComponent(nim)}`
+        : entityId
+        ? `/app/verifikasi?id=${encodeURIComponent(entityId)}`
+        : '/app/verifikasi',
       role,
       fallbackPath,
     );

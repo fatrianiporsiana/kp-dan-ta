@@ -1,7 +1,4 @@
-/**
- * Mock API untuk flow Lupa Password.
- * Nanti tinggal ganti isi fungsi dengan fetch ke backend.
- */
+import { http } from '../../lib/http';
 
 /* ───────────────────────── Types ───────────────────────── */
 
@@ -10,41 +7,73 @@ export interface ResetState {
   code: string;
 }
 
-/* ───────────────────────── Helpers ───────────────────────── */
+export interface ResetPasswordPayload {
+  token: string;
+  email: string;
+  password: string;
+  password_confirmation: string;
+}
 
-const delay = (ms = 600) => new Promise<void>((r) => setTimeout(r, ms));
+interface ApiMessageResponse {
+  success?: boolean;
+  message?: string;
+}
 
 /* ───────────────────────── API ───────────────────────── */
 
 export const forgotApi = {
-  /** Kirim email reset — selalu sukses (mock) */
-  async sendResetEmail(email: string): Promise<{ ok: true }> {
-    await delay(600);
-    // Nanti: POST /api/auth/forgot-password
-    console.log('[MOCK] Reset email sent to:', email);
-    return { ok: true };
+  /** Kirim tautan reset password ke email via POST /api/auth/forgot-password */
+  async sendResetEmail(email: string): Promise<{ ok: true; message: string }> {
+    const res = await http<ApiMessageResponse>('/auth/forgot-password', {
+      method: 'POST',
+      body: JSON.stringify({ email: email.trim() }),
+    });
+    return {
+      ok: true,
+      message:
+        res?.message ||
+        'Jika email terdaftar, tautan untuk mengatur ulang password telah dikirim.',
+    };
   },
 
-  /** Verifikasi kode 4 digit — kode mock: 1234 */
-  async verifyCode(code: string): Promise<{ ok: boolean; message?: string }> {
-    await delay(600);
-    // Nanti: POST /api/auth/verify-code
-    if (code === '1234') return { ok: true };
-    return { ok: false, message: 'Kode verifikasi salah atau sudah kadaluarsa.' };
+  /** Reset password dengan token dari tautan email via POST /api/auth/reset-password */
+  async resetPasswordWithToken(
+    payload: ResetPasswordPayload,
+  ): Promise<{ ok: true; message: string }> {
+    const res = await http<ApiMessageResponse>('/auth/reset-password', {
+      method: 'POST',
+      body: JSON.stringify(payload),
+    });
+    return {
+      ok: true,
+      message:
+        res?.message ||
+        'Password berhasil diatur ulang. Silakan login dengan password baru.',
+    };
   },
 
-  /** Kirim ulang kode */
-  async resendCode(email: string): Promise<{ ok: true }> {
-    await delay(500);
-    console.log('[MOCK] Resend code to:', email);
-    return { ok: true };
+  /** Legacy compatibility untuk halaman verifikasi lama */
+  async verifyCode(_code: string): Promise<{ ok: boolean; message?: string }> {
+    return {
+      ok: false,
+      message: 'Silakan gunakan tautan reset password yang dikirim ke email Anda.',
+    };
   },
 
-  /** Ganti password — selalu sukses (mock) */
-  async resetPassword(email: string, code: string, newPassword: string): Promise<{ ok: true }> {
-    await delay(700);
-    // Nanti: POST /api/auth/reset-password
-    console.log('[MOCK] Reset password:', { email, code, newPassword: '***' });
-    return { ok: true };
+  async resendCode(email: string): Promise<{ ok: true; message: string }> {
+    return this.sendResetEmail(email);
+  },
+
+  async resetPassword(
+    email: string,
+    token: string,
+    newPassword: string,
+  ): Promise<{ ok: true; message: string }> {
+    return this.resetPasswordWithToken({
+      email,
+      token,
+      password: newPassword,
+      password_confirmation: newPassword,
+    });
   },
 };

@@ -10,6 +10,7 @@ export default function Verify() {
   const { data, loading, error, reload } = useSnapshot();
   const [searchParams, setSearchParams] = useSearchParams();
   const nimParam = searchParams.get('nim');
+  const idParam = searchParams.get('id');
   const [selectedNim, setSelectedNim] = useState<string | null>(nimParam);
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState('ALL');
@@ -89,8 +90,10 @@ export default function Verify() {
     return <LoadError message={error || 'Data tidak tersedia.'} onRetry={() => void reload()} />;
   }
 
-  if (selectedNim) {
-    const targetStudent = data.students.find((s) => s.nim === selectedNim);
+  if (selectedNim || idParam) {
+    const targetStudent =
+      (selectedNim ? data.students.find((s) => s.nim === selectedNim) : undefined) ??
+      (idParam ? data.students.find((s) => s.regData?.pendaftaranId === idParam) : undefined);
     if (targetStudent) {
       return (
         <RegistrationDetail

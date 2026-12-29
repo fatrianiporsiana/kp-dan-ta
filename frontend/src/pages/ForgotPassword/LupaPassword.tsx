@@ -1,32 +1,33 @@
 import { useState } from 'react';
-import { Link, useNavigate } from 'react-router-dom';
+import { Link } from 'react-router-dom';
 import { Mail, ArrowLeft } from 'lucide-react';
 import { AuthPage, Field, Header, Logo, PrimaryButton, Alert, inputCls } from './shared';
 import { forgotApi } from './api';
 
-const REDIRECT_KEY = 'forgot_email';
-
 export default function LupaPassword() {
-  const nav = useNavigate();
   const [email, setEmail] = useState('');
   const [err, setErr] = useState('');
   const [submitErr, setSubmitErr] = useState('');
+  const [successMsg, setSuccessMsg] = useState('');
   const [loading, setLoading] = useState(false);
 
   const submit = async () => {
     setErr('');
     setSubmitErr('');
+    setSuccessMsg('');
 
-    if (!email.trim()) return setErr('Email wajib diisi.');
-    if (!/^\S+@\S+\.\S+$/.test(email.trim())) return setErr('Format email tidak valid.');
+    const cleanEmail = email.trim();
+    if (!cleanEmail) return setErr('Email wajib diisi.');
+    if (!/^\S+@\S+\.\S+$/.test(cleanEmail)) return setErr('Format email tidak valid.');
 
     setLoading(true);
     try {
-      await forgotApi.sendResetEmail(email.trim());
-      sessionStorage.setItem(REDIRECT_KEY, email.trim());
-      nav('/verifikasi-email');
-    } catch {
-      setSubmitErr('Gagal mengirim email. Coba lagi.');
+      const res = await forgotApi.sendResetEmail(cleanEmail);
+      setSuccessMsg(res.message);
+    } catch (e) {
+      setSubmitErr(
+        e instanceof Error ? e.message : 'Gagal mengirim tautan reset password. Coba lagi.',
+      );
     } finally {
       setLoading(false);
     }
@@ -38,12 +39,18 @@ export default function LupaPassword() {
 
       <Header
         title="Pemulihan Akun"
-        subtitle="Masukkan alamat email yang sudah terdaftar."
+        subtitle="Masukkan alamat email yang terdaftar untuk menerima tautan atur ulang kata sandi."
       />
 
       {submitErr && (
         <div className="mb-4">
           <Alert tone="error">{submitErr}</Alert>
+        </div>
+      )}
+
+      {successMsg && (
+        <div className="mb-4">
+          <Alert tone="success">{successMsg}</Alert>
         </div>
       )}
 
@@ -59,15 +66,16 @@ export default function LupaPassword() {
               onChange={(e) => {
                 setEmail(e.target.value);
                 setErr('');
+                setSubmitErr('');
               }}
-              onKeyDown={(e) => e.key === 'Enter' && submit()}
+              onKeyDown={(e) => e.key === 'Enter' && void submit()}
               className={inputCls}
             />
           </div>
         </Field>
 
-        <PrimaryButton onClick={submit} loading={loading}>
-          Kirimkan
+        <PrimaryButton onClick={() => void submit()} loading={loading}>
+          {loading ? 'Mengirim...' : 'Kirim Tautan Reset'}
         </PrimaryButton>
 
         <p className="text-center text-sm text-slate-500">

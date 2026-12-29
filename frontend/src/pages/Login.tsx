@@ -1,12 +1,43 @@
-import React, { useState, FormEvent } from 'react';
+import React, { useState, useEffect, useRef, useCallback, FormEvent } from 'react';
 import { Navigate, Link, useLocation } from 'react-router-dom';
-import { FiUser, FiLock, FiEye, FiEyeOff, FiAlertCircle } from 'react-icons/fi';
+import { FiUser, FiLock, FiEye, FiEyeOff, FiAlertCircle, FiCheckCircle } from 'react-icons/fi';
 import { FcGoogle } from 'react-icons/fc';
 import { useAuth } from '../Auth';
-import { API, login } from '../store';
+import { login, loginGoogle } from '../store';
 import { User } from '../types';
 import { Btn } from '../components/ui';
 import { Footer } from '../components/ui';
+
+declare global {
+  interface Window {
+    google?: {
+      accounts?: {
+        id?: {
+          initialize: (config: {
+            client_id: string;
+            callback: (response: { credential?: string }) => void;
+            auto_select?: boolean;
+          }) => void;
+          renderButton: (
+            parent: HTMLElement,
+            options: {
+              theme?: 'outline' | 'filled_blue' | 'filled_black';
+              size?: 'large' | 'medium' | 'small';
+              shape?: 'rectangular' | 'pill' | 'circle' | 'square';
+              text?: 'signin_with' | 'signup_with' | 'continue_with' | 'signin';
+              width?: number;
+              locale?: string;
+            },
+          ) => void;
+          prompt: () => void;
+        };
+      };
+    };
+  }
+}
+
+const GOOGLE_CLIENT_ID = (process.env.REACT_APP_GOOGLE_CLIENT_ID || '').trim();
+const GSI_SCRIPT_SRC = 'https://accounts.google.com/gsi/client';
 
 const LOGOS = [
   { src: '/images/logowidit.jpg', alt: 'Logo Widyatama' },
@@ -63,36 +94,111 @@ function InputField({
 export default function Login() {
   const { user, signIn } = useAuth();
   const location = useLocation();
-  const initialError = (() => {
-    const stateErr = (location.state as { error?: string } | null)?.error;
-    if (stateErr) return stateErr;
-    const params = new URLSearchParams(location.search);
-    return params.get('error') || params.get('google_error') || '';
-  })();
+  const successMsg = (location.state as { success?: string } | null)?.success || '';
   const [email, setE] = useState('');
   const [pw, setP] = useState('');
   const [show, setS] = useState(false);
-  const [err, setErr] = useState(initialError);
+  const [err, setErr] = useState('');
   const [busy, setB] = useState(false);
+  const [gsiReady, setGsiReady] = useState(false);
+  const googleBtnRef = useRef<HTMLDivElement>(null);
+
+  const run = useCallback(
+    async (fn: () => Promise<User>) => {
+      setB(true);
+      setErr('');
+      try {
+        const loggedInUser = await fn();
+        signIn(loggedInUser);
+      } catch (e) {
+        setErr(e instanceof Error ? e.message : 'Terjadi kesalahan saat masuk.');
+      } finally {
+        setB(false);
+      }
+    },
+    [signIn],
+  );
+
+  useEffect(() => {
+    if (!GOOGLE_CLIENT_ID || user) return;
+
+    let cancelled = false;
+
+    const initGsi = () => {
+      if (cancelled) return;
+      const gsi = window.google?.accounts?.id;
+      if (!gsi) return;
+
+      gsi.initialize({
+        client_id: GOOGLE_CLIENT_ID,
+        callback: (response) => {
+          if (!response?.credential) {
+            setErr('Token kredensial Google tidak diterima.');
+            return;
+          }
+          void run(() => loginGoogle(response.credential as string));
+        },
+      });
+
+      if (googleBtnRef.current) {
+        googleBtnRef.current.innerHTML = '';
+        const width = Math.min(400, Math.max(240, googleBtnRef.current.offsetWidth || 360));
+        gsi.renderButton(googleBtnRef.current, {
+          theme: 'outline',
+          size: 'large',
+          shape: 'pill',
+          text: 'signin_with',
+          width,
+          locale: 'id',
+        });
+      }
+      setGsiReady(true);
+    };
+
+    if (window.google?.accounts?.id) {
+      initGsi();
+      return () => {
+        cancelled = true;
+      };
+    }
+
+    let script = document.querySelector<HTMLScriptElement>(`script[src="${GSI_SCRIPT_SRC}"]`);
+    const onLoad = () => initGsi();
+    const onError = () => {
+      if (!cancelled) {
+        setErr('Gagal memuat layanan Google Identity Services. Periksa koneksi internet Anda.');
+      }
+    };
+
+    if (!script) {
+      script = document.createElement('script');
+      script.src = GSI_SCRIPT_SRC;
+      script.async = true;
+      script.defer = true;
+      document.head.appendChild(script);
+    }
+    script.addEventListener('load', onLoad);
+    script.addEventListener('error', onError);
+
+    return () => {
+      cancelled = true;
+      script?.removeEventListener('load', onLoad);
+      script?.removeEventListener('error', onError);
+    };
+  }, [run, user]);
 
   if (user) return <Navigate to="/modules" replace />;
 
-  const handleGoogleLogin = () => {
-    setErr('');
-    setB(true);
-    window.location.href = `${API}/auth/google/redirect`;
-  };
-
-  const run = async (fn: () => Promise<User>) => {
-    setB(true);
-    setErr('');
-    try {
-      const loggedInUser = await fn();
-      signIn(loggedInUser);
-    } catch (e) {
-      setErr(e instanceof Error ? e.message : 'Terjadi kesalahan saat masuk.');
-    } finally {
-      setB(false);
+  const handleFallbackGoogleClick = () => {
+    if (!GOOGLE_CLIENT_ID) {
+      setErr('Login dengan Google belum dikonfigurasi (REACT_APP_GOOGLE_CLIENT_ID belum diisi).');
+      return;
+    }
+    const gsi = window.google?.accounts?.id;
+    if (gsi) {
+      gsi.prompt();
+    } else {
+      setErr('Layanan Google Sign-In belum siap. Silakan muat ulang halaman.');
     }
   };
 
@@ -143,16 +249,34 @@ export default function Login() {
             Silakan masuk menggunakan kredensial akun Anda
           </p>
 
-          <Btn
-            v="soft"
-            type="button"
-            disabled={busy}
-            onClick={handleGoogleLogin}
-            className="mt-5 w-full flex items-center justify-center gap-2 rounded-full border border-slate-300 bg-white py-2.5 text-sm font-semibold text-slate-700 hover:bg-slate-50"
-          >
-            <FcGoogle className="w-5 h-5" />
-            Masuk dengan Google
-          </Btn>
+          {successMsg && (
+            <div className="mt-4 flex items-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 px-3.5 py-2.5 text-xs sm:text-sm text-emerald-700">
+              <FiCheckCircle className="w-4 h-4 shrink-0" />
+              <span>{successMsg}</span>
+            </div>
+          )}
+
+          <div className={`relative mt-5 w-full ${busy ? 'pointer-events-none opacity-60' : ''}`}>
+            <Btn
+              v="soft"
+              type="button"
+              disabled={busy}
+              onClick={handleFallbackGoogleClick}
+              className="w-full h-11 flex items-center justify-center gap-2.5 rounded-full border border-slate-300 bg-white px-4 text-sm font-semibold text-slate-700 hover:bg-slate-50 transition"
+            >
+              <FcGoogle className="w-5 h-5 shrink-0" />
+              <span>Login dengan Google</span>
+            </Btn>
+            {GOOGLE_CLIENT_ID && (
+              <div
+                ref={googleBtnRef}
+                aria-hidden={!gsiReady}
+                className={`absolute inset-0 flex items-center justify-center overflow-hidden rounded-full ${
+                  gsiReady ? 'opacity-[0.01] cursor-pointer' : 'pointer-events-none opacity-0'
+                }`}
+              />
+            )}
+          </div>
 
           <div className="my-4 flex items-center gap-3 text-xs text-slate-400">
             <hr className="flex-1 border-slate-200" />

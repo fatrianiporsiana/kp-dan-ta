@@ -1,4 +1,4 @@
-import { useMemo, useState } from 'react';
+import { useEffect, useMemo, useState } from 'react';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { CalendarClock, Eye, RotateCcw, Search } from 'lucide-react';
 import { Badge, Alert } from '../../../components/ui';
@@ -12,6 +12,21 @@ export default function Extension() {
   const { data, loading, error, reload } = useSnapshot();
   const [searchParams] = useSearchParams();
   const targetNim = searchParams.get('nim');
+  const targetId = searchParams.get('id');
+
+  useEffect(() => {
+    if (!data?.students || (!targetNim && !targetId)) return;
+    const match =
+      (targetNim ? data.students.find((s) => s.nim === targetNim) : undefined) ??
+      (targetId
+        ? data.students.find(
+            (s) => s.extData?.extId === targetId || s.regData?.pendaftaranId === targetId,
+          )
+        : undefined);
+    if (match) {
+      nav(`/app/perpanjangan-kp/${encodeURIComponent(match.nim)}`, { replace: true });
+    }
+  }, [data?.students, targetNim, targetId, nav]);
 
   const [query, setQuery] = useState('');
   const [statusFilter, setStatusFilter] = useState<ExtFilter>('ALL');

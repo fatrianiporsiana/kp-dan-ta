@@ -75,6 +75,17 @@ export default function Completion() {
   const { data, loading, error, reload } = useSnapshot();
   const [searchParams] = useSearchParams();
   const targetNim = searchParams.get('nim');
+  const targetId = searchParams.get('id');
+
+  useEffect(() => {
+    if (!data?.students || (!targetNim && !targetId)) return;
+    const match =
+      (targetNim ? data.students.find((s) => s.nim === targetNim) : undefined) ??
+      (targetId ? data.students.find((s) => s.regData?.pendaftaranId === targetId) : undefined);
+    if (match) {
+      nav(`/app/penyelesaian-kp/${encodeURIComponent(match.nim)}`, { replace: true });
+    }
+  }, [data?.students, targetNim, targetId, nav]);
 
   const [statusFilter, setStatusFilter] = useState<StageFilter>('ALL');
   const [query, setQuery] = useState('');
