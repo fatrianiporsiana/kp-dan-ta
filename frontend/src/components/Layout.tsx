@@ -289,12 +289,9 @@ export default function Layout() {
 
   const baseMenu: M =
     role === 'kaprodi' || role === 'sekprodi'
-      ? role === 'kaprodi'
-        ? MENU_PRODI
-        : MENU_PRODI.filter(
-            ([to]) =>
-              to !== '/app/prodi/nilai' && to !== '/app/prodi/pengaturan',
-          )
+      ? role === 'sekprodi'
+        ? MENU_PRODI.filter(([to]) => to !== '/app/prodi/pengaturan')
+        : MENU_PRODI
       : role === 'mahasiswa' && mod === 'kp'
       ? menuKpMahasiswa
       : mod === 'ta'
@@ -321,7 +318,7 @@ export default function Layout() {
     role === 'kaprodi' || role === 'sekprodi'
       ? isTaActive
         ? 'Tugas Akhir'
-        : 'Prodi Informatika'
+        : 'Kerja Praktek'
       : mod === 'kp'
       ? 'Kerja Praktek'
       : 'Tugas Akhir';

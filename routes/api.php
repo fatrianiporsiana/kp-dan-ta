@@ -311,6 +311,7 @@ Route::prefix('ta')
     ->middleware(['auth:sanctum', 'role:kaprodi,sekprodi'])
     ->group(function () {
         Route::post('/staff/pendaftaran/{pendaftaran}/pembimbing', [PendaftaranTAController::class, 'assignPembimbing']);
+        Route::patch('/staff/pendaftaran/{pendaftaran}/pembimbing/reject', [PendaftaranTAController::class, 'rejectByProdi']);
 
         // Penguji ditetapkan bersama jadwal sidang.
         Route::delete('/staff/sidang/{sidang}/jadwal', [JadwalSidangTAController::class, 'hapus']);

@@ -107,7 +107,7 @@ function MiniCalendarCard() {
 
 export default function Dashboard() {
   const nav = useNavigate();
-  const { data, loading, error, reload } = useSnapshot();
+  const { data, loading, error, reload } = useSnapshot('kp');
   const [tab, setTab] = useState<'all' | 'ann'>('all');
 
   if (loading) {

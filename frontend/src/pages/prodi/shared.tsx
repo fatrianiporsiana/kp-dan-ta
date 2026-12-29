@@ -21,6 +21,7 @@ import { useAuth } from '../../Auth';
 import {
   prodiApi,
   type Lecturer,
+  type ProdiSnapshotScope,
   type Snapshot,
 } from './api';
 
@@ -48,9 +49,9 @@ export const fmtDate = (iso?: string) =>
 
 /* ───────────────────────── Hooks ───────────────────────── */
 
-export function useSnapshot() {
+export function useSnapshot(scope: ProdiSnapshotScope = 'all') {
   const { role, user } = useAuth();
-  const initialCached = prodiApi.getCachedSnapshot(role, user);
+  const initialCached = prodiApi.getCachedSnapshot(role, user, scope);
   const [data, setData] = useState<Snapshot | null>(initialCached);
   const [loading, setLoading] = useState(!initialCached);
   const [error, setError] = useState<string | null>(null);
@@ -66,7 +67,7 @@ export function useSnapshot() {
       }
       try {
         setError(null);
-        setData(await prodiApi.getSnapshot(role, user, { force }));
+        setData(await prodiApi.getSnapshot(role, user, { force, scope }));
       } catch {
         setError('Data tidak dapat dimuat. Coba lagi.');
       } finally {
@@ -76,7 +77,7 @@ export function useSnapshot() {
         setLoading(false);
       }
     },
-    [role, user],
+    [role, user, scope],
   );
 
   useEffect(() => {
@@ -94,10 +95,12 @@ export function useSnapshot() {
     window.addEventListener('kp:grade-finalized', onInvalidate);
     window.addEventListener('kp:prodi-mutated', onInvalidate);
     window.addEventListener('kp:settings-updated', onInvalidate);
+    window.addEventListener('ta:snapshot-updated', onInvalidate);
     return () => {
       window.removeEventListener('kp:grade-finalized', onInvalidate);
       window.removeEventListener('kp:prodi-mutated', onInvalidate);
       window.removeEventListener('kp:settings-updated', onInvalidate);
+      window.removeEventListener('ta:snapshot-updated', onInvalidate);
     };
   }, [reload]);
 

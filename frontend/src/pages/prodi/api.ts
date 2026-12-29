@@ -11,7 +11,6 @@ import {
   type KpDocumentSettings,
 } from '../kp/staff/api';
 import {
-  TA_LECTURERS,
   findDefenseScheduleConflicts,
   getTaLecturerQuotas,
   getTaLecturerWorkloads,
@@ -235,6 +234,8 @@ function mapPlottingQuotas(raw: BackendPlottingQuota[] | undefined): DosenQuotaS
   }));
 }
 
+export type ProdiSnapshotScope = 'all' | 'kp' | 'ta';
+
 const PRODI_SNAPSHOT_FRESH_TTL_MS = 20_000;
 const PRODI_PLOTTING_CACHE_TTL_MS = 15_000;
 
@@ -244,7 +245,7 @@ interface CachedProdiSnapshot {
   fetchedAt: number;
 }
 
-let prodiSnapshotCache: CachedProdiSnapshot | null = null;
+const prodiSnapshotCache = new Map<string, CachedProdiSnapshot>();
 const prodiSnapshotInFlight = new Map<string, Promise<Snapshot>>();
 
 const plottingListCache = new Map<string, { data: KpPlottingListResult; fetchedAt: number }>();
@@ -253,23 +254,74 @@ const plottingListInFlight = new Map<string, Promise<KpPlottingListResult>>();
 const plottingDetailCache = new Map<string, { data: KpPlottingDetailResult; fetchedAt: number }>();
 const plottingDetailInFlight = new Map<string, Promise<KpPlottingDetailResult>>();
 
+const EMPTY_KP_SETTINGS: KpDocumentSettings = {
+  tanggalMulaiBimbingan: '',
+  tanggalSelesaiBimbingan: '',
+  tanggalMulaiPenyelesaian: '',
+  tanggalSelesaiPenyelesaian: '',
+  batasWaktuBimbingan: '',
+  batasWaktuPenyelesaian: '',
+};
+
+const EMPTY_TA_SETTINGS: TaDocumentSettings = {
+  tanggalMulaiBimbingan: '',
+  tanggalSelesaiBimbingan: '',
+  tanggalMulaiPenyelesaian: '',
+  tanggalSelesaiPenyelesaian: '',
+  batasWaktuBimbingan: '',
+  batasWaktuPenyelesaian: '',
+};
+
 function getProdiUserKey(
   role?: string | null,
   authUser?: { name?: string | null; email?: string | null } | null,
+  scope: ProdiSnapshotScope = 'all',
 ): string {
   const activeRole = role === 'sekprodi' ? 'sekprodi' : 'kaprodi';
   const email = authUser?.email?.trim().toLowerCase() || '';
-  return `${activeRole}:${email}`;
+  return `${activeRole}:${email}:${scope}`;
+}
+
+function computeDefenseEndTime(startTime: string, explicitEnd?: string): string {
+  const toMins = (t: string): number | null => {
+    const m = /^(\d{2}):(\d{2})$/.exec(t.trim());
+    if (!m) return null;
+    const hh = Number(m[1]);
+    const mm = Number(m[2]);
+    if (hh < 0 || hh > 23 || mm < 0 || mm > 59) return null;
+    return hh * 60 + mm;
+  };
+  const startMins = toMins(startTime);
+  if (startMins === null) return startTime;
+  const endMins = explicitEnd ? toMins(explicitEnd) : null;
+  if (endMins !== null && endMins > startMins) {
+    return explicitEnd!.trim();
+  }
+  const target = Math.min(23 * 60 + 59, startMins + 90);
+  if (target <= startMins) {
+    return '23:59';
+  }
+  const hh = String(Math.floor(target / 60)).padStart(2, '0');
+  const mm = String(target % 60).padStart(2, '0');
+  return `${hh}:${mm}`;
 }
 
 export const prodiApi = {
   getCachedSnapshot(
     role?: string | null,
     authUser?: { name?: string | null; email?: string | null } | null,
+    scope: ProdiSnapshotScope = 'all',
   ): Snapshot | null {
-    const key = getProdiUserKey(role, authUser);
-    if (prodiSnapshotCache && prodiSnapshotCache.key === key) {
-      return clone(prodiSnapshotCache.data);
+    const key = getProdiUserKey(role, authUser, scope);
+    const cached = prodiSnapshotCache.get(key);
+    if (cached) {
+      return clone(cached.data);
+    }
+    if (scope !== 'all') {
+      const allCached = prodiSnapshotCache.get(getProdiUserKey(role, authUser, 'all'));
+      if (allCached) {
+        return clone(allCached.data);
+      }
     }
     return null;
   },
@@ -294,13 +346,14 @@ export const prodiApi = {
   },
 
   invalidateSnapshot(): void {
-    prodiSnapshotCache = null;
+    prodiSnapshotCache.clear();
     prodiSnapshotInFlight.clear();
     plottingListCache.clear();
     plottingListInFlight.clear();
     plottingDetailCache.clear();
     plottingDetailInFlight.clear();
     kpStaffApi.invalidateSnapshot();
+    taStaffApi.invalidateSnapshot();
     invalidateHttpCache();
     if (typeof window !== 'undefined') {
       window.dispatchEvent(new CustomEvent('kp:prodi-mutated'));
@@ -310,18 +363,19 @@ export const prodiApi = {
   async getSnapshot(
     role?: string | null,
     authUser?: { name?: string | null; email?: string | null } | null,
-    opts?: { force?: boolean },
+    opts?: { force?: boolean; scope?: ProdiSnapshotScope },
   ): Promise<Snapshot> {
     const force = Boolean(opts?.force);
-    const userKey = getProdiUserKey(role, authUser);
+    const scope: ProdiSnapshotScope = opts?.scope ?? 'all';
+    const userKey = getProdiUserKey(role, authUser, scope);
 
+    const cached = prodiSnapshotCache.get(userKey);
     if (
       !force &&
-      prodiSnapshotCache &&
-      prodiSnapshotCache.key === userKey &&
-      Date.now() - prodiSnapshotCache.fetchedAt < PRODI_SNAPSHOT_FRESH_TTL_MS
+      cached &&
+      Date.now() - cached.fetchedAt < PRODI_SNAPSHOT_FRESH_TTL_MS
     ) {
-      return clone(prodiSnapshotCache.data);
+      return clone(cached.data);
     }
 
     if (!force) {
@@ -331,104 +385,147 @@ export const prodiApi = {
       }
     }
 
+    const needKp = scope === 'all' || scope === 'kp';
+    const needTa = scope === 'all' || scope === 'ta';
+
     const promise = (async (): Promise<Snapshot> => {
-      const [kpSnap, dosenRes, nilaiRes, taSnapshot] = await Promise.all([
-        kpStaffApi.getSnapshot({ force }),
-        http<{
-          success: boolean;
-          data: Array<DosenOption & { jumlah_bimbingan_kp?: number }>;
-        }>('/dosen').catch(() => ({ success: false, data: [] as Array<DosenOption & { jumlah_bimbingan_kp?: number }> })),
-        http<{
-          success: boolean;
-          data: KaprodiNilaiSummary[];
-        }>('/kp/prodi/nilai').catch(() => ({ success: false, data: [] as KaprodiNilaiSummary[] })),
-        taStaffApi.getSnapshot().catch(() => ({
-          students: [] as StudentTA[],
-          announcements: [] as TaAnnouncement[],
-          documentSettings: {} as TaDocumentSettings,
-        })),
+      const [kpResult, taSnapshot] = await Promise.all([
+        needKp
+          ? Promise.all([
+              kpStaffApi.getSnapshot({ force }),
+              http<{
+                success: boolean;
+                data: Array<DosenOption & { jumlah_bimbingan_kp?: number }>;
+              }>('/dosen'),
+              http<{
+                success: boolean;
+                data: KaprodiNilaiSummary[];
+              }>('/kp/prodi/nilai'),
+              http<{
+                success: boolean;
+                data: {
+                  tanggalMulaiBimbingan?: string;
+                  tanggalSelesaiBimbingan?: string;
+                  tanggal_mulai?: string;
+                  tanggal_selesai?: string;
+                };
+              }>('/kp/staff/pengaturan/periode-bimbingan').catch(() => null),
+              http<{
+                success: boolean;
+                data: KpAnnouncement[];
+              }>('/kp/staff/pengaturan/pengumuman').catch(() => null),
+            ])
+          : Promise.resolve(null),
+        needTa ? taStaffApi.getSnapshot({ force }) : Promise.resolve(null),
       ]);
 
-    const students = kpSnap.students;
-    const rekapKP = buildRekapKP(students);
+      const kpSnap = kpResult?.[0] ?? null;
+      const dosenRes = kpResult?.[1] ?? { success: false, data: [] as Array<DosenOption & { jumlah_bimbingan_kp?: number }> };
+      const nilaiRes = kpResult?.[2] ?? { success: false, data: [] as KaprodiNilaiSummary[] };
+      const periodeRes = kpResult?.[3]?.data ?? null;
+      const kpAnnRes = Array.isArray(kpResult?.[4]?.data) ? kpResult[4]!.data : null;
 
-    const isSekprodi = role === 'sekprodi';
-    const isKaprodi = !isSekprodi;
+      const students = kpSnap?.students ?? [];
+      const rekapKP = buildRekapKP(students);
 
-    const pendingKpAcc: PendingKpSupervisorAcc[] = students
-      .filter((s) => s.regStatus && s.regStatus !== 'NONE' && s.regStatus !== 'PENDING')
-      .map((s) => ({
-        nim: s.nim,
-        name: s.name,
-        jalurKp:
-          (s.regData?.jalurKp || '').toLowerCase().includes('rekognisi')
-            ? 'Rekognisi'
-            : 'Non-Rekognisi',
-        company: s.company || '-',
-        title: s.regData?.judul || '-',
-        proposedDosen: s.regData?.dosen || '',
-        proposedDosen2: s.regData?.dosen2 || '',
-        assignedDosen: s.assignedDosen,
-        prodiApprovalStatus: s.prodiApprovalStatus || 'PENDING',
-        student: s,
-      }));
+      const isSekprodi = role === 'sekprodi';
+      const isKaprodi = !isSekprodi;
 
-    const waitingPlottingCount = pendingKpAcc.filter(
-      (item) =>
-        item.prodiApprovalStatus !== 'APPROVED' &&
-        item.prodiApprovalStatus !== 'REJECTED',
-    ).length;
+      const pendingKpAcc: PendingKpSupervisorAcc[] = students
+        .filter((s) => s.regStatus && s.regStatus !== 'NONE' && s.regStatus !== 'PENDING')
+        .map((s) => ({
+          nim: s.nim,
+          name: s.name,
+          jalurKp:
+            (s.regData?.jalurKp || '').toLowerCase().includes('rekognisi')
+              ? 'Rekognisi'
+              : 'Non-Rekognisi',
+          company: s.company || '-',
+          title: s.regData?.judul || '-',
+          proposedDosen: s.regData?.dosen || '',
+          proposedDosen2: s.regData?.dosen2 || '',
+          assignedDosen: s.assignedDosen,
+          prodiApprovalStatus: s.prodiApprovalStatus || 'PENDING',
+          student: s,
+        }));
 
-    const kaprodiNilai = Array.isArray(nilaiRes.data) ? nilaiRes.data : [];
-    const waitingNilaiCount = kaprodiNilai.filter(
-      (item) => item.formNilaiStatus === 'MENUNGGU_TTD_KAPRODI',
-    ).length;
+      const waitingPlottingCount = pendingKpAcc.filter(
+        (item) =>
+          item.prodiApprovalStatus !== 'APPROVED' &&
+          item.prodiApprovalStatus !== 'REJECTED',
+      ).length;
 
-    const taStudents = taSnapshot.students;
+      const kaprodiNilai = Array.isArray(nilaiRes.data) ? nilaiRes.data : [];
+      const waitingNilaiCount = kaprodiNilai.filter(
+        (item) => item.formNilaiStatus === 'MENUNGGU_TTD_KAPRODI',
+      ).length;
 
-    const pendingTaAcc: PendingTaSupervisorAcc[] = taStudents
-      .filter(
-        (s) =>
-          s.regStatus === 'APPROVED' &&
-          s.prodiApprovalStatus === 'PENDING',
-      )
-      .map((s) => ({
-        nim: s.nim,
-        name: s.name,
-        track: s.track,
-        regular: s.regular,
-        title: s.title || '-',
-        proposed1: s.proposedSupervisors?.[0] || '',
-        proposed2: s.proposedSupervisors?.[1] || '',
-        student: s,
-      }));
+      const taStudents = taSnapshot?.students ?? [];
+      const taLecturers: TaLecturer[] = Array.isArray(taSnapshot?.lecturers)
+        ? taSnapshot.lecturers
+        : [];
 
-    const pendingTaSidang = taStudents.filter(
-      (s) => s.defenseStatus === 'APPROVED' && !s.schedule,
-    );
-    const scheduledTaSidang = taStudents.filter((s) => Boolean(s.schedule));
-    const taLecturerQuotas = getTaLecturerQuotas(taStudents, TA_LECTURERS);
-    const taLecturerWorkloads = getTaLecturerWorkloads(taStudents, TA_LECTURERS);
-    const taStats: TaProdiStats = {
-      totalRegistered: taStudents.filter((s) => s.regStatus && s.regStatus !== 'NONE').length,
-      pendingSupervisor: pendingTaAcc.length,
-      pendingDefense: pendingTaSidang.length,
-      scheduledDefense: scheduledTaSidang.length,
-    };
+      const pendingTaAcc: PendingTaSupervisorAcc[] = taStudents
+        .filter(
+          (s) =>
+            s.regStatus === 'APPROVED' &&
+            s.prodiApprovalStatus === 'PENDING',
+        )
+        .map((s) => ({
+          nim: s.nim,
+          name: s.name,
+          track: s.track,
+          regular: s.regular,
+          title: s.title || '-',
+          proposed1: s.proposedSupervisors?.[0] || '',
+          proposed2: s.proposedSupervisors?.[1] || '',
+          student: s,
+        }));
 
-    const backendDosens = Array.isArray(dosenRes.data) ? dosenRes.data : [];
-    const dosenQuotas: DosenQuotaSummary[] = backendDosens.map((d) => {
-      const used = Number(d.jumlah_bimbingan_kp ?? 0);
-      const maxQuota = 4;
-      return {
-        id: d.id,
-        name: d.name,
-        nomorInduk: d.nomor_induk ?? null,
-        used,
-        maxQuota,
-        isFull: used >= maxQuota,
+      const pendingTaSidang = taStudents.filter(
+        (s) => s.defenseStatus === 'APPROVED' && !s.schedule,
+      );
+      const scheduledTaSidang = taStudents.filter((s) => Boolean(s.schedule));
+      const taLecturerQuotas = getTaLecturerQuotas(taStudents, taLecturers);
+      const taLecturerWorkloads = getTaLecturerWorkloads(taStudents, taLecturers);
+      const taStats: TaProdiStats = {
+        totalRegistered: taStudents.filter((s) => s.regStatus && s.regStatus !== 'NONE').length,
+        pendingSupervisor: pendingTaAcc.length,
+        pendingDefense: pendingTaSidang.length,
+        scheduledDefense: scheduledTaSidang.length,
       };
-    });
+
+      const backendDosens = Array.isArray(dosenRes.data) ? dosenRes.data : [];
+      const dosenQuotas: DosenQuotaSummary[] = backendDosens.map((d) => {
+        const used = Number(d.jumlah_bimbingan_kp ?? 0);
+        const maxQuota = 4;
+        return {
+          id: d.id,
+          name: d.name,
+          nomorInduk: d.nomor_induk ?? null,
+          used,
+          maxQuota,
+          isFull: used >= maxQuota,
+        };
+      });
+
+      const kpDocumentSettings: KpDocumentSettings = {
+        ...(kpSnap?.documentSettings ?? EMPTY_KP_SETTINGS),
+        ...(periodeRes
+          ? {
+              tanggalMulaiBimbingan:
+                periodeRes.tanggalMulaiBimbingan ??
+                periodeRes.tanggal_mulai ??
+                kpSnap?.documentSettings?.tanggalMulaiBimbingan ??
+                '',
+              tanggalSelesaiBimbingan:
+                periodeRes.tanggalSelesaiBimbingan ??
+                periodeRes.tanggal_selesai ??
+                kpSnap?.documentSettings?.tanggalSelesaiBimbingan ??
+                '',
+            }
+          : {}),
+      };
 
       const snapshot: Snapshot = {
         user: {
@@ -445,25 +542,25 @@ export const prodiApi = {
         rekapKP,
         pendingKpAcc,
         kaprodiNilai,
-        kpAnnouncements: kpSnap.announcements,
-        kpDocumentSettings: kpSnap.documentSettings,
+        kpAnnouncements: kpAnnRes ?? kpSnap?.announcements ?? [],
+        kpDocumentSettings,
         pendingTaAcc,
         taStudents,
         pendingTaSidang,
         scheduledTaSidang,
-        taAnnouncements: taSnapshot.announcements,
-        taDocumentSettings: taSnapshot.documentSettings,
+        taAnnouncements: taSnapshot?.announcements ?? [],
+        taDocumentSettings: taSnapshot?.documentSettings ?? EMPTY_TA_SETTINGS,
         dosenQuotas,
         taLecturerQuotas,
         taLecturerWorkloads,
-        taLecturers: TA_LECTURERS,
+        taLecturers,
       };
 
-      prodiSnapshotCache = {
+      prodiSnapshotCache.set(userKey, {
         key: userKey,
         data: snapshot,
         fetchedAt: Date.now(),
-      };
+      });
 
       return clone(snapshot);
     })().finally(() => {
@@ -636,46 +733,158 @@ export const prodiApi = {
     };
   },
 
-  async saveTaSupervisorDraft(
-    nim: string,
-    mainId: string,
-    coId: string | undefined,
-    draftedBy: string,
-  ): Promise<void> {
-    await taStaffApi.saveSupervisorDraftByProdi(nim, mainId, coId, draftedBy);
+  async approveTaSupervisor(params: {
+    pendaftaranId?: string;
+    nim: string;
+    mainId: string;
+    coId?: string;
+  }): Promise<string> {
+    let id = params.pendaftaranId?.trim();
+    if (!id) {
+      const snap = await taStaffApi.getSnapshot();
+      id = snap.students.find((s) => s.nim === params.nim)?.pendaftaranId;
+    }
+    if (!id) {
+      throw new Error('ID pendaftaran TA mahasiswa tidak ditemukan.');
+    }
+
+    const dosenUtamaId = Number(params.mainId);
+    if (!Number.isFinite(dosenUtamaId) || dosenUtamaId <= 0) {
+      throw new Error('Pilih Dosen Pembimbing Utama terlebih dahulu.');
+    }
+
+    const dosenCoId = params.coId ? Number(params.coId) : null;
+    if (dosenCoId !== null && (!Number.isFinite(dosenCoId) || dosenCoId === dosenUtamaId)) {
+      throw new Error('Co-Pembimbing harus berbeda dengan Pembimbing Utama.');
+    }
+
+    const res = await http<{ success?: boolean; message?: string }>(
+      `/ta/staff/pendaftaran/${encodeURIComponent(id)}/pembimbing`,
+      {
+        method: 'POST',
+        body: JSON.stringify({
+          dosen_utama_id: dosenUtamaId,
+          dosen_co_id: dosenCoId,
+        }),
+      },
+    );
+
+    this.invalidateSnapshot();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('ta:snapshot-updated'));
+    }
+    return res?.message || 'Dosen pembimbing TA berhasil ditetapkan.';
   },
 
-  async approveTaSupervisor(
-    nim: string,
-    mainId: string,
-    coId: string | undefined,
-    approverName: string,
-    actorRole: 'kaprodi' | 'sekprodi' = 'kaprodi',
-  ): Promise<void> {
-    await taStaffApi.assignSupervisorsByProdi(nim, mainId, coId, approverName, actorRole);
+  async rejectTaSupervisor(params: {
+    pendaftaranId?: string;
+    nim: string;
+    catatan: string;
+  }): Promise<string> {
+    const cleanNote = params.catatan.trim();
+    if (!cleanNote) {
+      throw new Error('Tuliskan alasan penolakan terlebih dahulu.');
+    }
+
+    let id = params.pendaftaranId?.trim();
+    if (!id) {
+      const snap = await taStaffApi.getSnapshot();
+      id = snap.students.find((s) => s.nim === params.nim)?.pendaftaranId;
+    }
+    if (!id) {
+      throw new Error('ID pendaftaran TA mahasiswa tidak ditemukan.');
+    }
+
+    const res = await http<{ success?: boolean; message?: string }>(
+      `/ta/staff/pendaftaran/${encodeURIComponent(id)}/pembimbing/reject`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ catatan: cleanNote }),
+      },
+    );
+
+    this.invalidateSnapshot();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('ta:snapshot-updated'));
+    }
+    return res?.message || 'Pendaftaran TA ditolak oleh Prodi.';
   },
 
-  async saveTaDefenseDraft(
-    nim: string,
-    examinerIds: string[],
-    schedule: { date: string; time: string; room: string },
-    nomorSurat: string | undefined,
-    draftedBy: string,
-  ): Promise<void> {
-    await taStaffApi.saveDefenseDraftByProdi(nim, examinerIds, schedule, nomorSurat, draftedBy);
+  async scheduleTaDefense(params: {
+    defenseId?: string;
+    nim: string;
+    examinerIds: string[];
+    schedule: { date: string; time: string; endTime?: string; room: string };
+  }): Promise<string> {
+    let id = params.defenseId?.trim();
+    if (!id) {
+      const snap = await taStaffApi.getSnapshot();
+      id = snap.students.find((s) => s.nim === params.nim)?.defenseId ?? undefined;
+    }
+    if (!id) {
+      throw new Error('ID pengajuan sidang mahasiswa tidak ditemukan.');
+    }
+
+    const dosenPengujiIds = Array.from(
+      new Set(
+        params.examinerIds
+          .map((v) => Number(v))
+          .filter((n) => Number.isFinite(n) && n > 0),
+      ),
+    );
+    if (dosenPengujiIds.length < 1 || dosenPengujiIds.length > 3) {
+      throw new Error('Pilih 1 hingga 3 dosen penguji.');
+    }
+    if (!params.schedule.date || !params.schedule.time || !params.schedule.room.trim()) {
+      throw new Error('Lengkapi tanggal, jam, dan ruangan sidang.');
+    }
+
+    const endTime = computeDefenseEndTime(params.schedule.time, params.schedule.endTime);
+
+    const res = await http<{ success?: boolean; message?: string }>(
+      `/ta/staff/sidang/${encodeURIComponent(id)}/jadwal`,
+      {
+        method: 'PUT',
+        body: JSON.stringify({
+          tanggal: params.schedule.date,
+          waktu_mulai: params.schedule.time,
+          waktu_selesai: endTime,
+          ruang: params.schedule.room.trim(),
+          dosen_penguji_ids: dosenPengujiIds,
+        }),
+      },
+    );
+
+    this.invalidateSnapshot();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('ta:snapshot-updated'));
+    }
+    return res?.message || 'Jadwal sidang dan dosen penguji berhasil ditetapkan.';
   },
 
-  async scheduleTaDefense(
-    nim: string,
-    examinerIds: string[],
-    schedule: { date: string; time: string; room: string },
-    options?: {
-      nomorSurat?: string;
-      prodiSignerName?: string;
-      actorRole?: 'kaprodi' | 'sekprodi';
-    },
-  ): Promise<void> {
-    await taStaffApi.scheduleDefense(nim, examinerIds, schedule, options);
+  async cancelTaDefenseSchedule(params: {
+    defenseId?: string;
+    nim: string;
+  }): Promise<string> {
+    let id = params.defenseId?.trim();
+    if (!id) {
+      const snap = await taStaffApi.getSnapshot();
+      id = snap.students.find((s) => s.nim === params.nim)?.defenseId ?? undefined;
+    }
+    if (!id) {
+      throw new Error('ID pengajuan sidang mahasiswa tidak ditemukan.');
+    }
+
+    const res = await http<{ success?: boolean; message?: string }>(
+      `/ta/staff/sidang/${encodeURIComponent(id)}/jadwal`,
+      { method: 'DELETE' },
+    );
+
+    this.invalidateSnapshot();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('ta:snapshot-updated'));
+    }
+    return res?.message || 'Jadwal sidang berhasil dibatalkan.';
   },
 
   getDefenseConflicts(

@@ -1642,16 +1642,17 @@ class PendaftaranTAController extends Controller
     }
 
     /**
-     * Menetapkan pembimbing utama dan co-pembimbing (sekaligus).
+     * Menetapkan atau memperbarui pembimbing utama dan co-pembimbing (opsional).
      */
     public function assignPembimbing(Request $request, PendaftaranTA $pendaftaran): JsonResponse
     {
         $validated = $request->validate([
             'dosen_utama_id' => ['required', 'integer', 'exists:dosens,id', new DosenAktif()],
             'dosen_co_id' => [
-                'required',
+                'nullable',
                 'integer',
-                'exists:dosens,id', new DosenAktif(),
+                'exists:dosens,id',
+                new DosenAktif(),
                 'different:dosen_utama_id',
             ],
         ]);
@@ -1663,6 +1664,45 @@ class PendaftaranTAController extends Controller
             ], 409);
         }
 
+        DB::transaction(function () use ($pendaftaran, $validated) {
+            $pendaftaran->pembimbing()->delete();
+
+            $pendaftaran->pembimbing()->create([
+                'dosen_id' => $validated['dosen_utama_id'],
+                'peran' => PembimbingTA::PERAN_UTAMA,
+            ]);
+
+            if (!empty($validated['dosen_co_id'])) {
+                $pendaftaran->pembimbing()->create([
+                    'dosen_id' => $validated['dosen_co_id'],
+                    'peran' => PembimbingTA::PERAN_CO,
+                ]);
+            }
+        });
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Dosen pembimbing TA berhasil ditentukan.',
+            'data' => $this->single($request, $pendaftaran),
+        ]);
+    }
+
+    /**
+     * Prodi (Kaprodi/Sekprodi) menolak pendaftaran TA sebelum pembimbing ditetapkan.
+     */
+    public function rejectByProdi(Request $request, PendaftaranTA $pendaftaran): JsonResponse
+    {
+        $validated = $request->validate([
+            'catatan' => ['required', 'string', 'max:1000'],
+        ]);
+
+        if ($pendaftaran->status !== 'APPROVED') {
+            return response()->json([
+                'success' => false,
+                'message' => 'Hanya pendaftaran TA yang telah disetujui Staf yang dapat ditolak oleh Prodi.',
+            ], 409);
+        }
+
         if ($pendaftaran->pembimbing()->exists()) {
             return response()->json([
                 'success' => false,
@@ -1670,21 +1710,14 @@ class PendaftaranTAController extends Controller
             ], 409);
         }
 
-        DB::transaction(function () use ($pendaftaran, $validated) {
-            $pendaftaran->pembimbing()->create([
-                'dosen_id' => $validated['dosen_utama_id'],
-                'peran' => PembimbingTA::PERAN_UTAMA,
-            ]);
-
-            $pendaftaran->pembimbing()->create([
-                'dosen_id' => $validated['dosen_co_id'],
-                'peran' => PembimbingTA::PERAN_CO,
-            ]);
-        });
+        $pendaftaran->update([
+            'status' => 'REJECTED',
+            'catatan' => trim($validated['catatan']),
+        ]);
 
         return response()->json([
             'success' => true,
-            'message' => 'Dosen pembimbing TA berhasil ditentukan.',
+            'message' => 'Pendaftaran TA ditolak oleh Prodi.',
             'data' => $this->single($request, $pendaftaran),
         ]);
     }

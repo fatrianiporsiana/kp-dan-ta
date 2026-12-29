@@ -359,15 +359,15 @@ class PendaftaranKPController extends Controller
             'dosenUsulan1.user:id,name',
             'dosenUsulan2:id,user_id',
             'dosenUsulan2.user:id,name',
-            'pembimbing:id,pendaftaran_kp_id,dosen_id,assigned_by,assigned_at',
+            'pembimbing:id,pendaftaran_kp_id,dosen_id',
             'pembimbing.dosen:id,user_id',
             'pembimbing.dosen.user:id,name',
-            'dokumen:id,pendaftaran_kp_id,jenis,nama_file,ukuran,mime_type',
+            'dokumen:id,documentable_id,documentable_type,jenis,nama_file,ukuran,mime_type',
             'penyelesaian:id,pendaftaran_kp_id,status,tahap,catatan,submitted_at',
-            'penyelesaian.dokumen:id,penyelesaian_kp_id,jenis,nama_file,ukuran,mime_type',
+            'penyelesaian.dokumen:id,documentable_id,documentable_type,jenis,nama_file,ukuran,mime_type',
             'perpanjangan' => fn ($q) => $q
-                ->select(['id', 'pendaftaran_kp_id', 'status', 'catatan', 'alasan', 'tanggal_selesai_lama', 'tanggal_selesai_baru', 'submitted_at'])
-                ->with('dokumen:id,perpanjangan_kp_id,jenis,nama_file,ukuran,mime_type')
+                ->select(['id', 'pendaftaran_kp_id', 'alasan', 'durasi_bulan', 'status', 'catatan', 'submitted_at'])
+                ->with('dokumen:id,documentable_id,documentable_type,jenis,nama_file,ukuran,mime_type')
                 ->latest('id'),
         ])
             ->latest('id')
