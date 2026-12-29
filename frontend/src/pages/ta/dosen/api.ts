@@ -1,22 +1,10 @@
 /**
  * Layer data modul Tugas Akhir (role Dosen — Pembimbing & Penguji).
- * Terintegrasi dengan penyimpanan bersama TA Staff/Prodi (`ta_staff_students_v1`)
- * serta data KP (`kp_students`) dengan fallback mock ADVISEES/EXAMINEES.
+ * Terhubung langsung ke endpoint Laravel (`/api/ta/dosen/*`, `/api/ta/penguji/*`)
+ * dengan SWR cache & inflight deduplication.
  */
 
-import { loadKpStudents, type StudentKP } from '../../kp/mahasiswa/api';
-import {
-  TA_DOC_SETTINGS_UPDATED_EVENT,
-  TA_LECTURERS,
-  TA_NOTIFICATIONS_UPDATED_EVENT,
-  TA_STUDENTS_STORAGE_KEY,
-  TA_STUDENTS_UPDATED_EVENT,
-  isTaActivationAllowedForStudent,
-  loadTaStaffStudents,
-  pushTaNotification,
-  saveTaStaffStudents,
-  type StudentTA,
-} from '../staff/api';
+import { http, invalidateHttpCache } from '../../../lib/http';
 
 /* ───────────────────────── Types ───────────────────────── */
 
@@ -40,11 +28,6 @@ export interface SuratTugasMengujiMeta {
   digitalSigned: boolean;
   prodiSignerName?: string;
   issuedAt?: string;
-  fallbackPdf?: {
-    name: string;
-    size: number;
-    dataUrl?: string;
-  };
 }
 
 export interface KpHistoryInfo {
@@ -75,6 +58,7 @@ export interface RoleBapStatus {
 
 /** Mahasiswa yang dibimbing dosen */
 export interface Advisee {
+  pendaftaranId?: string;
   nim: string;
   name: string;
   email: string;
@@ -82,10 +66,16 @@ export interface Advisee {
   track: 'SKRIPSI' | 'JURNAL';
   regular: 'A' | 'B';
   title: string;
+  mySupervisorRole?: 'utama' | 'co';
   /** Tahap TA saat ini */
   stage: 'PENDAFTARAN' | 'BIMBINGAN' | 'SIDANG' | 'REVISI' | 'SELESAI';
   /** Status sidang */
+  defenseId?: string | null;
   defenseStatus?: ReviewStatus;
+  defenseNeedsConfirmation?: boolean;
+  extStatus?: string;
+  revisiStatus?: string;
+  completionStatus?: string;
   schedule?: { date: string; time: string; room: string };
   examiners?: Lecturer[];
   /** Ringkasan status BAP per peran (Penguji 1, Penguji 2, Pembimbing) */
@@ -98,6 +88,8 @@ export interface Advisee {
 
 /** Mahasiswa yang diuji atau didampingi dosen pada sidang */
 export interface Examinee {
+  pengajuanSidangId?: string;
+  jadwalId?: string;
   nim: string;
   name: string;
   title: string;
@@ -109,12 +101,14 @@ export interface Examinee {
   examiners: Lecturer[];
   /** Posisi dosen login (Penguji 1, 2, 3, atau Pembimbing) */
   myRole: BapRole;
-  schedule: { date: string; time: string; room: string };
+  schedule: { date: string; time: string; endTime?: string; room: string };
   /** Status BAP untuk peran dosen login */
   bapStatus: 'NOT_FILLED' | 'FILLED';
   bap?: BAP;
   /** Status BAP terpisah untuk Penguji 1, Penguji 2, dan Dosen Pembimbing */
   roleBap: RoleBapStatus;
+  /** Status revisi pasca sidang */
+  revisiStatus?: string | null;
   /** Metadata Surat Tugas / Permohonan Menguji dari Prodi */
   suratTugas?: SuratTugasMengujiMeta;
   /** Data tambahan peserta untuk Data Peserta Ujian Sidang */
@@ -123,6 +117,86 @@ export interface Examinee {
   ipk?: string;
   /** Status aktivasi TA terkait KP */
   taActivation?: TaActivationInfo;
+}
+
+export interface JadwalPengujiDokumen {
+  id: number;
+  jenis: string;
+  nama_file: string;
+  ukuran: number;
+  mime_type?: string | null;
+}
+
+export interface JadwalPengujiDetail {
+  id: number;
+  pengajuan_sidang_id: number;
+  tanggal: string;
+  waktu_mulai: string;
+  waktu_selesai: string;
+  ruang: string;
+  urutan_saya?: number | null;
+  judul_ta?: string;
+  jalur?: string;
+  dokumen?: JadwalPengujiDokumen[];
+}
+
+export interface CatatanRevisiItem {
+  peran: string;
+  dosen?: {
+    id: number;
+    nomor_induk: string;
+    name: string;
+  } | null;
+  catatan?: string | null;
+  per_bab?: Record<string, string> | null;
+  updated_at?: string | null;
+}
+
+export interface RevisiItem {
+  pengajuan_sidang_id: number;
+  judul_ta: string;
+  jalur: string;
+  peran_saya?: string | null;
+  mahasiswa?: {
+    id: number;
+    nomor_induk: string;
+    name: string;
+  } | null;
+  sidang: {
+    tanggal: string;
+    waktu_mulai: string;
+    waktu_selesai: string;
+    ruang: string;
+  };
+  batas_revisi: string;
+  sisa_hari: number;
+  terlambat: boolean;
+  status_naskah: 'BELUM' | 'PENDING' | 'APPROVED' | 'REJECTED';
+  catatan_persetujuan?: string | null;
+  naskah?: {
+    id: number;
+    nama_file: string;
+    ukuran: number;
+    mime_type?: string | null;
+    created_at?: string | null;
+  } | null;
+  catatan_revisi: CatatanRevisiItem[];
+}
+
+export interface RevisiDetail extends RevisiItem {
+  catatan_saya?: {
+    catatan?: string | null;
+    per_bab?: Record<string, string> | null;
+    updated_at?: string | null;
+  } | null;
+}
+
+export interface PenilaianSidangDetail {
+  penilaian_saya?: {
+    status?: 'DRAFT' | 'SUBMITTED' | string;
+    nilai?: Record<string, number>;
+    nilai_total?: number;
+  } | null;
 }
 
 /** Berita Acara Sidang + Penilaian */
@@ -169,6 +243,62 @@ export interface SessionDosenInput {
   roles?: string[];
 }
 
+export interface AdviseeDetail {
+  id: number;
+  status: string;
+  catatan?: string | null;
+  peran_saya?: 'utama' | 'co' | null;
+  submitted_at?: string | null;
+  created_at?: string | null;
+  mahasiswa?: {
+    id: number;
+    nomor_induk: string;
+    name: string;
+    email: string;
+  } | null;
+  data_pribadi?: {
+    alamat?: string | null;
+    tempat_lahir?: string | null;
+    tanggal_lahir?: string | null;
+    email_widyatama?: string | null;
+    nomor_telepon?: string | null;
+    ipk?: string | number | null;
+    skor_toefl?: number | null;
+  };
+  data_ta?: {
+    jalur?: string;
+    konsentrasi?: string;
+    judul_ta?: string | null;
+  };
+  dosen_pembimbing?: {
+    utama?: { id: number; nomor_induk: string; name: string; email: string } | null;
+    co?: { id: number; nomor_induk: string; name: string; email: string } | null;
+  };
+  dokumen?: Array<{
+    id: number;
+    jenis: string;
+    nama_file: string;
+    ukuran: number;
+    mime_type?: string | null;
+  }>;
+}
+
+export interface TaAnnouncementItem {
+  id: string | number;
+  title: string;
+  body: string;
+  at?: string;
+}
+
+export interface TaDosenDocumentSettings {
+  tanggalMulaiBimbingan?: string;
+  tanggalSelesaiBimbingan?: string;
+  tanggalMulaiPenyelesaian?: string;
+  tanggalSelesaiPenyelesaian?: string;
+  batasWaktuBimbingan?: string;
+  batasWaktuPenyelesaian?: string;
+}
+
 export interface Snapshot {
   dosen: {
     id: string;
@@ -183,300 +313,19 @@ export interface Snapshot {
   examinees: Examinee[];
   stats: {
     totalAdvisees: number;
+    inGuidance?: number;
     pendingDefense: number;
+    inRevision?: number;
+    completed?: number;
     totalExaminees: number;
     pendingBAP: number;
+    pendingDefenseApprovals?: number;
   };
+  announcements?: TaAnnouncementItem[];
+  documentSettings?: TaDosenDocumentSettings;
 }
-
-/* ───────────────────────── Fallback Mock Data ───────────────────────── */
-
-const LECTURERS: Lecturer[] = TA_LECTURERS.map((l) => ({
-  id: l.id,
-  name: l.name,
-  nidn: l.nidn,
-}));
-
-const ME = LECTURERS[0]; // Fallback dosen (Dr. Ratna Wulandari)
-
-const makeEmptyRoleBap = (
-  supervisorName?: string,
-  examiners: Lecturer[] = [],
-): RoleBapStatus => ({
-  penguji1: {
-    filled: false,
-    lecturerName: examiners[0]?.name,
-  },
-  penguji2: {
-    filled: false,
-    required: examiners.length >= 2,
-    lecturerName: examiners[1]?.name,
-  },
-  pembimbing: {
-    filled: false,
-    unlocked: false,
-    lecturerName: supervisorName,
-  },
-});
-
-const ADVISEES: Advisee[] = [
-  {
-    nim: '2210001',
-    name: 'Budi Santoso',
-    email: 'budi@student.widyatama.ac.id',
-    phone: '081234567890',
-    track: 'SKRIPSI',
-    regular: 'A',
-    title: 'Sistem Rekomendasi Wisata Berbasis Machine Learning',
-    stage: 'SIDANG',
-    defenseStatus: 'APPROVED',
-    schedule: { date: '2026-12-20', time: '09:00', room: 'Ruang 3.1' },
-    examiners: [LECTURERS[2], LECTURERS[4]],
-    roleBap: makeEmptyRoleBap(ME.name, [LECTURERS[2], LECTURERS[4]]),
-  },
-  {
-    nim: '2210002',
-    name: 'Siti Nurhaliza',
-    email: 'siti@student.widyatama.ac.id',
-    phone: '081234567891',
-    track: 'JURNAL',
-    regular: 'B',
-    title: 'Analisis Sentimen Media Sosial dengan Deep Learning',
-    stage: 'BIMBINGAN',
-  },
-  {
-    nim: '2210003',
-    name: 'Andi Wijaya',
-    email: 'andi@student.widyatama.ac.id',
-    phone: '081234567892',
-    track: 'SKRIPSI',
-    regular: 'A',
-    title: 'Pengembangan Aplikasi Mobile untuk Monitoring Kesehatan',
-    stage: 'REVISI',
-    defenseStatus: 'APPROVED',
-    schedule: { date: '2026-12-15', time: '13:00', room: 'Ruang 2.3' },
-    examiners: [LECTURERS[1], LECTURERS[3]],
-    roleBap: makeEmptyRoleBap(ME.name, [LECTURERS[1], LECTURERS[3]]),
-  },
-];
-
-const SAMPLE_BAP: BAP = {
-  scores: {
-    rumusanMasalah: 4,
-    tujuanPenelitian: 4,
-    kontribusiPenelitian: 4,
-    relevansiTopik: 5,
-    kemutakhiranPustaka: 4,
-    pengacuanPustaka: 4,
-    kesesuaianMetode: 4,
-    ketepatanRancangan: 4,
-    ketepatanInstrumen: 4,
-    ketajamanAnalisis: 4,
-    manfaatPenelitian: 5,
-    kesesuaianTujuan: 4,
-    kedalamanPembahasan: 4,
-    keaslianTulisan: 5,
-    wawasanBidangIlmu: 5,
-    kemampuanPresentasi: 4,
-    ketepatanJawaban: 4,
-    kelancaranJawaban: 4,
-  },
-  finalScore: 85,
-  grade: 'A',
-  decision: 'LULUS_TANPA_REVISI',
-  notes: 'Presentasi baik, jawaban tajam, metode tepat.',
-  submittedAt: '2026-12-10T11:30:00.000Z',
-};
-
-const EXAMINEES: Examinee[] = [
-  {
-    nim: '2210004',
-    name: 'Dewi Lestari',
-    title: 'Deteksi Anomali Jaringan Menggunakan Algoritma Random Forest',
-    track: 'SKRIPSI',
-    supervisor: LECTURERS[2], // Agus
-    coSupervisor: LECTURERS[3], // Siti
-    examiners: [ME, LECTURERS[4]], // Ratna (penguji 1), Dedi (penguji 2)
-    myRole: 'PENGUJI_1',
-    schedule: { date: '2026-12-18', time: '09:00', room: 'Ruang Sidang 2.3' },
-    bapStatus: 'NOT_FILLED',
-    roleBap: makeEmptyRoleBap(LECTURERS[2].name, [ME, LECTURERS[4]]),
-  },
-  {
-    nim: '2210005',
-    name: 'Rudi Hartono',
-    title: 'Sistem Pakar Diagnosa Penyakit Menggunakan Certainty Factor',
-    track: 'SKRIPSI',
-    supervisor: LECTURERS[1],
-    coSupervisor: LECTURERS[3],
-    examiners: [ME, LECTURERS[2]], // Ratna (penguji 1)
-    myRole: 'PENGUJI_1',
-    schedule: { date: '2026-12-10', time: '10:00', room: 'Ruang 3.1' },
-    bapStatus: 'FILLED',
-    bap: SAMPLE_BAP,
-    roleBap: {
-      penguji1: { filled: true, lecturerName: ME.name, bap: SAMPLE_BAP },
-      penguji2: { filled: false, required: true, lecturerName: LECTURERS[2].name },
-      pembimbing: { filled: false, unlocked: false, lecturerName: LECTURERS[1].name },
-    },
-  },
-];
-
-const FALLBACK_BAP_MAP = new Map<string, RoleBapStatus>();
-
-export const TA_BAP_SURAT_TUGAS_STORAGE_KEY = 'ta_bap_surat_tugas_v1';
 
 /* ───────────────────────── Helpers ───────────────────────── */
-
-const delay = (ms = 250) => new Promise<void>((r) => setTimeout(r, ms));
-
-function safeReadStorage<T>(
-  key: string,
-  fallback: T,
-  isValid?: (value: unknown) => value is T,
-): T {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return fallback;
-    const raw = window.localStorage.getItem(key);
-    if (!raw) return fallback;
-    const parsed: unknown = JSON.parse(raw);
-    if (isValid && !isValid(parsed)) return fallback;
-    return parsed as T;
-  } catch {
-    return fallback;
-  }
-}
-
-function safeWriteStorage(key: string, value: unknown): void {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return;
-    window.localStorage.setItem(key, JSON.stringify(value));
-  } catch {
-    // Abaikan error quota penuh atau mode privasi browser
-  }
-}
-
-function isSuratTugasRecordMap(value: unknown): value is Record<string, SuratTugasMengujiMeta> {
-  return Boolean(value && typeof value === 'object' && !Array.isArray(value));
-}
-
-export function generateAutoNomorSurat(nim: string, dateIso?: string): string {
-  const d = dateIso ? new Date(dateIso) : new Date();
-  const year = Number.isNaN(d.getTime()) ? new Date().getFullYear() : d.getFullYear();
-  const monthIdx = Number.isNaN(d.getTime()) ? new Date().getMonth() : d.getMonth();
-  const romans = ['I', 'II', 'III', 'IV', 'V', 'VI', 'VII', 'VIII', 'IX', 'X', 'XI', 'XII'];
-  const seq = nim.slice(-3).padStart(3, '0');
-  return `${seq}/ST-TA/IF-FT/${romans[monthIdx] || 'XII'}/${year}`;
-}
-
-export function loadSuratTugasByNim(nim: string, dateIso?: string): SuratTugasMengujiMeta {
-  const map = safeReadStorage<Record<string, SuratTugasMengujiMeta>>(
-    TA_BAP_SURAT_TUGAS_STORAGE_KEY,
-    {},
-    isSuratTugasRecordMap,
-  );
-  const existing = map[nim];
-  if (existing) {
-    return {
-      digitalSigned: Boolean(existing.digitalSigned),
-      nomorSurat: existing.nomorSurat || generateAutoNomorSurat(nim, dateIso),
-      prodiSignerName: existing.prodiSignerName || 'Ketua Program Studi Teknik Informatika',
-      issuedAt: existing.issuedAt,
-      fallbackPdf: existing.fallbackPdf,
-    };
-  }
-  return {
-    nomorSurat: generateAutoNomorSurat(nim, dateIso),
-    digitalSigned: true,
-    prodiSignerName: 'Ketua Program Studi Teknik Informatika',
-    issuedAt: dateIso || new Date().toISOString().slice(0, 10),
-  };
-}
-
-export function saveSuratTugasByNim(nim: string, meta: SuratTugasMengujiMeta): void {
-  const map = safeReadStorage<Record<string, SuratTugasMengujiMeta>>(
-    TA_BAP_SURAT_TUGAS_STORAGE_KEY,
-    {},
-    isSuratTugasRecordMap,
-  );
-  map[nim] = {
-    ...meta,
-    issuedAt: meta.issuedAt || new Date().toISOString().slice(0, 10),
-  };
-  safeWriteStorage(TA_BAP_SURAT_TUGAS_STORAGE_KEY, map);
-}
-const clone = <T>(v: T): T => JSON.parse(JSON.stringify(v)) as T;
-const now = () => new Date().toISOString();
-
-function readSessionUserFromStorage(): SessionDosenInput | null {
-  try {
-    if (typeof window === 'undefined' || !window.localStorage) return null;
-    const raw = window.localStorage.getItem('session');
-    if (!raw) return null;
-    const parsed = JSON.parse(raw) as { user?: SessionDosenInput };
-    return parsed?.user ?? null;
-  } catch {
-    return null;
-  }
-}
-
-function resolveDosenIdentity(sessionUser?: SessionDosenInput | null): Snapshot['dosen'] {
-  const user = sessionUser ?? readSessionUserFromStorage();
-  const normalizedName = user?.name?.trim().toLowerCase() || '';
-  const matched = normalizedName
-    ? LECTURERS.find((l) => l.name.toLowerCase() === normalizedName)
-    : undefined;
-
-  const roles = Array.isArray(user?.roles) ? user.roles : [];
-  const hasExplicitDosenRole =
-    roles.includes('dosen_pembimbing') || roles.includes('dosen_penguji');
-
-  return {
-    id: matched?.id || ME.id,
-    name: matched?.name || user?.name?.trim() || ME.name,
-    email: user?.email?.trim() || 'ratna@widyatama.ac.id',
-    nidn: matched?.nidn || ME.nidn,
-    isPembimbing: hasExplicitDosenRole ? roles.includes('dosen_pembimbing') : true,
-    isPenguji: hasExplicitDosenRole ? roles.includes('dosen_penguji') : true,
-  };
-}
-
-function isSameLecturer(a?: Lecturer, b?: { id?: string; nidn?: string }): boolean {
-  if (!a || !b) return false;
-  return Boolean((b.id && a.id === b.id) || (b.nidn && a.nidn === b.nidn));
-}
-
-function buildKpHistoryInfo(kp?: StudentKP): KpHistoryInfo {
-  if (!kp) {
-    return {
-      hasKpRecord: false,
-      kpCompleted: false,
-      kpStatusLabel: 'Belum ada riwayat KP',
-    };
-  }
-  const kpCompleted = kp.regStatus === 'COMPLETED' || kp.c2Status === 'COMPLETED';
-  const kpTitle = kp.regData?.judul || kp.regData?.topik || kp.regData?.title;
-  return {
-    hasKpRecord: true,
-    kpCompleted,
-    kpTitle,
-    kpStatusLabel: kpCompleted ? 'KP Selesai' : 'KP Belum Selesai',
-  };
-}
-
-function buildTaActivationInfo(nim: string): TaActivationInfo {
-  const res = isTaActivationAllowedForStudent(nim);
-  let statusLabel = 'KP Belum Selesai (TA Belum Diaktifkan)';
-  if (res.kpCompleted) {
-    statusLabel = 'KP Selesai (TA Aktif)';
-  } else if (res.allowOverride) {
-    statusLabel = 'KP Belum Selesai (TA Diaktifkan Staff/Prodi)';
-  }
-  return {
-    ...res,
-    statusLabel,
-  };
-}
 
 function toBapGrade(score: number): BAP['grade'] {
   if (score >= 85) return 'A';
@@ -486,128 +335,6 @@ function toBapGrade(score: number): BAP['grade'] {
   if (score >= 60) return 'C+';
   if (score >= 55) return 'C';
   return '-';
-}
-
-function normalizeRoleRecord(
-  rec: NonNullable<StudentTA['bapAssessments']>['penguji1'],
-): BAP | undefined {
-  if (!rec) return undefined;
-  return {
-    scores: rec.scores as unknown as BAP['scores'],
-    finalScore: rec.finalScore,
-    grade: (rec.grade as BAP['grade']) || toBapGrade(rec.finalScore),
-    decision: rec.decision,
-    notes: rec.notes,
-    revisionDeadline: rec.revisionDeadline,
-    submittedAt: rec.submittedAt,
-  };
-}
-
-function buildRoleBapStatus(student: StudentTA): RoleBapStatus {
-  const examiners = student.examiners || [];
-  const p1Rec = normalizeRoleRecord(student.bapAssessments?.penguji1);
-  const p2Rec = normalizeRoleRecord(student.bapAssessments?.penguji2);
-  const pemRec = normalizeRoleRecord(student.bapAssessments?.pembimbing);
-
-  const p1Filled = Boolean(p1Rec);
-  const p2Required = examiners.length >= 2;
-  const p2Filled = Boolean(p2Rec);
-  const pembimbingUnlocked = p1Filled && (!p2Required || p2Filled);
-
-  return {
-    penguji1: {
-      filled: p1Filled,
-      lecturerName: student.bapAssessments?.penguji1?.lecturerName || examiners[0]?.name,
-      bap: p1Rec,
-    },
-    penguji2: {
-      filled: p2Filled,
-      required: p2Required,
-      lecturerName: student.bapAssessments?.penguji2?.lecturerName || examiners[1]?.name,
-      bap: p2Rec,
-    },
-    pembimbing: {
-      filled: Boolean(pemRec),
-      unlocked: pembimbingUnlocked,
-      lecturerName:
-        student.bapAssessments?.pembimbing?.lecturerName || student.mainSupervisor?.name,
-      bap: pemRec,
-    },
-  };
-}
-
-function deriveAdviseeStage(student: StudentTA, roleBap: RoleBapStatus): Advisee['stage'] {
-  if (student.c2Status === 'APPROVED' || student.c2Status === 'COMPLETED') return 'SELESAI';
-  if (
-    student.c1Status === 'PENDING' ||
-    student.c1Status === 'APPROVED' ||
-    roleBap.pembimbing.filled
-  ) {
-    return 'REVISI';
-  }
-  if (student.schedule && student.defenseStatus === 'APPROVED') return 'SIDANG';
-  if (student.prodiApprovalStatus === 'APPROVED' || student.mainSupervisor) return 'BIMBINGAN';
-  return 'PENDAFTARAN';
-}
-
-function mapReviewStatus(status?: StudentTA['defenseStatus']): ReviewStatus | undefined {
-  if (status === 'PENDING' || status === 'APPROVED' || status === 'REJECTED') {
-    return status;
-  }
-  if (status === 'COMPLETED') return 'APPROVED';
-  return undefined;
-}
-
-function buildExamineeFromStudent(
-  student: StudentTA,
-  dosen: Snapshot['dosen'],
-  kpMap: Map<string, StudentKP>,
-): Examinee | null {
-  if (!student.schedule) return null;
-  const examiners = student.examiners || [];
-  const isExaminer1 = isSameLecturer(examiners[0], dosen);
-  const isExaminer2 = isSameLecturer(examiners[1], dosen);
-  const isSupervisor =
-    isSameLecturer(student.mainSupervisor, dosen) || isSameLecturer(student.coSupervisor, dosen);
-
-  if (!isExaminer1 && !isExaminer2 && !isSupervisor) return null;
-
-  const myRole: BapRole = isExaminer1
-    ? 'PENGUJI_1'
-    : isExaminer2
-    ? 'PENGUJI_2'
-    : 'PEMBIMBING';
-
-  const roleBap = buildRoleBapStatus(student);
-  const myEntry =
-    myRole === 'PENGUJI_1'
-      ? roleBap.penguji1
-      : myRole === 'PENGUJI_2'
-      ? roleBap.penguji2
-      : roleBap.pembimbing;
-
-  const kp = kpMap.get(student.nim);
-  const title =
-    student.title || kp?.regData?.judul || kp?.regData?.topik || kp?.regData?.title || '-';
-
-  return {
-    nim: student.nim,
-    name: student.name || kp?.name || '-',
-    title,
-    track: student.track,
-    supervisor: student.mainSupervisor || ME,
-    coSupervisor: student.coSupervisor,
-    examiners,
-    myRole,
-    schedule: student.schedule,
-    bapStatus: myEntry.filled ? 'FILLED' : 'NOT_FILLED',
-    bap: myEntry.bap,
-    roleBap,
-    ttl: student.formDoc?.ttl || student.regData?.ttl || kp?.regData?.ttl,
-    address: student.formDoc?.alamat || student.regData?.alamat || kp?.regData?.alamat,
-    ipk: student.regData?.ipk || kp?.regData?.ipk,
-    taActivation: buildTaActivationInfo(student.nim),
-  };
 }
 
 function computeCombinedGrade(roleBap: RoleBapStatus): {
@@ -662,137 +389,427 @@ export function computeFinalScore(s: BAP['scores']): { score: number; grade: BAP
   return { score, grade: toBapGrade(score) };
 }
 
-/* ───────────────────────── Storage Sync Listener ───────────────────────── */
+/* ───────────────────────── SWR Snapshot Cache ───────────────────────── */
 
-const SYNC_EVENTS = [
-  TA_STUDENTS_UPDATED_EVENT,
-  TA_DOC_SETTINGS_UPDATED_EVENT,
-  TA_NOTIFICATIONS_UPDATED_EVENT,
-] as const;
+const SCORE_KEY_TO_BACKEND: Record<keyof BAP['scores'], string> = {
+  rumusanMasalah: 'pendahuluan_rumusan',
+  tujuanPenelitian: 'pendahuluan_tujuan',
+  kontribusiPenelitian: 'pendahuluan_kontribusi',
+  relevansiTopik: 'kajian_relevansi',
+  kemutakhiranPustaka: 'kajian_kemutakhiran',
+  pengacuanPustaka: 'kajian_pengacuan',
+  kesesuaianMetode: 'metode_kesesuaian',
+  ketepatanRancangan: 'metode_rancangan',
+  ketepatanInstrumen: 'metode_instrumen',
+  ketajamanAnalisis: 'metode_analisis',
+  manfaatPenelitian: 'hasil_manfaat',
+  kesesuaianTujuan: 'hasil_kesesuaian',
+  kedalamanPembahasan: 'hasil_kedalaman',
+  keaslianTulisan: 'hasil_keaslian',
+  wawasanBidangIlmu: 'sikap_wawasan',
+  kemampuanPresentasi: 'sikap_presentasi',
+  ketepatanJawaban: 'sikap_ketepatan',
+  kelancaranJawaban: 'sikap_kelancaran',
+};
 
-export function subscribeTaDosenSync(onChange: () => void): () => void {
-  if (typeof window === 'undefined') return () => undefined;
+const DECISION_TO_BACKEND: Record<BAP['decision'], string> = {
+  LULUS_TANPA_REVISI: 'lulus_tanpa_revisi',
+  LULUS_DENGAN_REVISI: 'lulus_dengan_revisi',
+  TIDAK_LULUS: 'tidak_lulus',
+};
 
-  const handleStorage = (e: StorageEvent) => {
-    if (
-      !e.key ||
-      e.key === TA_STUDENTS_STORAGE_KEY ||
-      e.key === 'kp_students' ||
-      e.key === 'ta_document_settings_v1' ||
-      e.key === 'session'
-    ) {
-      onChange();
-    }
-  };
-
-  for (const ev of SYNC_EVENTS) {
-    window.addEventListener(ev, onChange);
+function mapScoresToBackend(scores: BAP['scores']): Record<string, number> {
+  const out: Record<string, number> = {};
+  for (const [feKey, beKey] of Object.entries(SCORE_KEY_TO_BACKEND)) {
+    out[beKey] = Number(scores[feKey as keyof BAP['scores']] ?? 0);
   }
-  window.addEventListener('storage', handleStorage);
+  return out;
+}
 
-  return () => {
-    for (const ev of SYNC_EVENTS) {
-      window.removeEventListener(ev, onChange);
+export function mapScoresFromBackend(
+  raw: Record<string, number> | undefined | null,
+): Partial<BAP['scores']> {
+  if (!raw) return {};
+  const out: Partial<BAP['scores']> = {};
+  for (const [feKey, beKey] of Object.entries(SCORE_KEY_TO_BACKEND)) {
+    const val = raw[beKey] ?? raw[feKey];
+    if (typeof val === 'number' && val >= 1 && val <= 5) {
+      out[feKey as keyof BAP['scores']] = val;
     }
-    window.removeEventListener('storage', handleStorage);
-  };
+  }
+  return out;
+}
+
+const snapshotCache = new Map<string, Snapshot>();
+const inflightSnapshot = new Map<string, Promise<Snapshot>>();
+const adviseeDetailCache = new Map<string, AdviseeDetail>();
+const inflightAdviseeDetail = new Map<string, Promise<AdviseeDetail>>();
+const penilaianDetailCache = new Map<string, PenilaianSidangDetail>();
+const inflightPenilaianDetail = new Map<string, Promise<PenilaianSidangDetail>>();
+const jadwalPengujiCache = new Map<string, JadwalPengujiDetail>();
+const inflightJadwalPenguji = new Map<string, Promise<JadwalPengujiDetail>>();
+const revisiListCache = new Map<string, RevisiItem[]>();
+const inflightRevisiList = new Map<string, Promise<RevisiItem[]>>();
+const revisiDetailCache = new Map<string, RevisiDetail>();
+const inflightRevisiDetail = new Map<string, Promise<RevisiDetail>>();
+
+function resolveSnapshotCacheKey(
+  userKey?: string | number | null,
+  role?: string | null,
+): string {
+  return `${userKey ?? 'anon'}::${role ?? 'dosen'}`;
+}
+
+export interface GetTaDosenSnapshotOptions {
+  force?: boolean;
+  role?: string | null;
+  userKey?: string | number | null;
 }
 
 /* ───────────────────────── API ───────────────────────── */
 
 export const taDosenApi = {
-  async getSnapshot(sessionUser?: SessionDosenInput | null): Promise<Snapshot> {
-    await delay(200);
-    const dosen = resolveDosenIdentity(sessionUser);
-    const staffStudents = loadTaStaffStudents();
-    const kpList = loadKpStudents();
-    const kpMap = new Map(kpList.map((k) => [k.nim, k]));
+  getCachedSnapshot(
+    role?: string | null,
+    userKey?: string | number | null,
+  ): Snapshot | null {
+    return snapshotCache.get(resolveSnapshotCacheKey(userKey, role)) ?? null;
+  },
 
-    // 1. Advisees dari ta_staff_students_v1
-    const staffAdvisees: Advisee[] = staffStudents
-      .filter(
-        (s) =>
-          isSameLecturer(s.mainSupervisor, dosen) || isSameLecturer(s.coSupervisor, dosen),
-      )
-      .map((s) => {
-        const kp = kpMap.get(s.nim);
-        const roleBap = buildRoleBapStatus(s);
-        return {
-          nim: s.nim,
-          name: s.name || kp?.name || '-',
-          email: s.email || kp?.email || '-',
-          phone: s.phone || kp?.phone || '-',
-          track: s.track,
-          regular: s.regular,
-          title:
-            s.title || kp?.regData?.judul || kp?.regData?.topik || kp?.regData?.title || '-',
-          stage: deriveAdviseeStage(s, roleBap),
-          defenseStatus: mapReviewStatus(s.defenseStatus),
-          schedule: s.schedule,
-          examiners: s.examiners,
-          roleBap,
-          kpHistory: buildKpHistoryInfo(kp),
-          taActivation: buildTaActivationInfo(s.nim),
-        };
-      });
+  invalidateSnapshot(): void {
+    snapshotCache.clear();
+    inflightSnapshot.clear();
+    adviseeDetailCache.clear();
+    inflightAdviseeDetail.clear();
+    penilaianDetailCache.clear();
+    inflightPenilaianDetail.clear();
+    jadwalPengujiCache.clear();
+    inflightJadwalPenguji.clear();
+    revisiListCache.clear();
+    inflightRevisiList.clear();
+    revisiDetailCache.clear();
+    inflightRevisiDetail.clear();
+    invalidateHttpCache('/ta/dosen');
+    invalidateHttpCache('/ta/penguji');
+  },
 
-    // Fallback ADVISEES jika belum ada di storage untuk dosen terkait
-    const seenAdviseeNims = new Set(staffAdvisees.map((a) => a.nim));
-    const fallbackAdvisees: Advisee[] =
-      staffAdvisees.length > 0
-        ? []
-        : ADVISEES.filter((a) => !seenAdviseeNims.has(a.nim)).map((a) => {
-            const kp = kpMap.get(a.nim);
-            return {
-              ...a,
-              kpHistory: buildKpHistoryInfo(kp),
-              taActivation: buildTaActivationInfo(a.nim),
-            };
-          });
-    const advisees = [...staffAdvisees, ...fallbackAdvisees];
+  getCachedJadwalPengujiDetail(jadwalId: string): JadwalPengujiDetail | null {
+    return jadwalPengujiCache.get(jadwalId) ?? null;
+  },
 
-    // 2. Examinees (Penguji & Pembimbing dengan jadwal sidang) dari ta_staff_students_v1
-    const staffExaminees = staffStudents
-      .map((s) => buildExamineeFromStudent(s, dosen, kpMap))
-      .filter((x): x is Examinee => Boolean(x));
+  async getJadwalPengujiDetail(
+    jadwalId: string,
+    options: { force?: boolean } = {},
+  ): Promise<JadwalPengujiDetail> {
+    const { force = false } = options;
+    if (!force && jadwalPengujiCache.has(jadwalId)) {
+      return jadwalPengujiCache.get(jadwalId)!;
+    }
+    if (!force) {
+      const existing = inflightJadwalPenguji.get(jadwalId);
+      if (existing) return existing;
+    }
 
-    const seenExamineeNims = new Set(staffExaminees.map((e) => e.nim));
-    const fallbackExaminees: Examinee[] =
-      staffExaminees.length > 0
-        ? []
-        : EXAMINEES.filter((e) => !seenExamineeNims.has(e.nim)).map((e) => {
-            const storedRoleBap = FALLBACK_BAP_MAP.get(e.nim) || e.roleBap;
-            const myEntry =
-              e.myRole === 'PENGUJI_1'
-                ? storedRoleBap.penguji1
-                : e.myRole === 'PENGUJI_2'
-                ? storedRoleBap.penguji2
-                : storedRoleBap.pembimbing;
-            return {
-              ...e,
-              roleBap: storedRoleBap,
-              bapStatus: myEntry.filled ? 'FILLED' : 'NOT_FILLED',
-              bap: myEntry.bap,
-              taActivation: buildTaActivationInfo(e.nim),
-            };
-          });
+    const req = (async () => {
+      const res = await http<{ success?: boolean; data?: JadwalPengujiDetail }>(
+        `/ta/penguji/jadwal/${encodeURIComponent(jadwalId)}`,
+        force ? { cache: 'no-store' } : undefined,
+      );
+      if (!res?.data) {
+        throw new Error('Detail jadwal penguji tidak ditemukan.');
+      }
+      jadwalPengujiCache.set(jadwalId, res.data);
+      return res.data;
+    })();
 
-    const examinees = [...staffExaminees, ...fallbackExaminees].map((e) => ({
-      ...e,
-      suratTugas: loadSuratTugasByNim(e.nim, e.schedule.date),
-    }));
+    inflightJadwalPenguji.set(jadwalId, req);
+    try {
+      return await req;
+    } finally {
+      if (inflightJadwalPenguji.get(jadwalId) === req) {
+        inflightJadwalPenguji.delete(jadwalId);
+      }
+    }
+  },
 
-    return clone({
-      dosen,
-      advisees,
-      examinees,
-      stats: {
-        totalAdvisees: advisees.length,
-        pendingDefense: advisees.filter((a) => a.stage === 'SIDANG').length,
-        totalExaminees: examinees.length,
-        pendingBAP: examinees.filter((e) => e.bapStatus === 'NOT_FILLED').length,
+  getCachedRevisiList(status = 'ALL'): RevisiItem[] | null {
+    return revisiListCache.get(status) ?? null;
+  },
+
+  async getRevisiList(
+    status = 'ALL',
+    options: { force?: boolean } = {},
+  ): Promise<RevisiItem[]> {
+    const { force = false } = options;
+    if (!force && revisiListCache.has(status)) {
+      return revisiListCache.get(status)!;
+    }
+    if (!force) {
+      const existing = inflightRevisiList.get(status);
+      if (existing) return existing;
+    }
+
+    const query =
+      status && status !== 'ALL' ? `?status=${encodeURIComponent(status)}` : '';
+    const req = (async () => {
+      const res = await http<{ success?: boolean; data?: RevisiItem[] }>(
+        `/ta/dosen/revisi${query}`,
+        force ? { cache: 'no-store' } : undefined,
+      );
+      const list = Array.isArray(res?.data) ? res.data : [];
+      revisiListCache.set(status, list);
+      return list;
+    })();
+
+    inflightRevisiList.set(status, req);
+    try {
+      return await req;
+    } finally {
+      if (inflightRevisiList.get(status) === req) {
+        inflightRevisiList.delete(status);
+      }
+    }
+  },
+
+  getCachedRevisiDetail(sidangId: string): RevisiDetail | null {
+    return revisiDetailCache.get(sidangId) ?? null;
+  },
+
+  async getRevisiDetail(
+    sidangId: string,
+    options: { force?: boolean } = {},
+  ): Promise<RevisiDetail> {
+    const { force = false } = options;
+    if (!force && revisiDetailCache.has(sidangId)) {
+      return revisiDetailCache.get(sidangId)!;
+    }
+    if (!force) {
+      const existing = inflightRevisiDetail.get(sidangId);
+      if (existing) return existing;
+    }
+
+    const req = (async () => {
+      const res = await http<{ success?: boolean; data?: RevisiDetail }>(
+        `/ta/dosen/revisi/${encodeURIComponent(sidangId)}`,
+        force ? { cache: 'no-store' } : undefined,
+      );
+      if (!res?.data) {
+        throw new Error('Detail revisi sidang tidak ditemukan.');
+      }
+      revisiDetailCache.set(sidangId, res.data);
+      return res.data;
+    })();
+
+    inflightRevisiDetail.set(sidangId, req);
+    try {
+      return await req;
+    } finally {
+      if (inflightRevisiDetail.get(sidangId) === req) {
+        inflightRevisiDetail.delete(sidangId);
+      }
+    }
+  },
+
+  async simpanCatatanRevisi(
+    sidangId: string,
+    payload: { catatan?: string; bab?: Record<string, string> },
+  ): Promise<RevisiDetail> {
+    const res = await http<{ success?: boolean; data?: RevisiDetail }>(
+      `/ta/dosen/revisi/${encodeURIComponent(sidangId)}/catatan`,
+      {
+        method: 'PUT',
+        body: JSON.stringify(payload),
       },
+    );
+    this.invalidateSnapshot();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('ta:snapshot-updated'));
+    }
+    if (!res?.data) {
+      throw new Error('Gagal menyimpan catatan revisi.');
+    }
+    return res.data;
+  },
+
+  async approveRevisi(sidangId: string): Promise<string> {
+    const res = await http<{ message?: string }>(
+      `/ta/dosen/revisi/${encodeURIComponent(sidangId)}/approve`,
+      { method: 'PATCH' },
+    );
+    this.invalidateSnapshot();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('ta:snapshot-updated'));
+    }
+    return res?.message || 'Naskah revisi disetujui.';
+  },
+
+  async rejectRevisi(sidangId: string, catatan: string): Promise<string> {
+    const res = await http<{ message?: string }>(
+      `/ta/dosen/revisi/${encodeURIComponent(sidangId)}/reject`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ catatan: catatan.trim() }),
+      },
+    );
+    this.invalidateSnapshot();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('ta:snapshot-updated'));
+    }
+    return res?.message || 'Naskah revisi dikembalikan kepada mahasiswa.';
+  },
+
+  async getPenilaianSidangDetail(
+    sidangId: string,
+    options: { force?: boolean } = {},
+  ): Promise<PenilaianSidangDetail> {
+    const { force = false } = options;
+    if (!force && penilaianDetailCache.has(sidangId)) {
+      return penilaianDetailCache.get(sidangId)!;
+    }
+    if (!force) {
+      const existing = inflightPenilaianDetail.get(sidangId);
+      if (existing) return existing;
+    }
+
+    const req = (async () => {
+      const res = await http<{ success?: boolean; data?: PenilaianSidangDetail }>(
+        `/ta/dosen/penilaian-sidang/${encodeURIComponent(sidangId)}`,
+        force ? { cache: 'no-store' } : undefined,
+      );
+      if (!res?.data) {
+        throw new Error('Detail penilaian sidang tidak ditemukan.');
+      }
+      penilaianDetailCache.set(sidangId, res.data);
+      return res.data;
+    })();
+
+    inflightPenilaianDetail.set(sidangId, req);
+    try {
+      return await req;
+    } finally {
+      if (inflightPenilaianDetail.get(sidangId) === req) {
+        inflightPenilaianDetail.delete(sidangId);
+      }
+    }
+  },
+
+  getCachedAdviseeDetail(pendaftaranId: string): AdviseeDetail | null {
+    return adviseeDetailCache.get(pendaftaranId) ?? null;
+  },
+
+  async getAdviseeDetail(
+    pendaftaranId: string,
+    options: { force?: boolean } = {},
+  ): Promise<AdviseeDetail> {
+    const { force = false } = options;
+    if (!force) {
+      const existing = inflightAdviseeDetail.get(pendaftaranId);
+      if (existing) return existing;
+    }
+
+    const req = (async () => {
+      const res = await http<{ success?: boolean; data?: AdviseeDetail }>(
+        `/ta/dosen/mahasiswa/${encodeURIComponent(pendaftaranId)}`,
+        force ? { cache: 'no-store' } : undefined,
+      );
+      if (!res?.data) {
+        throw new Error('Detail mahasiswa bimbingan tidak ditemukan.');
+      }
+      adviseeDetailCache.set(pendaftaranId, res.data);
+      return res.data;
+    })();
+
+    inflightAdviseeDetail.set(pendaftaranId, req);
+    try {
+      return await req;
+    } finally {
+      if (inflightAdviseeDetail.get(pendaftaranId) === req) {
+        inflightAdviseeDetail.delete(pendaftaranId);
+      }
+    }
+  },
+
+  async confirmDefenseReadiness(sidangId: string): Promise<string> {
+    const res = await http<{ message?: string }>(
+      `/ta/dosen/sidang/${encodeURIComponent(sidangId)}/approve`,
+      { method: 'PATCH' },
+    );
+    this.invalidateSnapshot();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('ta:snapshot-updated'));
+    }
+    return res?.message || 'Kesiapan sidang dikonfirmasi dan diteruskan ke staff.';
+  },
+
+  async rejectDefenseReadiness(sidangId: string, catatan: string): Promise<string> {
+    const res = await http<{ message?: string }>(
+      `/ta/dosen/sidang/${encodeURIComponent(sidangId)}/reject`,
+      {
+        method: 'PATCH',
+        body: JSON.stringify({ catatan: catatan.trim() }),
+      },
+    );
+    this.invalidateSnapshot();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('ta:snapshot-updated'));
+    }
+    return res?.message || 'Pengajuan sidang dikembalikan kepada mahasiswa.';
+  },
+
+  async getSnapshot(
+    sessionUser?: SessionDosenInput | null,
+    options: GetTaDosenSnapshotOptions = {},
+  ): Promise<Snapshot> {
+    const cacheKey = resolveSnapshotCacheKey(
+      options.userKey ?? sessionUser?.email ?? sessionUser?.name,
+      options.role,
+    );
+    const { force = false } = options;
+
+    if (!force) {
+      const existing = inflightSnapshot.get(cacheKey);
+      if (existing) return existing;
+    }
+
+    const req = (async () => {
+      const res = await http<{ success?: boolean; data?: Snapshot }>(
+        '/ta/dosen/snapshot',
+        force ? { cache: 'no-store' } : undefined,
+      );
+      const payload = res?.data;
+      if (
+        !payload ||
+        !payload.dosen ||
+        !Array.isArray(payload.advisees) ||
+        !Array.isArray(payload.examinees) ||
+        !payload.stats
+      ) {
+        throw new Error('Format snapshot dashboard dosen TA tidak valid.');
+      }
+      snapshotCache.set(cacheKey, payload);
+      return payload;
+    })();
+
+    inflightSnapshot.set(cacheKey, req);
+    try {
+      return await req;
+    } finally {
+      if (inflightSnapshot.get(cacheKey) === req) {
+        inflightSnapshot.delete(cacheKey);
+      }
+    }
+  },
+
+  /** Simpan draft penilaian sidang */
+  async saveDraftBAP(
+    pengajuanSidangId: string,
+    scores: BAP['scores'],
+  ): Promise<void> {
+    await http(`/ta/dosen/penilaian-sidang/${encodeURIComponent(pengajuanSidangId)}`, {
+      method: 'PUT',
+      body: JSON.stringify({ nilai: mapScoresToBackend(scores) }),
     });
+    this.invalidateSnapshot();
   },
 
   /** Submit BAP + Penilaian sesuai peran (Penguji 1, Penguji 2, atau Dosen Pembimbing) */
@@ -800,135 +817,53 @@ export const taDosenApi = {
     nim: string,
     bap: Omit<BAP, 'submittedAt'>,
     options?: {
+      pengajuanSidangId?: string;
       role?: BapRole;
       sessionUser?: SessionDosenInput | null;
       suratTugas?: SuratTugasMengujiMeta;
     },
   ): Promise<void> {
-    await delay(250);
-    const dosen = resolveDosenIdentity(options?.sessionUser);
-    const submittedRecord: BAP = { ...bap, submittedAt: now() };
-
-    if (options?.suratTugas) {
-      saveSuratTugasByNim(nim, options.suratTugas);
+    let sidangId = options?.pengajuanSidangId;
+    if (!sidangId) {
+      for (const snap of snapshotCache.values()) {
+        const match = snap.examinees.find((e) => e.nim === nim);
+        if (match?.pengajuanSidangId) {
+          sidangId = match.pengajuanSidangId;
+          break;
+        }
+      }
+    }
+    if (!sidangId) {
+      throw new Error('ID pengajuan sidang tidak ditemukan.');
     }
 
-    const students = loadTaStaffStudents();
-    const idx = students.findIndex((s) => s.nim === nim);
+    const encodedId = encodeURIComponent(sidangId);
 
-    if (idx >= 0) {
-      const target = students[idx];
-      const examiners = target.examiners || [];
-      const role: BapRole =
-        options?.role ||
-        (isSameLecturer(examiners[0], dosen)
-          ? 'PENGUJI_1'
-          : isSameLecturer(examiners[1], dosen)
-          ? 'PENGUJI_2'
-          : 'PEMBIMBING');
+    await http(`/ta/dosen/penilaian-sidang/${encodedId}`, {
+      method: 'PUT',
+      body: JSON.stringify({ nilai: mapScoresToBackend(bap.scores) }),
+    });
 
-      const currentRoleBap = buildRoleBapStatus(target);
-      if (role === 'PEMBIMBING' && !currentRoleBap.pembimbing.unlocked) {
-        throw new Error(
-          'Penilaian Dosen Pembimbing terkunci. Nilai Penguji 1 dan Penguji 2 harus diisi terlebih dahulu.',
-        );
-      }
+    await http(`/ta/dosen/penilaian-sidang/${encodedId}/kirim`, {
+      method: 'POST',
+    });
 
-      const assessments = { ...(target.bapAssessments || {}) };
-      const recordPayload = {
-        scores: submittedRecord.scores as unknown as Record<string, number>,
-        finalScore: submittedRecord.finalScore,
-        grade: submittedRecord.grade,
-        decision: submittedRecord.decision,
-        notes: submittedRecord.notes,
-        revisionDeadline: submittedRecord.revisionDeadline,
-        submittedAt: submittedRecord.submittedAt,
-        lecturerName: dosen.name,
-      };
-
-      if (role === 'PENGUJI_1') assessments.penguji1 = recordPayload;
-      else if (role === 'PENGUJI_2') assessments.penguji2 = recordPayload;
-      else if (role === 'PEMBIMBING') assessments.pembimbing = recordPayload;
-
-      const nextStudent: StudentTA = {
-        ...target,
-        bapAssessments: assessments,
-      };
-
-      const nextRoleBap = buildRoleBapStatus(nextStudent);
-      const combined = computeCombinedGrade(nextRoleBap);
-      if (combined) {
-        nextStudent.grade = {
-          score: combined.score,
-          gradeLetter: combined.gradeLetter,
-          decision: combined.decision,
-          gradedBy: dosen.name,
-          gradedAt: submittedRecord.submittedAt,
-          note: submittedRecord.notes,
-        };
-      }
-
-      students[idx] = nextStudent;
-      saveTaStaffStudents(students);
-
-      pushTaNotification({
-        target: 'staff',
-        nim: target.nim,
-        title: `BAP Sidang TA Diisi (${role.replace('_', ' ')})`,
-        body: `${dosen.name} telah mengisi BAP & nilai untuk ${target.name} (${target.nim}).`,
-        to: '/app/ta/nilai',
+    if (options?.role === 'PEMBIMBING') {
+      await http(`/ta/dosen/penilaian-sidang/${encodedId}/hasil`, {
+        method: 'POST',
+        body: JSON.stringify({
+          keputusan: DECISION_TO_BACKEND[bap.decision],
+          batas_revisi:
+            bap.decision === 'LULUS_DENGAN_REVISI' ? bap.revisionDeadline : undefined,
+          catatan: bap.notes?.trim() || undefined,
+        }),
       });
-      return;
     }
 
-    // Fallback untuk data mock EXAMINEES
-    const fallbackEx = EXAMINEES.find((x) => x.nim === nim);
-    if (!fallbackEx) return;
-
-    const currentRoleBap = clone(FALLBACK_BAP_MAP.get(nim) || fallbackEx.roleBap);
-    const role = options?.role || fallbackEx.myRole;
-    if (role === 'PEMBIMBING' && !currentRoleBap.pembimbing.unlocked) {
-      throw new Error(
-        'Penilaian Dosen Pembimbing terkunci. Nilai Penguji 1 dan Penguji 2 harus diisi terlebih dahulu.',
-      );
+    this.invalidateSnapshot();
+    if (typeof window !== 'undefined') {
+      window.dispatchEvent(new Event('ta:snapshot-updated'));
     }
-
-    if (role === 'PENGUJI_1') {
-      currentRoleBap.penguji1 = {
-        filled: true,
-        lecturerName: dosen.name,
-        bap: submittedRecord,
-      };
-    } else if (role === 'PENGUJI_2') {
-      currentRoleBap.penguji2 = {
-        ...currentRoleBap.penguji2,
-        filled: true,
-        lecturerName: dosen.name,
-        bap: submittedRecord,
-      };
-    } else if (role === 'PEMBIMBING') {
-      currentRoleBap.pembimbing = {
-        ...currentRoleBap.pembimbing,
-        filled: true,
-        lecturerName: dosen.name,
-        bap: submittedRecord,
-      };
-    }
-
-    currentRoleBap.pembimbing.unlocked =
-      currentRoleBap.penguji1.filled &&
-      (!currentRoleBap.penguji2.required || currentRoleBap.penguji2.filled);
-
-    FALLBACK_BAP_MAP.set(nim, currentRoleBap);
-    if (role === fallbackEx.myRole) {
-      fallbackEx.bap = submittedRecord;
-      fallbackEx.bapStatus = 'FILLED';
-      fallbackEx.roleBap = currentRoleBap;
-    }
-  },
-
-  saveSuratTugas(nim: string, meta: SuratTugasMengujiMeta): void {
-    saveSuratTugasByNim(nim, meta);
   },
 };
 

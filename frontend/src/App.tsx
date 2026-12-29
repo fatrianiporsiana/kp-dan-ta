@@ -73,6 +73,7 @@ import {
   TaDosenSchedule,
   TaDosenScheduleDetail,
   TaDosenBAP,
+  TaDosenRevision,
 } from './pages/ta/dosen';
 
 // ─── Prodi (Kaprodi + Sekprodi) ───
@@ -294,6 +295,7 @@ export default function App() {
             <Route path="jadwal-menguji" element={<Only r="d"><TaDosenSchedule /></Only>} />
             <Route path="jadwal-menguji/:nim" element={<Only r="d"><TaDosenScheduleDetail /></Only>} />
             <Route path="bap-sidang" element={<Only r="d"><TaDosenBAP /></Only>} />
+            <Route path="revisi-sidang" element={<Only r="d"><TaDosenRevision /></Only>} />
 
             {/* Prodi TA (Kaprodi + Sekprodi) */}
             <Route path="prodi">

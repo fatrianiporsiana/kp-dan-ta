@@ -7,16 +7,21 @@ import {
   Clock,
   Edit3,
   Eye,
+  Gavel,
   Lock,
+  RotateCcw,
+  Save,
   Search,
   Send,
 } from 'lucide-react';
 import { useAuth } from '../../../Auth';
+import { ActionPopup, useActionPopup } from '../../../components/ActionPopup';
+import { DsSectionCard } from '../../../components/DesignSystem';
 import { AutoTextarea } from '../../../components/ui';
 import {
   BAP_RUBRIC_GROUPS,
   computeFinalScore,
-  generateAutoNomorSurat,
+  mapScoresFromBackend,
   openBapPackagePdf,
   taDosenApi,
   type BAP as BAPType,
@@ -31,12 +36,14 @@ import {
   EmptyState,
   LoadError,
   Page,
-  PageHeader,
   PageLoader,
   fmtDateTime,
   fmtDayDate,
   useSnapshot,
 } from './shared';
+
+const bapFieldCls =
+  'w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 hover:border-[#0038BC]/50 focus:border-[#0038BC] focus:outline-none focus:ring-2 focus:ring-[#0038BC]/15 transition';
 
 type ScoreKey = keyof BAPType['scores'];
 type BapListFilter = 'ALL' | 'NOT_FILLED' | 'FILLED';
@@ -284,6 +291,7 @@ export default function BAP() {
   const [searchParams, setSearchParams] = useSearchParams();
   const initialNim = searchParams.get('nim') || '';
   const { data, loading, error, reload } = useSnapshot();
+  const { popup, showSuccess, closePopup } = useActionPopup();
 
   const [activeNim, setActiveNim] = useState<string>(initialNim);
   const [search, setSearch] = useState('');
@@ -336,6 +344,7 @@ export default function BAP() {
   if (activeExaminee) {
     return (
       <Page>
+        <ActionPopup popup={popup} onClose={closePopup} />
         <BAPFormView
           examinee={activeExaminee}
           dosenName={dosen.name}
@@ -343,77 +352,112 @@ export default function BAP() {
           onSaved={() => {
             closeForm();
             void reload();
+            showSuccess('BAP Tersimpan', `Penilaian sidang untuk ${activeExaminee.name} berhasil dikirim.`);
           }}
         />
       </Page>
     );
   }
 
-  const pendingCount = examinees.filter((e) => e.bapStatus === 'NOT_FILLED').length;
-  const filledCount = examinees.filter((e) => e.bapStatus === 'FILLED').length;
+  const hasActiveFilter = search.trim() !== '' || statusFilter !== 'ALL';
+
+  const resetFilters = () => {
+    setSearch('');
+    setStatusFilter('ALL');
+  };
 
   return (
     <Page>
-      <PageHeader
-        title="BAP Sidang"
-        subtitle={`${pendingCount} belum · ${filledCount} terisi`}
-      />
+      <ActionPopup popup={popup} onClose={closePopup} />
+      <DsSectionCard className="p-5 sm:p-6 space-y-5 border border-slate-200 bg-white shadow-[0_12px_28px_-10px_rgba(15,23,42,0.12)]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
+          <div className="flex items-center gap-3">
+            <span
+              className="rounded-xl p-2.5 shrink-0 inline-flex items-center justify-center"
+              style={{ backgroundColor: '#FDF5EC', color: '#EF8F00' }}
+            >
+              <Gavel className="h-5 w-5" strokeWidth={2} style={{ color: '#EF8F00' }} />
+            </span>
+            <div>
+              <h1 className="font-bold text-xl text-[#0038BC] leading-tight">
+                BAP &amp; Penilaian Sidang TA
+              </h1>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Pengisian berita acara dan penilaian ujian sidang tugas akhir.
+              </p>
+            </div>
+          </div>
+          <span className="rounded-full bg-[#eef2fa] border border-[#0038BC]/20 px-3 py-1 text-xs font-bold text-[#0038BC] tabular-nums">
+            Total: {filteredList.length}
+          </span>
+        </div>
 
-      <div className="space-y-5">
-        <Card>
-          <div className="grid gap-3 sm:grid-cols-2">
-            <label className="block text-sm">
-              <span className="mb-1 block text-xs font-semibold text-slate-600">Cari</span>
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Nama, NIM, atau judul..."
-                  className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0038BC] focus:outline-none focus:ring-2 focus:ring-blue-200"
-                />
-              </div>
-            </label>
+        <div className="space-y-2.5">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+            <div className="md:col-span-8 relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Cari nama, NIM, atau judul TA..."
+                className={`${bapFieldCls} pl-10`}
+              />
+            </div>
 
-            <label className="block text-sm">
-              <span className="mb-1 block text-xs font-semibold text-slate-600">Status</span>
+            <div className="md:col-span-4">
               <select
                 value={statusFilter}
                 onChange={(e) => setStatusFilter(e.target.value as BapListFilter)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#0038BC] focus:outline-none focus:ring-2 focus:ring-blue-200"
+                aria-label="Filter status BAP"
+                className={bapFieldCls}
               >
                 <option value="ALL">Semua Status</option>
                 <option value="NOT_FILLED">Belum Diisi</option>
                 <option value="FILLED">Sudah Diisi</option>
               </select>
-            </label>
+            </div>
           </div>
-        </Card>
+
+          {hasActiveFilter && (
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="text-slate-600">
+                Menampilkan <b className="text-[#0038BC]">{filteredList.length}</b> dari{' '}
+                <b className="text-slate-800">{examinees.length}</b> data
+              </span>
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="inline-flex items-center gap-1 font-semibold text-[#EF8F00] hover:text-[#d97e00] cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Reset Filter
+              </button>
+            </div>
+          )}
+        </div>
 
         {examinees.length === 0 ? (
           <EmptyState title="Belum ada data BAP sidang" />
         ) : filteredList.length === 0 ? (
           <EmptyState title="Tidak ada data sesuai filter" />
         ) : (
-          <Card title="Daftar BAP Sidang">
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[920px] border-collapse text-left text-xs sm:text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-xs font-bold uppercase text-slate-600">
-                    <th className="w-10 px-3 py-2.5 text-center">No</th>
-                    <th className="px-3 py-2.5">Mahasiswa</th>
-                    <th className="px-3 py-2.5">Judul Skripsi</th>
-                    <th className="px-3 py-2.5">Jadwal</th>
-                    <th className="px-3 py-2.5">Status Tim</th>
-                    <th className="px-3 py-2.5">Status</th>
-                    <th className="w-44 px-3 py-2.5 text-center">Aksi</th>
-                  </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
+          <div className="overflow-x-auto rounded-2xl border border-slate-200">
+            <table className="w-full min-w-[920px] border-collapse text-left text-xs sm:text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 bg-[#EEEEEE]/70 text-xs font-bold uppercase text-[#0038BC]">
+                  <th className="w-10 px-3 py-3 text-center">No</th>
+                  <th className="px-3 py-3">Mahasiswa</th>
+                  <th className="px-3 py-3">Judul Skripsi</th>
+                  <th className="px-3 py-3">Jadwal</th>
+                  <th className="px-3 py-3">Status Tim</th>
+                  <th className="px-3 py-3">Status</th>
+                  <th className="w-44 px-3 py-3 text-center">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 bg-white">
                   {filteredList.map((e, idx) => {
                     const surat: SuratTugasMengujiMeta = e.suratTugas ?? {
-                      nomorSurat: generateAutoNomorSurat(e.nim, e.schedule.date),
                       digitalSigned: true,
                     };
                     const isFilled = e.bapStatus === 'FILLED' && Boolean(e.bap);
@@ -541,12 +585,11 @@ export default function BAP() {
                       </tr>
                     );
                   })}
-                </tbody>
-              </table>
-            </div>
-          </Card>
+              </tbody>
+            </table>
+          </div>
         )}
-      </div>
+      </DsSectionCard>
     </Page>
   );
 }
@@ -578,7 +621,36 @@ function BAPFormView({
   );
 
   const [saving, setSaving] = useState(false);
+  const [savingDraft, setSavingDraft] = useState(false);
+  const [draftNotice, setDraftNotice] = useState('');
   const [stepErr, setStepErr] = useState('');
+
+  useEffect(() => {
+    const sidangId = examinee.pengajuanSidangId;
+    if (!sidangId || examinee.bap) return;
+
+    let cancelled = false;
+    taDosenApi
+      .getPenilaianSidangDetail(sidangId)
+      .then((res) => {
+        if (cancelled) return;
+        const ps = res.penilaian_saya;
+        if (ps?.status === 'DRAFT' && ps.nilai) {
+          const prefilled = mapScoresFromBackend(ps.nilai);
+          if (Object.keys(prefilled).length > 0) {
+            setScores((prev) => ({ ...prev, ...prefilled }));
+            setDraftNotice('Draft penilaian sebelumnya telah dimuat.');
+          }
+        }
+      })
+      .catch(() => {
+        // Abaikan jika belum ada draft penilaian
+      });
+
+    return () => {
+      cancelled = true;
+    };
+  }, [examinee.pengajuanSidangId, examinee.bap]);
 
   const isLockedForPembimbing =
     examinee.myRole === 'PEMBIMBING' && !examinee.roleBap.pembimbing.unlocked;
@@ -590,14 +662,8 @@ function BAPFormView({
 
   const activeStep = WIZARD_STEPS[stepIdx];
 
-  const currentSuratMeta: SuratTugasMengujiMeta = {
-    nomorSurat:
-      examinee.suratTugas?.nomorSurat ||
-      generateAutoNomorSurat(examinee.nim, examinee.schedule.date),
-    digitalSigned: examinee.suratTugas?.digitalSigned ?? true,
-    prodiSignerName: examinee.suratTugas?.prodiSignerName || 'Ketua Prodi Informatika',
-    issuedAt: examinee.suratTugas?.issuedAt || examinee.schedule.date,
-    fallbackPdf: examinee.suratTugas?.fallbackPdf,
+  const currentSuratMeta: SuratTugasMengujiMeta = examinee.suratTugas ?? {
+    digitalSigned: true,
   };
 
   const setScore = (key: ScoreKey, val: number) => {
@@ -624,6 +690,28 @@ function BAPFormView({
   const handlePrev = () => {
     setStepErr('');
     setStepIdx((prev) => Math.max(0, prev - 1));
+  };
+
+  const saveDraft = async () => {
+    if (!examinee.pengajuanSidangId) {
+      setStepErr('ID pengajuan sidang tidak ditemukan.');
+      return;
+    }
+    if (filledCount < totalCount) {
+      setStepErr('Lengkapi seluruh 18 poin penilaian sebelum menyimpan draft.');
+      return;
+    }
+    setSavingDraft(true);
+    setStepErr('');
+    setDraftNotice('');
+    try {
+      await taDosenApi.saveDraftBAP(examinee.pengajuanSidangId, scores);
+      setDraftNotice('Draft penilaian berhasil disimpan.');
+    } catch (e) {
+      setStepErr(e instanceof Error ? e.message : 'Gagal menyimpan draft.');
+    } finally {
+      setSavingDraft(false);
+    }
   };
 
   const submit = async () => {
@@ -656,6 +744,7 @@ function BAPFormView({
         revisionDeadline: decision === 'LULUS_DENGAN_REVISI' ? revisionDeadline : undefined,
       };
       await taDosenApi.submitBAP(examinee.nim, payload, {
+        pengajuanSidangId: examinee.pengajuanSidangId,
         role: examinee.myRole,
         sessionUser: user,
         suratTugas: currentSuratMeta,
@@ -897,9 +986,10 @@ function BAPFormView({
               </div>
             )}
 
+            {draftNotice && <Alert tone="info">{draftNotice}</Alert>}
             {stepErr && <Alert tone="danger">{stepErr}</Alert>}
 
-            {/* Navigasi Wizard: Sebelumnya (#EF8F00) & Selanjutnya / Simpan (#0038BC) */}
+            {/* Navigasi Wizard: Sebelumnya (#EF8F00) & Simpan Draft / Selanjutnya / Simpan (#0038BC) */}
             <div className="flex flex-wrap items-center justify-between gap-2 border-t border-slate-200 pt-3">
               <Button
                 variant="action"
@@ -911,22 +1001,37 @@ function BAPFormView({
                 Sebelumnya
               </Button>
 
-              {!activeStep.isDecision ? (
-                <Button variant="primary" onClick={handleNext} className="text-xs">
-                  <span>Selanjutnya</span>
-                  <ArrowRight className="h-4 w-4" />
-                </Button>
-              ) : (
-                <Button
-                  variant="primary"
-                  onClick={submit}
-                  loading={saving}
-                  icon={<Send className="h-4 w-4" />}
-                  className="text-xs"
-                >
-                  Simpan BAP &amp; PDF
-                </Button>
-              )}
+              <div className="flex flex-wrap items-center gap-2">
+                {examinee.pengajuanSidangId && examinee.bapStatus !== 'FILLED' && (
+                  <Button
+                    variant="outline"
+                    onClick={saveDraft}
+                    loading={savingDraft}
+                    disabled={isLockedForPembimbing}
+                    icon={<Save className="h-4 w-4" />}
+                    className="text-xs border-[#0038BC]/30 text-[#0038BC] hover:bg-[#0038BC]/10"
+                  >
+                    Simpan Draft
+                  </Button>
+                )}
+
+                {!activeStep.isDecision ? (
+                  <Button variant="primary" onClick={handleNext} className="text-xs">
+                    <span>Selanjutnya</span>
+                    <ArrowRight className="h-4 w-4" />
+                  </Button>
+                ) : (
+                  <Button
+                    variant="primary"
+                    onClick={submit}
+                    loading={saving}
+                    icon={<Send className="h-4 w-4" />}
+                    className="text-xs"
+                  >
+                    Simpan BAP &amp; PDF
+                  </Button>
+                )}
+              </div>
             </div>
           </div>
         </Card>

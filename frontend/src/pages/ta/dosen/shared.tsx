@@ -16,8 +16,8 @@ import {
   XCircle,
 } from 'lucide-react';
 import { useAuth } from '../../../Auth';
+import { HttpError } from '../../../lib/http';
 import {
-  subscribeTaDosenSync,
   taDosenApi,
   type BAP,
   type BapRole,
@@ -86,29 +86,120 @@ export const fmtDateTime = (iso?: string) =>
 
 /* ───────────────────────── Hooks ───────────────────────── */
 
+const TA_DOSEN_SNAPSHOT_ROLES = new Set([
+  'dosen_pembimbing',
+  'dosen_penguji',
+  'kaprodi',
+  'sekprodi',
+]);
+
+function resolveSnapshotErrorMessage(err: unknown): string {
+  if (err instanceof HttpError) {
+    if (err.status === 401) {
+      return err.message || 'Sesi berakhir. Silakan masuk kembali.';
+    }
+    if (err.status === 403) {
+      return err.message || 'Anda tidak memiliki akses ke dashboard Dosen TA.';
+    }
+    if (err.message) return err.message;
+  }
+  if (err instanceof Error && err.message) {
+    return err.message;
+  }
+  return 'Data tidak dapat dimuat. Coba lagi.';
+}
+
 export function useSnapshot() {
-  const { user } = useAuth();
-  const [data, setData] = useState<Snapshot | null>(null);
-  const [loading, setLoading] = useState(true);
+  const { user, role } = useAuth();
+  const userKey = user?.id ?? user?.email ?? user?.name ?? null;
+  const [data, setData] = useState<Snapshot | null>(() =>
+    taDosenApi.getCachedSnapshot(role, userKey),
+  );
+  const [loading, setLoading] = useState(
+    () => !taDosenApi.getCachedSnapshot(role, userKey),
+  );
   const [error, setError] = useState<string | null>(null);
 
-  const reload = useCallback(async () => {
-    try {
-      setError(null);
-      setData(await taDosenApi.getSnapshot(user));
-    } catch {
-      setError('Data tidak dapat dimuat. Coba lagi.');
-    } finally {
-      setLoading(false);
-    }
-  }, [user]);
+  const hasAccess = !role || TA_DOSEN_SNAPSHOT_ROLES.has(role);
+
+  const fetchSnapshot = useCallback(
+    async (force: boolean, isCancelled?: () => boolean) => {
+      if (!hasAccess) {
+        taDosenApi.invalidateSnapshot();
+        setData(null);
+        setError('Anda tidak memiliki akses ke dashboard Dosen TA.');
+        setLoading(false);
+        return;
+      }
+
+      const cached = force ? null : taDosenApi.getCachedSnapshot(role, userKey);
+      if (cached) {
+        setData(cached);
+        setLoading(false);
+      }
+
+      try {
+        setError(null);
+        const fresh = await taDosenApi.getSnapshot(user, {
+          force,
+          role,
+          userKey,
+        });
+        if (!isCancelled?.()) {
+          setData(fresh);
+        }
+      } catch (err) {
+        if (isCancelled?.()) {
+          return;
+        }
+        if (err instanceof HttpError && (err.status === 401 || err.status === 403)) {
+          taDosenApi.invalidateSnapshot();
+          setData(null);
+        }
+        setError(resolveSnapshotErrorMessage(err));
+      } finally {
+        if (!isCancelled?.()) {
+          setLoading(false);
+        }
+      }
+    },
+    [hasAccess, user, userKey, role],
+  );
+
+  const reload = useCallback(() => fetchSnapshot(true), [fetchSnapshot]);
 
   useEffect(() => {
-    void reload();
-    return subscribeTaDosenSync(() => {
-      void reload();
-    });
-  }, [reload]);
+    let cancelled = false;
+    void fetchSnapshot(false, () => cancelled);
+
+    const onFocus = () => {
+      if (!cancelled) {
+        void fetchSnapshot(true, () => cancelled);
+      }
+    };
+    const onVisibilityChange = () => {
+      if (!cancelled && document.visibilityState === 'visible') {
+        void fetchSnapshot(true, () => cancelled);
+      }
+    };
+    const onUpdated = () => {
+      if (!cancelled) {
+        taDosenApi.invalidateSnapshot();
+        void fetchSnapshot(true, () => cancelled);
+      }
+    };
+
+    window.addEventListener('focus', onFocus);
+    window.addEventListener('ta:snapshot-updated', onUpdated);
+    document.addEventListener('visibilitychange', onVisibilityChange);
+
+    return () => {
+      cancelled = true;
+      window.removeEventListener('focus', onFocus);
+      window.removeEventListener('ta:snapshot-updated', onUpdated);
+      document.removeEventListener('visibilitychange', onVisibilityChange);
+    };
+  }, [fetchSnapshot]);
 
   return { data, loading, error, reload };
 }

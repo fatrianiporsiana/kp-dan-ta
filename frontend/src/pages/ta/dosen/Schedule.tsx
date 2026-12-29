@@ -1,20 +1,24 @@
 import { useMemo, useState } from 'react';
 import { Link } from 'react-router-dom';
-import { Award, Eye, Printer, Search } from 'lucide-react';
+import { Award, CalendarClock, Eye, Printer, RotateCcw, Search } from 'lucide-react';
+import { DsSectionCard } from '../../../components/DesignSystem';
 import type { Examinee, Snapshot } from './api';
 import {
-  Button,
-  Card,
   EmptyState,
   LoadError,
   Page,
-  PageHeader,
   PageLoader,
   fmtDayDate,
   getDayName,
   taDosenPath,
   useSnapshot,
 } from './shared';
+
+const fieldCls =
+  'w-full rounded-xl border border-slate-300 bg-white px-3.5 py-2.5 text-xs sm:text-sm text-slate-800 placeholder:text-slate-400 hover:border-[#0038BC]/50 focus:border-[#0038BC] focus:outline-none focus:ring-2 focus:ring-[#0038BC]/15 transition';
+
+const detailBtnCls =
+  'inline-flex items-center gap-1 rounded-xl border border-[#0038BC]/25 bg-white hover:bg-[#0038BC]/10 px-2.5 py-1 text-xs font-bold text-[#0038BC] cursor-pointer transition';
 
 type BapFilter = 'ALL' | 'NOT_FILLED' | 'FILLED';
 
@@ -164,46 +168,70 @@ export default function Schedule() {
     openFilteredSchedulePrint(filtered, dosen, summaryParts.join(' · '));
   };
 
+  const hasActiveFilter =
+    search.trim() !== '' || dayFilter !== 'ALL' || bapFilter !== 'ALL';
+
+  const resetFilters = () => {
+    setSearch('');
+    setDayFilter('ALL');
+    setBapFilter('ALL');
+  };
+
   return (
     <Page>
-      <PageHeader
-        title="Jadwal Sidang"
-        subtitle={`${filtered.length} dari ${examinees.length} jadwal`}
-        action={
-          <Button
-            variant="primary"
-            icon={<Printer className="h-4 w-4" />}
-            disabled={filtered.length === 0}
-            onClick={handlePrint}
-          >
-            Cetak / PDF ({filtered.length})
-          </Button>
-        }
-      />
+      <DsSectionCard className="p-5 sm:p-6 space-y-5 border border-slate-200 bg-white shadow-[0_12px_28px_-10px_rgba(15,23,42,0.12)]">
+        <div className="flex flex-wrap items-center justify-between gap-3 border-b border-slate-200 pb-4">
+          <div className="flex items-center gap-3">
+            <span
+              className="rounded-xl p-2.5 shrink-0 inline-flex items-center justify-center"
+              style={{ backgroundColor: '#FDF5EC', color: '#EF8F00' }}
+            >
+              <CalendarClock className="h-5 w-5" strokeWidth={2} style={{ color: '#EF8F00' }} />
+            </span>
+            <div>
+              <h1 className="font-bold text-xl text-[#0038BC] leading-tight">
+                Jadwal Sidang TA
+              </h1>
+              <p className="text-xs text-slate-500 mt-0.5">
+                Daftar jadwal sidang tugas akhir sebagai pembimbing maupun penguji.
+              </p>
+            </div>
+          </div>
+          <div className="flex flex-wrap items-center gap-2">
+            <span className="rounded-full bg-[#eef2fa] border border-[#0038BC]/20 px-3 py-1 text-xs font-bold text-[#0038BC] tabular-nums">
+              Total: {filtered.length}
+            </span>
+            <button
+              type="button"
+              disabled={filtered.length === 0}
+              onClick={handlePrint}
+              className="inline-flex items-center gap-1.5 rounded-xl bg-[#0038BC] hover:bg-blue-900 disabled:opacity-50 disabled:cursor-not-allowed px-3.5 py-2 text-xs font-bold text-white transition cursor-pointer"
+            >
+              <Printer className="h-4 w-4" />
+              Cetak / PDF ({filtered.length})
+            </button>
+          </div>
+        </div>
 
-      <div className="space-y-5">
-        <Card>
-          <div className="grid gap-3 sm:grid-cols-3">
-            <label className="block text-sm">
-              <span className="mb-1 block text-xs font-semibold text-slate-600">Cari</span>
-              <div className="relative">
-                <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-                <input
-                  type="text"
-                  value={search}
-                  onChange={(e) => setSearch(e.target.value)}
-                  placeholder="Nama, NIM, judul, ruangan..."
-                  className="w-full rounded-xl border border-slate-300 bg-white py-2 pl-9 pr-3 text-sm text-slate-900 placeholder:text-slate-400 focus:border-[#0038BC] focus:outline-none focus:ring-2 focus:ring-blue-200"
-                />
-              </div>
-            </label>
+        <div className="space-y-2.5">
+          <div className="grid grid-cols-1 md:grid-cols-12 gap-3">
+            <div className="md:col-span-6 relative">
+              <Search className="w-4 h-4 text-slate-400 absolute left-3.5 top-1/2 -translate-y-1/2 pointer-events-none" />
+              <input
+                type="text"
+                value={search}
+                onChange={(e) => setSearch(e.target.value)}
+                placeholder="Cari nama, NIM, judul, atau ruangan..."
+                className={`${fieldCls} pl-10`}
+              />
+            </div>
 
-            <label className="block text-sm">
-              <span className="mb-1 block text-xs font-semibold text-slate-600">Hari</span>
+            <div className="md:col-span-3">
               <select
                 value={dayFilter}
                 onChange={(e) => setDayFilter(e.target.value)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#0038BC] focus:outline-none focus:ring-2 focus:ring-blue-200"
+                aria-label="Filter hari sidang"
+                className={fieldCls}
               >
                 <option value="ALL">Semua Hari</option>
                 {DAY_OPTIONS.map((d) => (
@@ -212,119 +240,134 @@ export default function Schedule() {
                   </option>
                 ))}
               </select>
-            </label>
+            </div>
 
-            <label className="block text-sm">
-              <span className="mb-1 block text-xs font-semibold text-slate-600">Status BAP</span>
+            <div className="md:col-span-3">
               <select
                 value={bapFilter}
                 onChange={(e) => setBapFilter(e.target.value as BapFilter)}
-                className="w-full rounded-xl border border-slate-300 bg-white px-3 py-2 text-sm text-slate-900 focus:border-[#0038BC] focus:outline-none focus:ring-2 focus:ring-blue-200"
+                aria-label="Filter status BAP"
+                className={fieldCls}
               >
-                <option value="ALL">Semua Status</option>
+                <option value="ALL">Semua Status BAP</option>
                 <option value="NOT_FILLED">BAP Belum Diisi</option>
                 <option value="FILLED">BAP Terisi</option>
               </select>
-            </label>
+            </div>
           </div>
-        </Card>
+
+          {hasActiveFilter && (
+            <div className="flex items-center justify-between gap-2 text-xs">
+              <span className="text-slate-600">
+                Menampilkan <b className="text-[#0038BC]">{filtered.length}</b> dari{' '}
+                <b className="text-slate-800">{examinees.length}</b> jadwal
+              </span>
+              <button
+                type="button"
+                onClick={resetFilters}
+                className="inline-flex items-center gap-1 font-semibold text-[#EF8F00] hover:text-[#d97e00] cursor-pointer"
+              >
+                <RotateCcw className="w-3.5 h-3.5" />
+                Reset Filter
+              </button>
+            </div>
+          )}
+        </div>
 
         {examinees.length === 0 ? (
           <EmptyState title="Belum ada jadwal sidang" />
         ) : filtered.length === 0 ? (
           <EmptyState title="Tidak ada jadwal sesuai filter" />
         ) : (
-          <Card title="Daftar Jadwal Sidang">
-            <div className="overflow-x-auto">
-              <table className="w-full min-w-[1040px] border-collapse text-left text-xs sm:text-sm">
-                <thead>
-                  <tr className="border-b border-slate-200 bg-slate-50 text-xs font-bold uppercase text-slate-600">
-                    <th className="w-10 px-3 py-2.5 text-center">No</th>
-                    <th className="px-3 py-2.5">Hari &amp; Tanggal</th>
-                    <th className="px-3 py-2.5">Jam</th>
-                    <th className="px-3 py-2.5">Mahasiswa</th>
-                    <th className="px-3 py-2.5">Judul Skripsi</th>
-                    <th className="px-3 py-2.5">Ruangan</th>
-                    <th className="px-3 py-2.5">Penguji</th>
-                    <th className="px-3 py-2.5">Pembimbing</th>
-                    <th className="px-3 py-2.5">Status</th>
-                    <th className="px-3 py-2.5 text-center">Aksi</th>
+          <div className="overflow-x-auto rounded-2xl border border-slate-200">
+            <table className="w-full min-w-[1040px] border-collapse text-left text-xs sm:text-sm">
+              <thead>
+                <tr className="border-b border-slate-200 bg-[#EEEEEE]/70 text-xs font-bold uppercase text-[#0038BC]">
+                  <th className="w-10 px-3 py-3 text-center">No</th>
+                  <th className="px-3 py-3">Hari &amp; Tanggal</th>
+                  <th className="px-3 py-3">Jam</th>
+                  <th className="px-3 py-3">Mahasiswa</th>
+                  <th className="px-3 py-3">Judul Skripsi</th>
+                  <th className="px-3 py-3">Ruangan</th>
+                  <th className="px-3 py-3">Penguji</th>
+                  <th className="px-3 py-3">Pembimbing</th>
+                  <th className="px-3 py-3">Status</th>
+                  <th className="px-3 py-3 text-center">Aksi</th>
+                </tr>
+              </thead>
+              <tbody className="divide-y divide-slate-200 bg-white">
+                {filtered.map((e, idx) => (
+                  <tr key={e.nim} className="hover:bg-[#0038BC]/[0.03] align-top transition-colors">
+                    <td className="px-3 py-3 text-center text-xs font-bold text-slate-500 tabular-nums">
+                      {idx + 1}
+                    </td>
+                    <td className="px-3 py-3 whitespace-nowrap text-xs font-semibold text-slate-800">
+                      {fmtDayDate(e.schedule.date)}
+                    </td>
+                    <td className="px-3 py-3 whitespace-nowrap text-xs font-semibold text-slate-700 tabular-nums">
+                      {e.schedule.time} WIB
+                    </td>
+                    <td className="px-3 py-3 whitespace-nowrap">
+                      <p className="font-bold text-slate-900">{e.name}</p>
+                      <p className="text-xs text-slate-500 tabular-nums">{e.nim}</p>
+                    </td>
+                    <td className="px-3 py-3 max-w-[230px]">
+                      <p className="line-clamp-2 text-xs text-slate-800">{e.title}</p>
+                    </td>
+                    <td className="px-3 py-3 whitespace-nowrap text-xs font-semibold text-slate-700">
+                      {e.schedule.room}
+                    </td>
+                    <td className="px-3 py-3 text-xs text-slate-700">
+                      <ul className="space-y-0.5">
+                        {e.examiners.map((ex, i) => (
+                          <li key={ex.id} className="whitespace-nowrap">
+                            {i + 1}. {ex.name}
+                          </li>
+                        ))}
+                      </ul>
+                    </td>
+                    <td className="px-3 py-3 text-xs text-slate-700">
+                      <p className="whitespace-nowrap font-semibold">{e.supervisor.name}</p>
+                      {e.coSupervisor && (
+                        <p className="whitespace-nowrap text-slate-500">Co: {e.coSupervisor.name}</p>
+                      )}
+                    </td>
+                    <td className="px-3 py-3 whitespace-nowrap">
+                      {e.bapStatus === 'FILLED' ? (
+                        <span className="inline-block rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 ring-1 ring-inset ring-emerald-200">
+                          BAP Terisi
+                        </span>
+                      ) : (
+                        <span className="inline-block rounded-full bg-[#EF8F00]/15 border border-[#EF8F00]/35 px-2.5 py-0.5 text-[11px] font-bold text-[#c66010]">
+                          BAP Belum
+                        </span>
+                      )}
+                    </td>
+                    <td className="px-3 py-3 whitespace-nowrap">
+                      <div className="flex items-center justify-center gap-1.5">
+                        <Link
+                          to={taDosenPath(`jadwal-menguji/${encodeURIComponent(e.nim)}`)}
+                          className={detailBtnCls}
+                        >
+                          <Eye className="h-3.5 w-3.5" />
+                          Detail
+                        </Link>
+                        <Link
+                          to={`${taDosenPath('bap-sidang')}?nim=${encodeURIComponent(e.nim)}`}
+                          className="inline-flex items-center gap-1 rounded-xl bg-[#EF8F00] px-2.5 py-1 text-xs font-bold text-white hover:bg-[#d97e00] transition"
+                        >
+                          <Award className="h-3.5 w-3.5" />
+                          Nilai
+                        </Link>
+                      </div>
+                    </td>
                   </tr>
-                </thead>
-                <tbody className="divide-y divide-slate-200">
-                  {filtered.map((e, idx) => (
-                    <tr key={e.nim} className="hover:bg-slate-50/70 align-top">
-                      <td className="px-3 py-3 text-center text-xs font-semibold text-slate-500">
-                        {idx + 1}
-                      </td>
-                      <td className="px-3 py-3 whitespace-nowrap text-xs font-medium text-slate-800">
-                        {fmtDayDate(e.schedule.date)}
-                      </td>
-                      <td className="px-3 py-3 whitespace-nowrap text-xs font-semibold text-slate-700">
-                        {e.schedule.time} WIB
-                      </td>
-                      <td className="px-3 py-3 whitespace-nowrap">
-                        <p className="font-semibold text-slate-900">{e.name}</p>
-                        <p className="text-xs text-slate-500">{e.nim}</p>
-                      </td>
-                      <td className="px-3 py-3 max-w-[230px]">
-                        <p className="line-clamp-2 text-xs text-slate-800">{e.title}</p>
-                      </td>
-                      <td className="px-3 py-3 whitespace-nowrap text-xs font-medium text-slate-700">
-                        {e.schedule.room}
-                      </td>
-                      <td className="px-3 py-3 text-xs text-slate-700">
-                        <ul className="space-y-0.5">
-                          {e.examiners.map((ex, i) => (
-                            <li key={ex.id} className="whitespace-nowrap">
-                              {i + 1}. {ex.name}
-                            </li>
-                          ))}
-                        </ul>
-                      </td>
-                      <td className="px-3 py-3 text-xs text-slate-700">
-                        <p className="whitespace-nowrap font-medium">{e.supervisor.name}</p>
-                        {e.coSupervisor && (
-                          <p className="whitespace-nowrap text-slate-500">Co: {e.coSupervisor.name}</p>
-                        )}
-                      </td>
-                      <td className="px-3 py-3 whitespace-nowrap">
-                        {e.bapStatus === 'FILLED' ? (
-                          <span className="inline-block rounded-full bg-emerald-50 px-2.5 py-0.5 text-[11px] font-semibold text-emerald-800 ring-1 ring-inset ring-emerald-200">
-                            BAP Terisi
-                          </span>
-                        ) : (
-                          <span className="inline-block rounded-full bg-amber-50 px-2.5 py-0.5 text-[11px] font-semibold text-amber-800 ring-1 ring-inset ring-amber-200">
-                            BAP Belum
-                          </span>
-                        )}
-                      </td>
-                      <td className="px-3 py-3 whitespace-nowrap">
-                        <div className="flex items-center justify-center gap-1.5">
-                          <Link
-                            to={taDosenPath(`jadwal-menguji/${encodeURIComponent(e.nim)}`)}
-                            className="inline-flex items-center gap-1 rounded-md border border-slate-300 bg-white px-2.5 py-1 text-xs font-medium text-slate-700 hover:bg-slate-50 transition"
-                          >
-                            <Eye className="h-3.5 w-3.5" />
-                            Detail
-                          </Link>
-                          <Link
-                            to={`${taDosenPath('bap-sidang')}?nim=${encodeURIComponent(e.nim)}`}
-                            className="inline-flex items-center gap-1 rounded-md bg-[#EF8F00] px-2.5 py-1 text-xs font-semibold text-white hover:bg-orange-600 transition"
-                          >
-                            <Award className="h-3.5 w-3.5" />
-                            Nilai
-                          </Link>
-                        </div>
-                      </td>
-                    </tr>
-                  ))}
-                </tbody>
-              </table>
-            </div>
-          </Card>
+                ))}
+              </tbody>
+            </table>
+          </div>
         )}
-      </div>
+      </DsSectionCard>
     </Page>
   );
 }

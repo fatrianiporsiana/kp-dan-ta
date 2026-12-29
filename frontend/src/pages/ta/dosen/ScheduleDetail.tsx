@@ -1,8 +1,10 @@
+import { useEffect, useState } from 'react';
 import { Link, useParams } from 'react-router-dom';
-import { ArrowLeft, Award, Printer, ShieldCheck } from 'lucide-react';
+import { ArrowLeft, Award, FileText, Loader2, Printer, ShieldCheck } from 'lucide-react';
 import {
-  generateAutoNomorSurat,
   openSuratPermohonanPreviewPdf,
+  taDosenApi,
+  type JadwalPengujiDetail,
   type SuratTugasMengujiMeta,
 } from './api';
 import {
@@ -25,6 +27,41 @@ export default function ScheduleDetail() {
   const { data, loading, error, reload } = useSnapshot();
 
   const examinee = data?.examinees.find((e) => e.nim === decodeURIComponent(nim));
+  const jadwalId = examinee?.jadwalId;
+  const [jadwalDetail, setJadwalDetail] = useState<JadwalPengujiDetail | null>(() =>
+    jadwalId ? taDosenApi.getCachedJadwalPengujiDetail(jadwalId) : null,
+  );
+  const [detailLoading, setDetailLoading] = useState(false);
+
+  useEffect(() => {
+    if (!jadwalId) {
+      setJadwalDetail(null);
+      setDetailLoading(false);
+      return;
+    }
+    let cancelled = false;
+    const cached = taDosenApi.getCachedJadwalPengujiDetail(jadwalId);
+    if (cached) {
+      setJadwalDetail(cached);
+      setDetailLoading(false);
+    } else {
+      setDetailLoading(true);
+    }
+    taDosenApi
+      .getJadwalPengujiDetail(jadwalId)
+      .then((res) => {
+        if (!cancelled) {
+          setJadwalDetail(res);
+          setDetailLoading(false);
+        }
+      })
+      .catch(() => {
+        if (!cancelled) setDetailLoading(false);
+      });
+    return () => {
+      cancelled = true;
+    };
+  }, [jadwalId]);
 
   if (loading) return <PageLoader />;
   if (error || !data) {
@@ -55,14 +92,8 @@ export default function ScheduleDetail() {
     );
   }
 
-  const suratMeta: SuratTugasMengujiMeta = {
-    nomorSurat:
-      examinee.suratTugas?.nomorSurat ||
-      generateAutoNomorSurat(examinee.nim, examinee.schedule.date),
-    digitalSigned: examinee.suratTugas?.digitalSigned ?? true,
-    prodiSignerName: examinee.suratTugas?.prodiSignerName || 'Ketua Prodi Informatika',
-    issuedAt: examinee.suratTugas?.issuedAt || examinee.schedule.date,
-    fallbackPdf: examinee.suratTugas?.fallbackPdf,
+  const suratMeta: SuratTugasMengujiMeta = examinee.suratTugas ?? {
+    digitalSigned: true,
   };
 
   const pembimbingName = examinee.supervisor?.name?.trim() || '';
@@ -139,6 +170,39 @@ export default function ScheduleDetail() {
               <RoleBapStatusRow roleBap={examinee.roleBap} />
             </div>
           </div>
+        </Card>
+
+        {/* ─── Dokumen Draft Skripsi untuk Penguji ─── */}
+        <Card title="Dokumen Draft Skripsi">
+          {detailLoading ? (
+            <div className="flex items-center gap-2 text-xs text-slate-500">
+              <Loader2 className="h-4 w-4 animate-spin text-[#0038BC]" />
+              <span>Memuat dokumen draft skripsi…</span>
+            </div>
+          ) : !jadwalDetail?.dokumen || jadwalDetail.dokumen.length === 0 ? (
+            <p className="text-xs text-slate-500">
+              Belum ada dokumen draft skripsi yang tersedia untuk penguji.
+            </p>
+          ) : (
+            <ul className="grid gap-2 sm:grid-cols-2">
+              {jadwalDetail.dokumen.map((doc) => (
+                <li
+                  key={doc.id}
+                  className="flex items-center gap-3 rounded-xl border border-slate-200 bg-[#EEEEEE]/50 px-3.5 py-2.5 text-xs"
+                >
+                  <span className="flex h-8 w-8 shrink-0 items-center justify-center rounded-lg bg-[#0038BC]/10 text-[#0038BC]">
+                    <FileText className="h-4 w-4" />
+                  </span>
+                  <div className="min-w-0 flex-1">
+                    <p className="truncate font-semibold text-slate-900">{doc.nama_file}</p>
+                    <p className="text-[11px] text-slate-500">
+                      {doc.jenis.replace(/_/g, ' ')} · {Math.max(1, Math.round(doc.ukuran / 1024))} KB
+                    </p>
+                  </div>
+                </li>
+              ))}
+            </ul>
+          )}
         </Card>
 
         {/* ─── Surat Permohonan Menguji Sidang Skripsi (Read-Only Prodi) ─── */}

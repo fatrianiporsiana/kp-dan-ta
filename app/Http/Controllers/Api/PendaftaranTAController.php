@@ -695,6 +695,419 @@ class PendaftaranTAController extends Controller
         ]);
     }
 
+    /**
+     * Ringkasan dashboard TA untuk role dosen (pembimbing & penguji).
+     */
+    public function snapshotForDosen(Request $request): JsonResponse
+    {
+        $user = $request->user();
+
+        if (!$user->is_active) {
+            return response()->json([
+                'success' => false,
+                'message' => 'Akun kamu sedang tidak aktif.',
+            ], 403);
+        }
+
+        $dosen = $user->dosen;
+
+        if (!$dosen) {
+            return $this->dosenNotFound();
+        }
+
+        $mapDosen = static fn (?Dosen $d): ?array => $d ? [
+            'id' => (string) $d->id,
+            'name' => (string) ($d->user?->name ?? '-'),
+            'nidn' => (string) ($d->user?->nomor_induk ?? '-'),
+        ] : null;
+
+        $toGradeLetter = static function (float $score): string {
+            if ($score >= 85) {
+                return 'A';
+            }
+            if ($score >= 80) {
+                return 'A-';
+            }
+            if ($score >= 75) {
+                return 'B+';
+            }
+            if ($score >= 70) {
+                return 'B';
+            }
+            if ($score >= 60) {
+                return 'C+';
+            }
+            if ($score >= 55) {
+                return 'C';
+            }
+            return '-';
+        };
+
+        $scoreKeyMap = [
+            'pendahuluan_rumusan' => 'rumusanMasalah',
+            'pendahuluan_tujuan' => 'tujuanPenelitian',
+            'pendahuluan_kontribusi' => 'kontribusiPenelitian',
+            'kajian_relevansi' => 'relevansiTopik',
+            'kajian_kemutakhiran' => 'kemutakhiranPustaka',
+            'kajian_pengacuan' => 'pengacuanPustaka',
+            'metode_kesesuaian' => 'kesesuaianMetode',
+            'metode_rancangan' => 'ketepatanRancangan',
+            'metode_instrumen' => 'ketepatanInstrumen',
+            'metode_analisis' => 'ketajamanAnalisis',
+            'hasil_manfaat' => 'manfaatPenelitian',
+            'hasil_kesesuaian' => 'kesesuaianTujuan',
+            'hasil_kedalaman' => 'kedalamanPembahasan',
+            'hasil_keaslian' => 'keaslianTulisan',
+            'sikap_wawasan' => 'wawasanBidangIlmu',
+            'sikap_presentasi' => 'kemampuanPresentasi',
+            'sikap_ketepatan' => 'ketepatanJawaban',
+            'sikap_kelancaran' => 'kelancaranJawaban',
+        ];
+
+        $decisionMap = [
+            'lulus_tanpa_revisi' => 'LULUS_TANPA_REVISI',
+            'lulus_dengan_revisi' => 'LULUS_DENGAN_REVISI',
+            'tidak_lulus' => 'TIDAK_LULUS',
+        ];
+
+        $mapBapEntry = static function ($penilaian, ?HasilSidangTA $hasil) use ($toGradeLetter, $scoreKeyMap, $decisionMap): ?array {
+            if (!$penilaian || $penilaian->status !== 'SUBMITTED') {
+                return null;
+            }
+            $rawScores = is_array($penilaian->nilai_komponen) ? $penilaian->nilai_komponen : [];
+            $mappedScores = [];
+            foreach ($scoreKeyMap as $beKey => $feKey) {
+                $mappedScores[$feKey] = (int) ($rawScores[$beKey] ?? $rawScores[$feKey] ?? 0);
+            }
+            $score = round((float) ($penilaian->nilai_total ?? 0), 2);
+            $rawDecision = strtolower((string) ($hasil?->keputusan ?? 'lulus_dengan_revisi'));
+            return [
+                'scores' => $mappedScores,
+                'finalScore' => $score,
+                'grade' => $toGradeLetter($score),
+                'decision' => $decisionMap[$rawDecision] ?? 'LULUS_DENGAN_REVISI',
+                'notes' => $hasil?->catatan,
+                'revisionDeadline' => $hasil?->batas_revisi?->format('Y-m-d'),
+                'submittedAt' => $penilaian->submitted_at?->toIso8601String()
+                    ?? $penilaian->updated_at?->toIso8601String()
+                    ?? now()->toIso8601String(),
+            ];
+        };
+
+        $buildRoleBap = static function (?PengajuanSidangTA $sidang, ?Dosen $utama, array $examiners) use ($mapBapEntry): array {
+            $penilaian = $sidang?->penilaianSidang ?? collect();
+            $hasil = $sidang?->hasilSidang;
+            $pengujiList = $sidang?->jadwal?->penguji?->sortBy('urutan')->values() ?? collect();
+
+            $p1DosenId = $pengujiList->get(0)?->dosen_id;
+            $p2DosenId = $pengujiList->get(1)?->dosen_id;
+            $utamaDosenId = $utama?->id;
+
+            $p1Rec = $p1DosenId ? $penilaian->firstWhere('dosen_id', $p1DosenId) : null;
+            $p2Rec = $p2DosenId ? $penilaian->firstWhere('dosen_id', $p2DosenId) : null;
+            $pemRec = $utamaDosenId ? $penilaian->firstWhere('dosen_id', $utamaDosenId) : null;
+
+            $p1Bap = $mapBapEntry($p1Rec, $hasil);
+            $p2Bap = $mapBapEntry($p2Rec, $hasil);
+            $pemBap = $mapBapEntry($pemRec, $hasil);
+
+            $p1Filled = $p1Bap !== null;
+            $p2Required = count($examiners) >= 2;
+            $p2Filled = $p2Bap !== null;
+
+            return [
+                'penguji1' => [
+                    'filled' => $p1Filled,
+                    'lecturerName' => $examiners[0]['name'] ?? null,
+                    'bap' => $p1Bap,
+                ],
+                'penguji2' => [
+                    'filled' => $p2Filled,
+                    'required' => $p2Required,
+                    'lecturerName' => $examiners[1]['name'] ?? null,
+                    'bap' => $p2Bap,
+                ],
+                'pembimbing' => [
+                    'filled' => $pemBap !== null,
+                    'unlocked' => $p1Filled && (!$p2Required || $p2Filled),
+                    'lecturerName' => $utama?->user?->name,
+                    'bap' => $pemBap,
+                ],
+            ];
+        };
+
+        $adviseeRows = PendaftaranTA::query()
+            ->select([
+                'id',
+                'mahasiswa_id',
+                'jalur',
+                'konsentrasi',
+                'email_widyatama',
+                'nomor_telepon',
+                'judul_ta',
+                'status',
+            ])
+            ->whereHas('pembimbing', fn ($q) => $q->where('dosen_id', $dosen->id))
+            ->with([
+                'mahasiswa:id,user_id',
+                'mahasiswa.user:id,name,nomor_induk,email',
+                'pembimbing:id,pendaftaran_ta_id,dosen_id,peran',
+                'pembimbing.dosen:id,user_id',
+                'pembimbing.dosen.user:id,name,nomor_induk',
+                'perpanjangan' => fn ($q) => $q
+                    ->select(['id', 'pendaftaran_ta_id', 'status'])
+                    ->where('status', '!=', 'DRAFT')
+                    ->latest('id'),
+                'pengajuanSidang' => fn ($q) => $q
+                    ->select(['id', 'pendaftaran_ta_id', 'judul_ta', 'status', 'dosen_confirmed_at'])
+                    ->where('status', '!=', 'DRAFT')
+                    ->latest('id'),
+                'pengajuanSidang.jadwal:id,pengajuan_sidang_ta_id,tanggal,waktu_mulai,waktu_selesai,ruang',
+                'pengajuanSidang.jadwal.penguji:id,jadwal_sidang_ta_id,dosen_id,urutan',
+                'pengajuanSidang.jadwal.penguji.dosen:id,user_id',
+                'pengajuanSidang.jadwal.penguji.dosen.user:id,name,nomor_induk',
+                'pengajuanSidang.penilaianSidang:id,pengajuan_sidang_ta_id,dosen_id,peran,nilai_komponen,nilai_total,status,submitted_at,updated_at',
+                'pengajuanSidang.hasilSidang:id,pengajuan_sidang_ta_id,keputusan,nilai_akhir,huruf,batas_revisi,catatan',
+                'pengajuanSidang.revisi:id,pengajuan_sidang_ta_id,status',
+                'penyelesaian:id,pendaftaran_ta_id,tahap,status',
+            ])
+            ->latest('id')
+            ->get();
+
+        $advisees = $adviseeRows->map(function (PendaftaranTA $p) use ($dosen, $mapDosen, $buildRoleBap): array {
+            $mhsUser = $p->mahasiswa?->user;
+            $utama = $p->pembimbing->firstWhere('peran', 'utama')?->dosen;
+            $myPeran = $p->pembimbing->firstWhere('dosen_id', $dosen->id)?->peran ?? 'utama';
+            $ext = $p->perpanjangan->first();
+            $sidang = $p->pengajuanSidang->first();
+            $c1 = $p->penyelesaian->firstWhere('tahap', 1);
+            $c2 = $p->penyelesaian->firstWhere('tahap', 2);
+
+            $examiners = $sidang?->jadwal
+                ? ($sidang->jadwal->penguji ?? collect())
+                    ->sortBy('urutan')
+                    ->map(fn ($item) => $mapDosen($item->dosen))
+                    ->filter()
+                    ->values()
+                    ->all()
+                : [];
+
+            $roleBap = $buildRoleBap($sidang, $utama, $examiners);
+
+            $stage = 'PENDAFTARAN';
+            if (in_array($c2?->status, ['APPROVED', 'COMPLETED'], true)) {
+                $stage = 'SELESAI';
+            } elseif (
+                $sidang?->revisi ||
+                in_array($c1?->status, ['PENDING', 'APPROVED', 'COMPLETED'], true) ||
+                $sidang?->hasilSidang ||
+                $roleBap['pembimbing']['filled']
+            ) {
+                $stage = 'REVISI';
+            } elseif ($sidang?->jadwal || in_array($sidang?->status, ['PENDING', 'APPROVED'], true)) {
+                $stage = 'SIDANG';
+            } elseif ($utama || $p->status === 'APPROVED') {
+                $stage = 'BIMBINGAN';
+            }
+
+            $defenseStatus = match ($sidang?->status) {
+                'PENDING', 'APPROVED', 'REJECTED' => $sidang->status,
+                'COMPLETED' => 'APPROVED',
+                default => null,
+            };
+
+            return [
+                'pendaftaranId' => (string) $p->id,
+                'nim' => (string) ($mhsUser?->nomor_induk ?? ''),
+                'name' => (string) ($mhsUser?->name ?? '-'),
+                'email' => (string) ($p->email_widyatama ?: ($mhsUser?->email ?? '-')),
+                'phone' => (string) ($p->nomor_telepon ?? '-'),
+                'track' => $p->jalur === 'jurnal' ? 'JURNAL' : 'SKRIPSI',
+                'regular' => $p->konsentrasi === 'reg_b' ? 'B' : 'A',
+                'title' => (string) ($sidang?->judul_ta ?: ($p->judul_ta ?? '-')),
+                'mySupervisorRole' => $myPeran,
+                'stage' => $stage,
+                'defenseId' => $sidang ? (string) $sidang->id : null,
+                'defenseStatus' => $defenseStatus,
+                'defenseNeedsConfirmation' => (bool) (
+                    $sidang
+                    && $sidang->status === 'PENDING'
+                    && $sidang->dosen_confirmed_at === null
+                    && $myPeran === 'utama'
+                ),
+                'extStatus' => $ext?->status ?? 'NONE',
+                'revisiStatus' => $sidang?->revisi?->status,
+                'completionStatus' => $c2?->status ?? $c1?->status ?? 'NONE',
+                'schedule' => $sidang?->jadwal ? [
+                    'date' => $sidang->jadwal->tanggal->format('Y-m-d'),
+                    'time' => substr((string) $sidang->jadwal->waktu_mulai, 0, 5),
+                    'room' => (string) $sidang->jadwal->ruang,
+                ] : null,
+                'examiners' => $examiners,
+                'roleBap' => $roleBap,
+            ];
+        })->values()->all();
+
+        $examineeSidangs = PengajuanSidangTA::query()
+            ->select(['id', 'pendaftaran_ta_id', 'judul_ta', 'ipk', 'alamat', 'tempat_lahir', 'tanggal_lahir'])
+            ->whereHas('jadwal')
+            ->where(function ($q) use ($dosen) {
+                $q->whereHas('pendaftaranTA.pembimbing', fn ($p) => $p->where('dosen_id', $dosen->id))
+                    ->orWhereHas('jadwal.penguji', fn ($p) => $p->where('dosen_id', $dosen->id));
+            })
+            ->with([
+                'pendaftaranTA:id,mahasiswa_id,jalur,judul_ta,ipk,alamat,tempat_lahir,tanggal_lahir',
+                'pendaftaranTA.mahasiswa:id,user_id',
+                'pendaftaranTA.mahasiswa.user:id,name,nomor_induk',
+                'pendaftaranTA.pembimbing:id,pendaftaran_ta_id,dosen_id,peran',
+                'pendaftaranTA.pembimbing.dosen:id,user_id',
+                'pendaftaranTA.pembimbing.dosen.user:id,name,nomor_induk',
+                'jadwal:id,pengajuan_sidang_ta_id,tanggal,waktu_mulai,waktu_selesai,ruang',
+                'jadwal.penguji:id,jadwal_sidang_ta_id,dosen_id,urutan',
+                'jadwal.penguji.dosen:id,user_id',
+                'jadwal.penguji.dosen.user:id,name,nomor_induk',
+                'penilaianSidang:id,pengajuan_sidang_ta_id,dosen_id,peran,nilai_komponen,nilai_total,status,submitted_at,updated_at',
+                'hasilSidang:id,pengajuan_sidang_ta_id,keputusan,nilai_akhir,huruf,batas_revisi,catatan',
+                'revisi:id,pengajuan_sidang_ta_id,status',
+            ])
+            ->latest('id')
+            ->get();
+
+        $examinees = $examineeSidangs->map(function (PengajuanSidangTA $sidang) use ($dosen, $mapDosen, $buildRoleBap, $mapBapEntry): array {
+            $ta = $sidang->pendaftaranTA;
+            $mhsUser = $ta?->mahasiswa?->user;
+            $utama = $ta?->pembimbing->firstWhere('peran', 'utama')?->dosen;
+            $co = $ta?->pembimbing->firstWhere('peran', 'co')?->dosen;
+            $pengujiList = ($sidang->jadwal?->penguji ?? collect())->sortBy('urutan')->values();
+            $examiners = $pengujiList
+                ->map(fn ($item) => $mapDosen($item->dosen))
+                ->filter()
+                ->values()
+                ->all();
+
+            $myRole = 'PEMBIMBING';
+            foreach ($pengujiList as $idx => $item) {
+                if ((int) $item->dosen_id === (int) $dosen->id) {
+                    $myRole = match ($idx) {
+                        0 => 'PENGUJI_1',
+                        1 => 'PENGUJI_2',
+                        default => 'PENGUJI_3',
+                    };
+                    break;
+                }
+            }
+
+            $roleBap = $buildRoleBap($sidang, $utama, $examiners);
+            $myPenilaian = $sidang->penilaianSidang->firstWhere('dosen_id', $dosen->id);
+            $myBap = $mapBapEntry($myPenilaian, $sidang->hasilSidang);
+
+            $tempat = $sidang->tempat_lahir ?: $ta?->tempat_lahir;
+            $tglLahir = $sidang->tanggal_lahir?->format('d-m-Y') ?: $ta?->tanggal_lahir?->format('d-m-Y');
+            $ttl = ($tempat || $tglLahir) ? trim(($tempat ?? '') . ($tempat && $tglLahir ? ', ' : '') . ($tglLahir ?? '')) : null;
+
+            $romans = [1 => 'I', 2 => 'II', 3 => 'III', 4 => 'IV', 5 => 'V', 6 => 'VI', 7 => 'VII', 8 => 'VIII', 9 => 'IX', 10 => 'X', 11 => 'XI', 12 => 'XII'];
+            $nimStr = (string) ($mhsUser?->nomor_induk ?? '');
+            $seq = str_pad(substr($nimStr, -3), 3, '0', STR_PAD_LEFT);
+            $dt = $sidang->jadwal->tanggal;
+            $nomorSurat = $seq . '/ST-TA/IF-FT/' . ($romans[(int) $dt->format('n')] ?? 'XII') . '/' . $dt->format('Y');
+
+            return [
+                'pengajuanSidangId' => (string) $sidang->id,
+                'jadwalId' => (string) $sidang->jadwal->id,
+                'nim' => $nimStr,
+                'name' => (string) ($mhsUser?->name ?? '-'),
+                'title' => (string) ($sidang->judul_ta ?: ($ta?->judul_ta ?? '-')),
+                'track' => $ta?->jalur === 'jurnal' ? 'JURNAL' : 'SKRIPSI',
+                'supervisor' => $mapDosen($utama) ?? [
+                    'id' => (string) $dosen->id,
+                    'name' => (string) ($dosen->user?->name ?? '-'),
+                    'nidn' => (string) ($dosen->user?->nomor_induk ?? '-'),
+                ],
+                'coSupervisor' => $mapDosen($co),
+                'examiners' => $examiners,
+                'myRole' => $myRole,
+                'schedule' => [
+                    'date' => $dt->format('Y-m-d'),
+                    'time' => substr((string) $sidang->jadwal->waktu_mulai, 0, 5),
+                    'endTime' => substr((string) $sidang->jadwal->waktu_selesai, 0, 5),
+                    'room' => (string) $sidang->jadwal->ruang,
+                ],
+                'bapStatus' => $myBap !== null ? 'FILLED' : 'NOT_FILLED',
+                'bap' => $myBap,
+                'roleBap' => $roleBap,
+                'revisiStatus' => $sidang->revisi?->status,
+                'suratTugas' => [
+                    'nomorSurat' => $nomorSurat,
+                    'digitalSigned' => true,
+                    'prodiSignerName' => 'Ketua Program Studi Teknik Informatika',
+                    'issuedAt' => $dt->format('Y-m-d'),
+                ],
+                'ttl' => $ttl,
+                'address' => $sidang->alamat ?: $ta?->alamat,
+                'ipk' => (string) ($sidang->ipk ?: ($ta?->ipk ?? '')),
+            ];
+        })->values()->all();
+
+        $taSettings = TaSettings::getSettings();
+        $announcements = TaSettings::getAnnouncements();
+        if ($announcements === []) {
+            $announcements = $user->notifications()
+                ->select(['id', 'data', 'created_at'])
+                ->latest()
+                ->limit(10)
+                ->get()
+                ->filter(fn (DatabaseNotification $n) => (($n->data['modul'] ?? null) === 'ta'))
+                ->map(fn (DatabaseNotification $n) => [
+                    'id' => (string) $n->id,
+                    'title' => (string) ($n->data['judul'] ?? 'Pengumuman TA'),
+                    'body' => (string) ($n->data['pesan'] ?? ''),
+                    'at' => $n->created_at?->toIso8601String() ?? '',
+                ])
+                ->values()
+                ->all();
+        }
+
+        $stats = [
+            'totalAdvisees' => count($advisees),
+            'inGuidance' => count(array_filter($advisees, fn ($a) => $a['stage'] === 'BIMBINGAN')),
+            'pendingDefense' => count(array_filter($advisees, fn ($a) => $a['stage'] === 'SIDANG')),
+            'inRevision' => count(array_filter($advisees, fn ($a) => $a['stage'] === 'REVISI')),
+            'completed' => count(array_filter($advisees, fn ($a) => $a['stage'] === 'SELESAI')),
+            'totalExaminees' => count($examinees),
+            'pendingBAP' => count(array_filter($examinees, fn ($e) => $e['bapStatus'] === 'NOT_FILLED')),
+            'pendingDefenseApprovals' => count(array_filter($advisees, fn ($a) => !empty($a['defenseNeedsConfirmation']))),
+        ];
+
+        $roles = $user->roles->pluck('name')->all();
+
+        return response()->json([
+            'success' => true,
+            'message' => 'Snapshot TA dosen berhasil diambil.',
+            'data' => [
+                'dosen' => [
+                    'id' => (string) $dosen->id,
+                    'name' => (string) ($user->name ?? '-'),
+                    'email' => (string) ($user->email ?? ''),
+                    'nidn' => (string) ($user->nomor_induk ?? '-'),
+                    'isPembimbing' => count($advisees) > 0,
+                    'isPenguji' => in_array('dosen', $roles, true) || count($examinees) > 0,
+                ],
+                'advisees' => $advisees,
+                'examinees' => $examinees,
+                'stats' => $stats,
+                'announcements' => $announcements,
+                'documentSettings' => [
+                    'tanggalMulaiBimbingan' => $taSettings['tanggalMulaiBimbingan'],
+                    'tanggalSelesaiBimbingan' => $taSettings['tanggalSelesaiBimbingan'],
+                    'tanggalMulaiPenyelesaian' => $taSettings['tanggalMulaiPenyelesaian'],
+                    'tanggalSelesaiPenyelesaian' => $taSettings['tanggalSelesaiPenyelesaian'],
+                    'batasWaktuBimbingan' => $taSettings['batasWaktuBimbingan'],
+                    'batasWaktuPenyelesaian' => $taSettings['batasWaktuPenyelesaian'],
+                ],
+            ],
+        ]);
+    }
+
     /*
      * =========================================================
      * STAFF / SEKPRODI / KAPRODI

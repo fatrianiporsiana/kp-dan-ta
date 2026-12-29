@@ -142,6 +142,22 @@ const MENU_PRODI_TA: GroupedNavEntry[] = [
   { kind: 'link', to: '/app/ta/prodi/rekap', label: 'Rekap', Icon: BarChart3 },
 ];
 
+const MENU_DOSEN_TA: GroupedNavEntry[] = [
+  { kind: 'link', to: '/app/ta', label: 'Dashboard', Icon: LayoutDashboard },
+  { kind: 'link', to: '/app/ta/bimbingan', label: 'Mahasiswa', Icon: Users },
+  {
+    kind: 'group',
+    key: 'sidang',
+    label: 'Sidang',
+    Icon: FileCheck2,
+    children: [
+      { to: '/app/ta/jadwal-menguji', label: 'Jadwal', Icon: CalendarClock },
+      { to: '/app/ta/bap-sidang', label: 'BAP', Icon: Gavel },
+      { to: '/app/ta/revisi-sidang', label: 'Revisi', Icon: FileCheck2 },
+    ],
+  },
+];
+
 export default function Layout() {
   const { user, mod, role, signOut } = useAuth();
   const nav = useNavigate();
@@ -160,7 +176,10 @@ export default function Layout() {
   const [sidangOpen, setSidangOpen] = useState<boolean>(() =>
     typeof window !== 'undefined'
       ? window.location.pathname.startsWith('/app/ta/verifikasi-sidang') ||
-        window.location.pathname.startsWith('/app/ta/jadwal-sidang')
+        window.location.pathname.startsWith('/app/ta/jadwal-sidang') ||
+        window.location.pathname.startsWith('/app/ta/jadwal-menguji') ||
+        window.location.pathname.startsWith('/app/ta/bap-sidang') ||
+        window.location.pathname.startsWith('/app/ta/revisi-sidang')
       : true,
   );
   const [kpNotifs, setKpNotifs] = useState<Array<KpNotification | TaNotification>>([]);
@@ -221,7 +240,10 @@ export default function Layout() {
     }
     if (
       location.pathname.startsWith('/app/ta/verifikasi-sidang') ||
-      location.pathname.startsWith('/app/ta/jadwal-sidang')
+      location.pathname.startsWith('/app/ta/jadwal-sidang') ||
+      location.pathname.startsWith('/app/ta/jadwal-menguji') ||
+      location.pathname.startsWith('/app/ta/bap-sidang') ||
+      location.pathname.startsWith('/app/ta/revisi-sidang')
     ) {
       setSidangOpen(true);
     }
@@ -286,7 +308,14 @@ export default function Layout() {
 
   const isProdiTaMenu = (role === 'kaprodi' || role === 'sekprodi') && isTaActive;
   const isStaffTaMenu = role === 'staff' && isTaActive;
-  const groupedMenu = isProdiTaMenu ? MENU_PRODI_TA : isStaffTaMenu ? MENU_STAFF_TA : null;
+  const isDosenTaMenu = role.startsWith('dosen') && isTaActive;
+  const groupedMenu = isProdiTaMenu
+    ? MENU_PRODI_TA
+    : isStaffTaMenu
+    ? MENU_STAFF_TA
+    : isDosenTaMenu
+    ? MENU_DOSEN_TA
+    : null;
 
   const title =
     role === 'kaprodi' || role === 'sekprodi'
@@ -501,7 +530,10 @@ export default function Layout() {
                       : setPlottingOpen((prev) => !prev);
                   const groupActive = isSidangGroup
                     ? location.pathname.startsWith('/app/ta/verifikasi-sidang') ||
-                      location.pathname.startsWith('/app/ta/jadwal-sidang')
+                      location.pathname.startsWith('/app/ta/jadwal-sidang') ||
+                      location.pathname.startsWith('/app/ta/jadwal-menguji') ||
+                      location.pathname.startsWith('/app/ta/bap-sidang') ||
+                      location.pathname.startsWith('/app/ta/revisi-sidang')
                     : location.pathname.startsWith('/app/ta/prodi/plotting');
 
                   return (

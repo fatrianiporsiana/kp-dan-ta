@@ -396,6 +396,22 @@ Route::prefix('ta')
     });
 
 Route::prefix('ta')
+    ->middleware(['auth:sanctum', 'role:dosen,kaprodi,sekprodi'])
+    ->group(function () {
+        Route::get('/dosen/snapshot', [PendaftaranTAController::class, 'snapshotForDosen']);
+        Route::get('/penguji/jadwal', [JadwalSidangTAController::class, 'jadwalPenguji']);
+        Route::get('/penguji/jadwal/{jadwal}', [JadwalSidangTAController::class, 'detailPenguji']);
+        Route::get('/dosen/penilaian-sidang', [PenilaianSidangTAController::class, 'indexForDosen']);
+        Route::get('/dosen/penilaian-sidang/{sidang}', [PenilaianSidangTAController::class, 'showForDosen']);
+        Route::put('/dosen/penilaian-sidang/{sidang}', [PenilaianSidangTAController::class, 'simpan']);
+        Route::post('/dosen/penilaian-sidang/{sidang}/kirim', [PenilaianSidangTAController::class, 'kirim']);
+        Route::post('/dosen/penilaian-sidang/{sidang}/hasil', [PenilaianSidangTAController::class, 'tetapkanHasil']);
+        Route::get('/dosen/revisi', [RevisiSidangTAController::class, 'indexForDosen']);
+        Route::get('/dosen/revisi/{sidang}', [RevisiSidangTAController::class, 'showForDosen']);
+        Route::put('/dosen/revisi/{sidang}/catatan', [RevisiSidangTAController::class, 'simpanCatatan']);
+    });
+
+Route::prefix('ta')
     ->middleware(['auth:sanctum', 'role:dosen'])
     ->group(function () {
         Route::get('/dosen/mahasiswa', [PendaftaranTAController::class, 'indexForDosen']);
@@ -407,21 +423,8 @@ Route::prefix('ta')
         Route::patch('/dosen/sidang/{sidang}/approve', [PengajuanSidangTAController::class, 'dosenApprove']);
         Route::patch('/dosen/sidang/{sidang}/reject', [PengajuanSidangTAController::class, 'dosenReject']);
 
-        Route::get('/penguji/jadwal', [JadwalSidangTAController::class, 'jadwalPenguji']);
-        Route::get('/penguji/jadwal/{jadwal}', [JadwalSidangTAController::class, 'detailPenguji']);
-
-        Route::get('/dosen/revisi', [RevisiSidangTAController::class, 'indexForDosen']);
-        Route::get('/dosen/revisi/{sidang}', [RevisiSidangTAController::class, 'showForDosen']);
-        Route::put('/dosen/revisi/{sidang}/catatan', [RevisiSidangTAController::class, 'simpanCatatan']);
         Route::patch('/dosen/revisi/{sidang}/approve', [RevisiSidangTAController::class, 'approve']);
         Route::patch('/dosen/revisi/{sidang}/reject', [RevisiSidangTAController::class, 'reject']);
-
-        // Penilaian sidang (pembimbing utama dan penguji)
-        Route::get('/dosen/penilaian-sidang', [PenilaianSidangTAController::class, 'indexForDosen']);
-        Route::get('/dosen/penilaian-sidang/{sidang}', [PenilaianSidangTAController::class, 'showForDosen']);
-        Route::put('/dosen/penilaian-sidang/{sidang}', [PenilaianSidangTAController::class, 'simpan']);
-        Route::post('/dosen/penilaian-sidang/{sidang}/kirim', [PenilaianSidangTAController::class, 'kirim']);
-        Route::post('/dosen/penilaian-sidang/{sidang}/hasil', [PenilaianSidangTAController::class, 'tetapkanHasil']);
     });
 
 Route::prefix('ta')
